@@ -76,7 +76,7 @@
 | Revenge of the Mage | 6.1 GB | 3 min 45 s | 1 min 57 s | **1.9×** | 1.0.7 |
 | Witch Cabin Cleanup | 2.4 GB | 39 s | 21 s | **1.9×** | 1.0.7 |
 | Car Mechanic Simulator 2021 | 10.8 GB | 7 min 40 s | 4 min 11 s | **1.8×** | 1.0.5 |
-| Fran Bow | 0.9 GB | 1 min 59 s | 1 min 05 s | **1.8×** | 1.0.3-dev |
+| Fran Bow | 0.9 GB | 1 min 59 s | 1 min 06 s | **1.8×** | 1.0.7 |
 | Frontier Paladin | 8.7 GB | 5 min 15 s | 2 min 51 s | **1.8×** | 1.0.7 |
 | Frontier Tale | 0.6 GB | 50 s | 27 s | **1.8×** | 1.0.7 |
 | Moadra | 3.3 GB | 50 s | 28 s | **1.8×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **346 min 42 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **346 min 43 s** | **1.8×** | |
