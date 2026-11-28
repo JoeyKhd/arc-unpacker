@@ -90,7 +90,7 @@
 | Cricket 19 | 12.3 GB | 27 min 13 s | 18 min 34 s | **1.5×** | 1.0.5 |
 | Kerbal Space Program | 1.5 GB | 3 min 23 s | 2 min 18 s | **1.5×** | 1.0.5 |
 | Mad Max | 4.0 GB | 7 min 11 s | 4 min 55 s | **1.5×** | 1.0.3-dev |
-| Motorcycle Ride - Infinity | 3.0 GB | 1 min 45 s | 1 min 10 s | **1.5×** | 0.1.0-beta.9 |
+| Motorcycle Ride - Infinity | 3.0 GB | 1 min 45 s | 1 min 09 s | **1.5×** | 1.0.7 |
 | Stray | 5.0 GB | 4 min 04 s | 2 min 44 s | **1.5×** | 1.0.2 |
 | The Sims 3 | 16.5 GB | 15 min 42 s | 10 min 38 s | **1.5×** | 1.0.5 |
 | 771 - Smile and Work | 0.7 GB | 24 s | 17 s | **1.4×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **358 min 52 s** | **1.7×** | |
+| **All 115 measured** | | **627 min 47 s** | **358 min 51 s** | **1.7×** | |
