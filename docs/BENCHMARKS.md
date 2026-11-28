@@ -89,6 +89,7 @@
 | Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 32 s | **1.7×** | 1.0.7 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 36 s | **1.7×** | 1.0.7 |
 | Stray | 5.0 GB | 4 min 04 s | 2 min 25 s | **1.7×** | 1.0.7 |
+| The Relic - First Guardian | 20.3 GB | 10 min 28 s | 6 min 08 s | **1.7×** | 1.0.7 |
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
@@ -126,7 +127,6 @@
 | Assassin's Creed Shadows | 77.3 GB | – | – | – | |
 | Call of Duty: Modern Warfare II | 22.5 GB | – | – | – | |
 | Cyberpunk 2077 | 49.5 GB | – | – | – | |
-| The Relic: First Guardian | 18.9 GB | – | – | – | |
 | Grand Theft Auto V Enhanced | 39.5 GB | – | – | – | |
 | EA SPORTS FC 27 | 56.3 GB | – | – | – | |
 | Marvel's Spider-Man Remastered | 37.6 GB | – | – | – | |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **340 min 51 s** | **1.8×** | |
+| **All 116 measured** | | **638 min 15 s** | **346 min 58 s** | **1.8×** | |
