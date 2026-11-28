@@ -30,7 +30,7 @@
 | Cities - Skylines | 7.6 GB | 3 min 51 s | 1 min 23 s | **2.8×** | 1.0.7 |
 | Neighbours Back From Hell | 0.7 GB | 33 s | 12 s | **2.8×** | 1.0.7 |
 | Shipping Store Simulator 2037 | 2.0 GB | 1 min 45 s | 38 s | **2.8×** | 1.0.7 |
-| Spider-Man - Shattered Dimensions | 4.4 GB | 2 min 35 s | 55 s | **2.8×** | 1.0.3-dev |
+| Spider-Man - Shattered Dimensions | 4.4 GB | 2 min 35 s | 56 s | **2.8×** | 1.0.7 |
 | ATOM RPG | 5.5 GB | 2 min 37 s | 59 s | **2.7×** | 1.0.7 |
 | Cuphead | 4.3 GB | 2 min 34 s | 57 s | **2.7×** | 1.0.7 |
 | Enshrouded | 25.3 GB | 4 min 54 s | 1 min 51 s | **2.7×** | 1.0.7 |
