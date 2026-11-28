@@ -8,7 +8,7 @@
 
 # arc-unpacker
 
-**Installs FitGirl-style repacks 1.7× faster than their own installer across 115 tested repacks (up to 5.6×), with byte-identical results.** It runs the installer's own install steps on a parallel engine, and checks every file while writing it.
+**Installs FitGirl-style repacks 1.8× faster than their own installer across 115 tested repacks (up to 5.6×), with byte-identical results.** It runs the installer's own install steps on a parallel engine, and checks every file while writing it.
 
 **[→ Benchmarks: every game we tested, its own installer vs arc-unpack](docs/BENCHMARKS.md)**
 
