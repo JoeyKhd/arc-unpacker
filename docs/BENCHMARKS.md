@@ -27,12 +27,12 @@
 | Slime Rancher 2 | 1.7 GB | 2 min 29 s | 48 s | **3.1×** | 1.0.7 |
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
 | Crysis 3 Remastered | 12.5 GB | 5 min 37 s | 1 min 53 s | **3.0×** | 1.0.3-dev |
-| Enshrouded | 25.3 GB | 4 min 54 s | 1 min 41 s | **2.9×** | 0.1.0-beta.11 |
 | Cities - Skylines | 7.6 GB | 3 min 51 s | 1 min 23 s | **2.8×** | 1.0.7 |
 | Shipping Store Simulator 2037 | 2.0 GB | 1 min 45 s | 38 s | **2.8×** | 1.0.7 |
 | Spider-Man - Shattered Dimensions | 4.4 GB | 2 min 35 s | 55 s | **2.8×** | 1.0.3-dev |
 | ATOM RPG | 5.5 GB | 2 min 37 s | 59 s | **2.7×** | 1.0.7 |
 | Cuphead | 4.3 GB | 2 min 34 s | 57 s | **2.7×** | 1.0.7 |
+| Enshrouded | 25.3 GB | 4 min 54 s | 1 min 51 s | **2.7×** | 1.0.7 |
 | Hazard Levels | 6.3 GB | 2 min 13 s | 49 s | **2.7×** | 1.0.7 |
 | Far Cry 3 - Duology | 6.3 GB | 12 min 41 s | 4 min 53 s | **2.6×** | 1.0.6 |
 | Flick | 2.1 GB | 54 s | 21 s | **2.6×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **351 min 43 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **351 min 52 s** | **1.8×** | |
