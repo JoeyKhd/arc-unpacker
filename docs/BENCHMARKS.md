@@ -4,6 +4,7 @@
 |---|---:|---:|---:|---:|---|
 | Pro Evolution Soccer 2017 | 9.4 GB | 18 min 24 s | 3 min 17 s | **5.6×** | 1.0.5 |
 | Blitzkrieg 3 | 1.7 GB | 1 min 43 s | 19 s | **5.4×** | 1.0.7 |
+| Octopath Traveler | 1.8 GB | 3 min 04 s | 40 s | **4.6×** | 1.0.7 |
 | Spintires - MudRunner | 0.9 GB | 2 min 27 s | 34 s | **4.3×** | 1.0.7 |
 | Hollow Knight - Silksong | 1.8 GB | 1 min 56 s | 30 s | **3.9×** | 1.0.7 |
 | Minecraft - Bedrock Edition | 0.7 GB | 2 min 22 s | 36 s | **3.9×** | 1.0.7 |
@@ -20,7 +21,6 @@
 | Call of Duty - Black Ops | 13.5 GB | 16 min 19 s | 5 min 09 s | **3.2×** | 1.0.7 |
 | Castlevania - Belmont's Curse | 5.1 GB | 3 min 40 s | 1 min 08 s | **3.2×** | 1.0.7 |
 | Left 4 Dead 2 | 10.2 GB | 5 min 32 s | 1 min 44 s | **3.2×** | 1.0.7 |
-| Octopath Traveler | 1.8 GB | 3 min 04 s | 57 s | **3.2×** | 1.0.3 |
 | Probably Stolen | 0.6 GB | 29 s | 9 s | **3.2×** | 1.0.7 |
 | The Witch's Bakery | 2.3 GB | 39 s | 12 s | **3.2×** | 1.0.7 |
 | BALL x PIT | 0.4 GB | 50 s | 16 s | **3.1×** | 1.0.5 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **341 min 19 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **341 min 01 s** | **1.8×** | |
