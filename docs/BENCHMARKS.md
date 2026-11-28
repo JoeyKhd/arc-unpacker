@@ -4,6 +4,7 @@
 |---|---:|---:|---:|---:|---|
 | Pro Evolution Soccer 2017 | 9.4 GB | 18 min 24 s | 3 min 17 s | **5.6×** | 1.0.5 |
 | Blitzkrieg 3 | 1.7 GB | 1 min 43 s | 19 s | **5.4×** | 1.0.7 |
+| Spintires - MudRunner | 0.9 GB | 2 min 27 s | 34 s | **4.3×** | 1.0.7 |
 | Hollow Knight - Silksong | 1.8 GB | 1 min 56 s | 30 s | **3.9×** | 1.0.7 |
 | Minecraft - Bedrock Edition | 0.7 GB | 2 min 22 s | 36 s | **3.9×** | 1.0.7 |
 | Crusader Kings 3 | 6.0 GB | 6 min 16 s | 1 min 38 s | **3.8×** | 1.0.7 |
@@ -111,7 +112,6 @@
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
 | Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
-| Spintires - MudRunner | 0.9 GB | 2 min 27 s | 2 min 08 s | **1.2×** | 1.0.3-dev |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
 | Unravel Two | 3.6 GB | 3 min 21 s | 2 min 47 s | **1.2×** | 1.0.3-dev |
 | Beast of Reincarnation | 22.6 GB | 15 min 16 s | 14 min 05 s | **1.1×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **346 min 43 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **345 min 09 s** | **1.8×** | |
