@@ -48,11 +48,11 @@
 | Mad Max | 4.0 GB | 7 min 11 s | 2 min 59 s | **2.4×** | 1.0.7 |
 | Persona 3 Reload | 12.3 GB | 3 min 38 s | 1 min 31 s | **2.4×** | 1.0.7 |
 | Farming Simulator 17 | 3.5 GB | 5 min 33 s | 2 min 23 s | **2.3×** | 1.0.7 |
+| GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 01 s | **2.3×** | 1.0.7 |
 | over the hill | 2.1 GB | 3 min 35 s | 1 min 35 s | **2.3×** | 1.0.7 |
 | Prototype | 5.4 GB | 3 min 13 s | 1 min 24 s | **2.3×** | 1.0.6 |
 | Silver Pines | 2.1 GB | 2 min 28 s | 1 min 04 s | **2.3×** | 1.0.7 |
 | Dinkum | 0.9 GB | 1 min 07 s | 30 s | **2.2×** | 1.0.7 |
-| GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 05 s | **2.2×** | 1.0.3-dev |
 | Max Payne 3 - Complete Edition | 14.9 GB | 10 min 54 s | 4 min 56 s | **2.2×** | 1.0.7 |
 | Penguin Colony | 1.2 GB | 1 min 06 s | 30 s | **2.2×** | 1.0.7 |
 | Shambles - Sons of Apocalypse | 1.2 GB | 36 s | 16 s | **2.2×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **345 min 09 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **345 min 05 s** | **1.8×** | |
