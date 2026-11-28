@@ -10,6 +10,7 @@
 | Crusader Kings 3 | 6.0 GB | 6 min 16 s | 1 min 38 s | **3.8×** | 1.0.7 |
 | Void Reaver | 2.1 GB | 1 min 18 s | 21 s | **3.7×** | 1.0.7 |
 | Sid Meier's Civilization 6 | 9.6 GB | 6 min 31 s | 1 min 50 s | **3.6×** | 1.0.7 |
+| Batman - Arkham City | 13.5 GB | 12 min 27 s | 3 min 41 s | **3.4×** | 1.0.7 |
 | Hearts of Iron IV | 4.6 GB | 5 min 40 s | 1 min 40 s | **3.4×** | 1.0.7 |
 | Splinter Cell - Blacklist | 13.5 GB | 7 min 43 s | 2 min 17 s | **3.4×** | 1.0.7 |
 | Chained Beasts | 0.5 GB | 30 s | 9 s | **3.3×** | 1.0.7 |
@@ -84,7 +85,6 @@
 | Need for Speed - Most Wanted | 3.6 GB | 2 min 49 s | 1 min 32 s | **1.8×** | 1.0.6 |
 | Serious Sam Fusion | 4.6 GB | 2 min 29 s | 1 min 23 s | **1.8×** | 1.0.7 |
 | The Killing Stone | 4.4 GB | 1 min 58 s | 1 min 04 s | **1.8×** | 1.0.7 |
-| Batman - Arkham City | 13.5 GB | 12 min 27 s | 7 min 30 s | **1.7×** | 1.0.3-dev |
 | Dark Souls Remastered | 4.3 GB | 4 min 00 s | 2 min 22 s | **1.7×** | 1.0.7 |
 | Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 32 s | **1.7×** | 1.0.7 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 36 s | **1.7×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **345 min 08 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **341 min 19 s** | **1.8×** | |
