@@ -115,7 +115,7 @@
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
 | Unravel Two | 3.6 GB | 3 min 21 s | 2 min 47 s | **1.2×** | 1.0.3-dev |
 | Beast of Reincarnation | 22.6 GB | 15 min 16 s | 14 min 21 s | **1.1×** | 0.1.0-beta.11 |
-| Need for Speed Heat | 19.7 GB | 15 min 54 s | 14 min 15 s | **1.1×** | 0.1.0-beta.10 |
+| Need for Speed Heat | 19.7 GB | 15 min 54 s | 13 min 52 s | **1.1×** | 1.0.7 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V / GTA 5 | 51.2 GB | – | – | – | |
 | Forza Horizon 6 | 81.6 GB | – | – | – | |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **355 min 28 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **355 min 05 s** | **1.8×** | |
