@@ -63,7 +63,7 @@
 | Solo Leveling - ARISE OVERDRIVE | 17.9 GB | 12 min 26 s | 5 min 49 s | **2.1×** | 0.1.0-beta.11 |
 | Assassin's Creed Black Flag Resynced | 42.0 GB | 20 min 54 s | 10 min 19 s | **2.0×** | 1.0.4 |
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 32 s | **2.0×** | 0.1.0-beta.11 |
-| Fish and Hike | 0.9 GB | 57 s | 28 s | **2.0×** | 0.1.0-beta.9 |
+| Fish and Hike | 0.9 GB | 57 s | 28 s | **2.0×** | 1.0.7 |
 | Football Manager 27 [FitGirl HV Repack] | 4.7 GB | 6 min 48 s | 3 min 24 s | **2.0×** | 1.0.7 |
 | Frontier - Path of Shadows | 0.7 GB | 1 min 45 s | 52 s | **2.0×** | 1.0.7 |
 | Hozy | 5.2 GB | 2 min 31 s | 1 min 15 s | **2.0×** | 1.0.7 |
