@@ -38,7 +38,7 @@
 | Far Cry 3 - Duology | 6.3 GB | 12 min 41 s | 4 min 53 s | **2.6×** | 1.0.6 |
 | Flick | 2.1 GB | 54 s | 21 s | **2.6×** | 1.0.7 |
 | Hollow Knight | 1.1 GB | 1 min 24 s | 33 s | **2.6×** | 1.0.7 |
-| Outer Wilds | 2.5 GB | 2 min 01 s | 47 s | **2.6×** | 1.0.3-dev |
+| Outer Wilds | 2.5 GB | 2 min 01 s | 46 s | **2.6×** | 1.0.7 |
 | Transport Fever 3 | 20.7 GB | 6 min 31 s | 2 min 32 s | **2.6×** | 1.0.7 |
 | Dice Hoarder | 1.5 GB | 2 min 04 s | 48 s | **2.5×** | 1.0.7 |
 | Halls of Torment | 0.9 GB | 34 s | 14 s | **2.5×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **345 min 09 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **345 min 08 s** | **1.8×** | |
