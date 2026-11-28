@@ -81,10 +81,10 @@
 | Serious Sam Fusion | 4.6 GB | 2 min 29 s | 1 min 23 s | **1.8×** | 1.0.7 |
 | The Killing Stone | 4.4 GB | 1 min 58 s | 1 min 04 s | **1.8×** | 1.0.7 |
 | Batman - Arkham City | 13.5 GB | 12 min 27 s | 7 min 30 s | **1.7×** | 1.0.3-dev |
+| Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 32 s | **1.7×** | 1.0.7 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 36 s | **1.7×** | 1.0.7 |
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 25 s | **1.7×** | 0.1.0-beta.9 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 3 min 00 s | **1.6×** | 0.1.0-beta.12 |
-| Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 40 s | **1.6×** | 0.1.0-beta.8 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 4 min 57 s | **1.6×** | 0.1.0-beta.12 |
 | Wicked Seed | 6.5 GB | 5 min 30 s | 3 min 27 s | **1.6×** | 1.0.6 |
 | Cricket 19 | 12.3 GB | 27 min 13 s | 18 min 34 s | **1.5×** | 1.0.5 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **359 min 15 s** | **1.7×** | |
+| **All 115 measured** | | **627 min 47 s** | **359 min 07 s** | **1.7×** | |
