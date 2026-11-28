@@ -83,7 +83,7 @@
 | Batman - Arkham City | 13.5 GB | 12 min 27 s | 7 min 30 s | **1.7×** | 1.0.3-dev |
 | Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 32 s | **1.7×** | 1.0.7 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 36 s | **1.7×** | 1.0.7 |
-| The Rogue Prince of Persia | 0.5 GB | 41 s | 25 s | **1.7×** | 0.1.0-beta.9 |
+| The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 3 min 00 s | **1.6×** | 0.1.0-beta.12 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 4 min 57 s | **1.6×** | 0.1.0-beta.12 |
 | Wicked Seed | 6.5 GB | 5 min 30 s | 3 min 27 s | **1.6×** | 1.0.6 |
