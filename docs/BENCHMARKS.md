@@ -65,7 +65,7 @@
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 32 s | **2.0×** | 0.1.0-beta.11 |
 | Fish and Hike | 0.9 GB | 57 s | 28 s | **2.0×** | 0.1.0-beta.9 |
 | Football Manager 27 [FitGirl HV Repack] | 4.7 GB | 6 min 48 s | 3 min 24 s | **2.0×** | 1.0.7 |
-| Frontier - Path of Shadows | 0.7 GB | 1 min 45 s | 52 s | **2.0×** | 0.1.0-beta.9 |
+| Frontier - Path of Shadows | 0.7 GB | 1 min 45 s | 52 s | **2.0×** | 1.0.7 |
 | Hozy | 5.2 GB | 2 min 31 s | 1 min 15 s | **2.0×** | 1.0.7 |
 | The Blood of Dawnwalker | 48.6 GB | 8 min 12 s | 4 min 11 s | **2.0×** | 1.0.7 |
 | Ancient Wars - Sparta HD | 5.1 GB | 1 min 07 s | 35 s | **1.9×** | 0.1.0-beta.10 |
