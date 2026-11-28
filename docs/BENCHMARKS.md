@@ -75,7 +75,7 @@
 | Car Mechanic Simulator 2021 | 10.8 GB | 7 min 40 s | 4 min 11 s | **1.8×** | 1.0.5 |
 | Fran Bow | 0.9 GB | 1 min 59 s | 1 min 05 s | **1.8×** | 1.0.3-dev |
 | Frontier Paladin | 8.7 GB | 5 min 15 s | 2 min 54 s | **1.8×** | 0.1.0-beta.9 |
-| Frontier Tale | 0.6 GB | 50 s | 28 s | **1.8×** | 0.1.0-beta.9 |
+| Frontier Tale | 0.6 GB | 50 s | 27 s | **1.8×** | 1.0.7 |
 | Moadra | 3.3 GB | 50 s | 28 s | **1.8×** | 1.0.7 |
 | Need for Speed - Most Wanted | 3.6 GB | 2 min 49 s | 1 min 32 s | **1.8×** | 1.0.6 |
 | Serious Sam Fusion | 4.6 GB | 2 min 29 s | 1 min 23 s | **1.8×** | 1.0.7 |
