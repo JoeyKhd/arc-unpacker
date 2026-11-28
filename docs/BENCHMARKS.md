@@ -87,7 +87,7 @@
 | Hades | 9.2 GB | 6 min 00 s | 3 min 36 s | **1.7×** | 1.0.7 |
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
-| MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 4 min 57 s | **1.6×** | 0.1.0-beta.12 |
+| MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
 | Takeover 2 | 4.2 GB | 3 min 15 s | 1 min 59 s | **1.6×** | 1.0.7 |
 | Wicked Seed | 6.5 GB | 5 min 30 s | 3 min 27 s | **1.6×** | 1.0.6 |
 | Cricket 19 | 12.3 GB | 27 min 13 s | 18 min 34 s | **1.5×** | 1.0.5 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **351 min 42 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **351 min 53 s** | **1.8×** | |
