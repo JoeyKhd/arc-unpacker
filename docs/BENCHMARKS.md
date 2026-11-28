@@ -16,7 +16,7 @@
 | Factorio | 4.9 GB | 9 min 57 s | 3 min 00 s | **3.3×** | 1.0.7 |
 | SURI - The Seventh Note | 1.8 GB | 1 min 33 s | 28 s | **3.3×** | 1.0.7 |
 | Assetto Corsa | 7.3 GB | 10 min 50 s | 3 min 23 s | **3.2×** | 1.0.7 |
-| Call of Duty - Black Ops | 13.5 GB | 16 min 19 s | 5 min 03 s | **3.2×** | 1.0.1 |
+| Call of Duty - Black Ops | 13.5 GB | 16 min 19 s | 5 min 09 s | **3.2×** | 1.0.7 |
 | Castlevania - Belmont's Curse | 5.1 GB | 3 min 40 s | 1 min 08 s | **3.2×** | 1.0.7 |
 | Octopath Traveler | 1.8 GB | 3 min 04 s | 57 s | **3.2×** | 1.0.3 |
 | Probably Stolen | 0.6 GB | 29 s | 9 s | **3.2×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **350 min 58 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **351 min 04 s** | **1.8×** | |
