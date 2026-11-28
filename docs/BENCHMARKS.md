@@ -28,7 +28,6 @@
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
 | Crysis 3 Remastered | 12.5 GB | 5 min 37 s | 1 min 53 s | **3.0×** | 1.0.3-dev |
 | Enshrouded | 25.3 GB | 4 min 54 s | 1 min 41 s | **2.9×** | 0.1.0-beta.11 |
-| Transport Fever 3 | 20.7 GB | 6 min 31 s | 2 min 16 s | **2.9×** | 0.1.0-beta.11 |
 | Cities - Skylines | 7.6 GB | 3 min 51 s | 1 min 23 s | **2.8×** | 1.0.7 |
 | Shipping Store Simulator 2037 | 2.0 GB | 1 min 45 s | 38 s | **2.8×** | 1.0.7 |
 | Spider-Man - Shattered Dimensions | 4.4 GB | 2 min 35 s | 55 s | **2.8×** | 1.0.3-dev |
@@ -39,6 +38,7 @@
 | Flick | 2.1 GB | 54 s | 21 s | **2.6×** | 1.0.7 |
 | Hollow Knight | 1.1 GB | 1 min 24 s | 33 s | **2.6×** | 1.0.7 |
 | Outer Wilds | 2.5 GB | 2 min 01 s | 47 s | **2.6×** | 1.0.3-dev |
+| Transport Fever 3 | 20.7 GB | 6 min 31 s | 2 min 32 s | **2.6×** | 1.0.7 |
 | Dice Hoarder | 1.5 GB | 2 min 04 s | 48 s | **2.5×** | 1.0.7 |
 | Halls of Torment | 0.9 GB | 34 s | 14 s | **2.5×** | 1.0.7 |
 | Stardew Valley | 0.4 GB | 36 s | 15 s | **2.5×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **352 min 02 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **352 min 18 s** | **1.8×** | |
