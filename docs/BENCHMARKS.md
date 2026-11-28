@@ -52,6 +52,7 @@
 | Silver Pines | 2.1 GB | 2 min 28 s | 1 min 04 s | **2.3×** | 1.0.7 |
 | Dinkum | 0.9 GB | 1 min 07 s | 30 s | **2.2×** | 1.0.7 |
 | GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 05 s | **2.2×** | 1.0.3-dev |
+| Max Payne 3 - Complete Edition | 14.9 GB | 10 min 54 s | 4 min 56 s | **2.2×** | 1.0.7 |
 | Penguin Colony | 1.2 GB | 1 min 06 s | 30 s | **2.2×** | 1.0.7 |
 | Shambles - Sons of Apocalypse | 1.2 GB | 36 s | 16 s | **2.2×** | 1.0.7 |
 | Sniper Elite 3 | 9.1 GB | 11 min 34 s | 5 min 10 s | **2.2×** | 1.0.7 |
@@ -109,7 +110,6 @@
 | Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
 | Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
-| Max Payne 3 - Complete Edition | 14.9 GB | 10 min 54 s | 9 min 08 s | **1.2×** | 0.1.0-beta.11 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
 | Spintires - MudRunner | 0.9 GB | 2 min 27 s | 2 min 08 s | **1.2×** | 1.0.3-dev |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **351 min 12 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **347 min 00 s** | **1.8×** | |
