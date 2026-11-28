@@ -14,10 +14,10 @@
 | Left 4 Dead 2 | 10.2 GB | 5 min 32 s | 1 min 36 s | **3.5×** | 1.0.2-dev |
 | The Witch's Bakery | 2.3 GB | 39 s | 11 s | **3.5×** | 0.1.0-beta.10 |
 | Hearts of Iron IV | 4.6 GB | 5 min 40 s | 1 min 40 s | **3.4×** | 1.0.7 |
+| Factorio | 4.9 GB | 9 min 57 s | 3 min 00 s | **3.3×** | 1.0.7 |
 | Assetto Corsa | 7.3 GB | 10 min 50 s | 3 min 23 s | **3.2×** | 1.0.7 |
 | Call of Duty - Black Ops | 13.5 GB | 16 min 19 s | 5 min 03 s | **3.2×** | 1.0.1 |
 | Castlevania - Belmont's Curse | 5.1 GB | 3 min 40 s | 1 min 08 s | **3.2×** | 1.0.7 |
-| Factorio | 4.9 GB | 9 min 57 s | 3 min 04 s | **3.2×** | 0.1.0-beta.8 |
 | Octopath Traveler | 1.8 GB | 3 min 04 s | 57 s | **3.2×** | 1.0.3 |
 | Probably Stolen | 0.6 GB | 29 s | 9 s | **3.2×** | 1.0.7 |
 | BALL x PIT | 0.4 GB | 50 s | 16 s | **3.1×** | 1.0.5 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **359 min 07 s** | **1.7×** | |
+| **All 115 measured** | | **627 min 47 s** | **359 min 03 s** | **1.7×** | |
