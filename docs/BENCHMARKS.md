@@ -87,6 +87,7 @@
 | Dark Souls Remastered | 4.3 GB | 4 min 00 s | 2 min 22 s | **1.7×** | 1.0.7 |
 | Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 32 s | **1.7×** | 1.0.7 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 36 s | **1.7×** | 1.0.7 |
+| Stray | 5.0 GB | 4 min 04 s | 2 min 25 s | **1.7×** | 1.0.7 |
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
@@ -95,7 +96,6 @@
 | Cricket 19 | 12.3 GB | 27 min 13 s | 18 min 34 s | **1.5×** | 1.0.5 |
 | Kerbal Space Program | 1.5 GB | 3 min 23 s | 2 min 18 s | **1.5×** | 1.0.5 |
 | Motorcycle Ride - Infinity | 3.0 GB | 1 min 45 s | 1 min 09 s | **1.5×** | 1.0.7 |
-| Stray | 5.0 GB | 4 min 04 s | 2 min 44 s | **1.5×** | 1.0.2 |
 | The Sims 3 | 16.5 GB | 15 min 42 s | 10 min 38 s | **1.5×** | 1.0.5 |
 | 771 - Smile and Work | 0.7 GB | 24 s | 17 s | **1.4×** | 1.0.7 |
 | Bloodborne | 15.1 GB | 10 min 44 s | 7 min 32 s | **1.4×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **347 min 00 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **346 min 42 s** | **1.8×** | |
