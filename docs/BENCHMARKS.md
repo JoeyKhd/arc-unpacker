@@ -62,6 +62,7 @@
 | Sleeping Dogs Pack | 10.4 GB | 7 min 08 s | 3 min 22 s | **2.1×** | 1.0.6 |
 | Sniper Elite 3 | 9.1 GB | 11 min 34 s | 5 min 36 s | **2.1×** | 1.0.1 |
 | Solo Leveling - ARISE OVERDRIVE | 17.9 GB | 12 min 26 s | 5 min 49 s | **2.1×** | 0.1.0-beta.11 |
+| Ancient Wars - Sparta HD | 5.1 GB | 1 min 07 s | 34 s | **2.0×** | 1.0.7 |
 | Assassin's Creed Black Flag Resynced | 42.0 GB | 20 min 54 s | 10 min 19 s | **2.0×** | 1.0.4 |
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 32 s | **2.0×** | 0.1.0-beta.11 |
 | Fish and Hike | 0.9 GB | 57 s | 28 s | **2.0×** | 1.0.7 |
@@ -69,7 +70,6 @@
 | Frontier - Path of Shadows | 0.7 GB | 1 min 45 s | 52 s | **2.0×** | 1.0.7 |
 | Hozy | 5.2 GB | 2 min 31 s | 1 min 15 s | **2.0×** | 1.0.7 |
 | The Blood of Dawnwalker | 48.6 GB | 8 min 12 s | 4 min 11 s | **2.0×** | 1.0.7 |
-| Ancient Wars - Sparta HD | 5.1 GB | 1 min 07 s | 35 s | **1.9×** | 0.1.0-beta.10 |
 | Goat Simulator 3 | 5.5 GB | 3 min 18 s | 1 min 47 s | **1.9×** | 1.0.7 |
 | Revenge of the Mage | 6.1 GB | 3 min 45 s | 1 min 57 s | **1.9×** | 1.0.7 |
 | Witch Cabin Cleanup | 2.4 GB | 39 s | 21 s | **1.9×** | 1.0.7 |
