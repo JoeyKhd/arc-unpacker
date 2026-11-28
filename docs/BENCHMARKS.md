@@ -113,7 +113,7 @@
 | Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
-| Unravel Two | 3.6 GB | 3 min 21 s | 2 min 47 s | **1.2×** | 1.0.3-dev |
+| Unravel Two | 3.6 GB | 3 min 21 s | 2 min 48 s | **1.2×** | 1.0.7 |
 | Beast of Reincarnation | 22.6 GB | 15 min 16 s | 14 min 05 s | **1.1×** | 1.0.7 |
 | Need for Speed Heat | 19.7 GB | 15 min 54 s | 13 min 52 s | **1.1×** | 1.0.7 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **345 min 08 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **345 min 09 s** | **1.8×** | |
