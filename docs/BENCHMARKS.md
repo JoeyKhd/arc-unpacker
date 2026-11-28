@@ -51,7 +51,7 @@
 | Penguin Colony | 1.2 GB | 1 min 06 s | 30 s | **2.2×** | 1.0.7 |
 | Shambles - Sons of Apocalypse | 1.2 GB | 36 s | 16 s | **2.2×** | 1.0.7 |
 | Splinter Cell - Blacklist | 13.5 GB | 7 min 43 s | 3 min 34 s | **2.2×** | 1.0.3-dev |
-| BOXROOM | 1.3 GB | 1 min 01 s | 29 s | **2.1×** | 0.1.0-beta.8 |
+| BOXROOM | 1.3 GB | 1 min 01 s | 29 s | **2.1×** | 1.0.7 |
 | Farming Simulator 22 | 20.7 GB | 8 min 40 s | 4 min 04 s | **2.1×** | 0.1.0-beta.11 |
 | God of War III Remastered | 30.0 GB | 6 min 14 s | 2 min 55 s | **2.1×** | 1.0.7 |
 | Need for Speed - Payback [FitGirl HV Repack] | 14.3 GB | 2 min 33 s | 1 min 14 s | **2.1×** | 0.1.0-beta.12 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **359 min 24 s** | **1.7×** | |
+| **All 115 measured** | | **627 min 47 s** | **359 min 23 s** | **1.7×** | |
