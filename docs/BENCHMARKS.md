@@ -23,11 +23,11 @@
 | The Witch's Bakery | 2.3 GB | 39 s | 12 s | **3.2×** | 1.0.7 |
 | BALL x PIT | 0.4 GB | 50 s | 16 s | **3.1×** | 1.0.5 |
 | Mr. Prepper | 2.2 GB | 1 min 39 s | 32 s | **3.1×** | 1.0.7 |
-| Neighbours Back From Hell | 0.7 GB | 33 s | 11 s | **3.1×** | 1.0.3-dev |
 | Slime Rancher 2 | 1.7 GB | 2 min 29 s | 48 s | **3.1×** | 1.0.7 |
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
 | Crysis 3 Remastered | 12.5 GB | 5 min 37 s | 1 min 53 s | **3.0×** | 1.0.3-dev |
 | Cities - Skylines | 7.6 GB | 3 min 51 s | 1 min 23 s | **2.8×** | 1.0.7 |
+| Neighbours Back From Hell | 0.7 GB | 33 s | 12 s | **2.8×** | 1.0.7 |
 | Shipping Store Simulator 2037 | 2.0 GB | 1 min 45 s | 38 s | **2.8×** | 1.0.7 |
 | Spider-Man - Shattered Dimensions | 4.4 GB | 2 min 35 s | 55 s | **2.8×** | 1.0.3-dev |
 | ATOM RPG | 5.5 GB | 2 min 37 s | 59 s | **2.7×** | 1.0.7 |
