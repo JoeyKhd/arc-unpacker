@@ -44,7 +44,7 @@
 | Stardew Valley | 0.4 GB | 36 s | 15 s | **2.5×** | 1.0.7 |
 | Ticket to Ride | 0.7 GB | 45 s | 18 s | **2.5×** | 1.0.7 |
 | Mad Max | 4.0 GB | 7 min 11 s | 2 min 59 s | **2.4×** | 1.0.7 |
-| Persona 3 Reload | 12.3 GB | 3 min 38 s | 1 min 30 s | **2.4×** | 0.1.0-beta.11 |
+| Persona 3 Reload | 12.3 GB | 3 min 38 s | 1 min 31 s | **2.4×** | 1.0.7 |
 | Farming Simulator 17 | 3.5 GB | 5 min 33 s | 2 min 23 s | **2.3×** | 1.0.7 |
 | over the hill | 2.1 GB | 3 min 35 s | 1 min 35 s | **2.3×** | 1.0.7 |
 | Prototype | 5.4 GB | 3 min 13 s | 1 min 24 s | **2.3×** | 1.0.6 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **355 min 14 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **355 min 15 s** | **1.8×** | |
