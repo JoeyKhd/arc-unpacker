@@ -64,11 +64,11 @@
 | Assassin's Creed Black Flag Resynced | 42.0 GB | 20 min 54 s | 10 min 19 s | **2.0×** | 1.0.4 |
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 32 s | **2.0×** | 0.1.0-beta.11 |
 | Fish and Hike | 0.9 GB | 57 s | 28 s | **2.0×** | 0.1.0-beta.9 |
+| Football Manager 27 [FitGirl HV Repack] | 4.7 GB | 6 min 48 s | 3 min 24 s | **2.0×** | 1.0.7 |
 | Frontier - Path of Shadows | 0.7 GB | 1 min 45 s | 52 s | **2.0×** | 0.1.0-beta.9 |
 | Hozy | 5.2 GB | 2 min 31 s | 1 min 16 s | **2.0×** | 0.1.0-beta.8 |
 | The Blood of Dawnwalker | 48.6 GB | 8 min 12 s | 4 min 11 s | **2.0×** | 1.0.7 |
 | Ancient Wars - Sparta HD | 5.1 GB | 1 min 07 s | 35 s | **1.9×** | 0.1.0-beta.10 |
-| Football Manager 27 | 4.7 GB | 6 min 48 s | 3 min 32 s | **1.9×** | 0.1.0-beta.8 |
 | Goat Simulator 3 | 5.5 GB | 3 min 18 s | 1 min 45 s | **1.9×** | 0.1.0-beta.8 |
 | Revenge of the Mage | 6.1 GB | 3 min 45 s | 2 min 00 s | **1.9×** | 0.1.0-beta.8 |
 | Witch Cabin Cleanup | 2.4 GB | 39 s | 21 s | **1.9×** | 0.1.0-beta.10 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **359 min 14 s** | **1.7×** | |
+| **All 115 measured** | | **627 min 47 s** | **359 min 07 s** | **1.7×** | |
