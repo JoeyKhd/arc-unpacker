@@ -7,7 +7,6 @@
 | Hollow Knight - Silksong | 1.8 GB | 1 min 56 s | 30 s | **3.9×** | 1.0.7 |
 | Minecraft - Bedrock Edition | 0.7 GB | 2 min 22 s | 36 s | **3.9×** | 1.0.7 |
 | Crusader Kings 3 | 6.0 GB | 6 min 16 s | 1 min 38 s | **3.8×** | 1.0.7 |
-| SURI - The Seventh Note | 1.8 GB | 1 min 33 s | 25 s | **3.8×** | 0.1.0-beta.10 |
 | Void Reaver | 2.1 GB | 1 min 18 s | 21 s | **3.7×** | 1.0.7 |
 | Sid Meier's Civilization 6 | 9.6 GB | 6 min 31 s | 1 min 50 s | **3.6×** | 1.0.7 |
 | Left 4 Dead 2 | 10.2 GB | 5 min 32 s | 1 min 36 s | **3.5×** | 1.0.2-dev |
@@ -16,6 +15,7 @@
 | Splinter Cell - Blacklist | 13.5 GB | 7 min 43 s | 2 min 17 s | **3.4×** | 1.0.7 |
 | Chained Beasts | 0.5 GB | 30 s | 9 s | **3.3×** | 1.0.7 |
 | Factorio | 4.9 GB | 9 min 57 s | 3 min 00 s | **3.3×** | 1.0.7 |
+| SURI - The Seventh Note | 1.8 GB | 1 min 33 s | 28 s | **3.3×** | 1.0.7 |
 | Assetto Corsa | 7.3 GB | 10 min 50 s | 3 min 23 s | **3.2×** | 1.0.7 |
 | Call of Duty - Black Ops | 13.5 GB | 16 min 19 s | 5 min 03 s | **3.2×** | 1.0.1 |
 | Castlevania - Belmont's Curse | 5.1 GB | 3 min 40 s | 1 min 08 s | **3.2×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **355 min 23 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **355 min 26 s** | **1.8×** | |
