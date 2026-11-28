@@ -101,7 +101,7 @@
 | Bloodborne | 15.1 GB | 10 min 44 s | 8 min 10 s | **1.3×** | 0.1.0-beta.11 |
 | ENTITY - THE BLACK DAY | 30.8 GB | 17 min 00 s | 13 min 03 s | **1.3×** | 1.0.7 |
 | Metal Gear Solid V - TPP | 11.6 GB | 8 min 13 s | 6 min 06 s | **1.3×** | 0.1.0-beta.11 |
-| Nocturnal 2 | 0.8 GB | 41 s | 32 s | **1.3×** | 0.1.0-beta.9 |
+| Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 18 s | **1.3×** | 0.1.0-beta.11 |
 | Resident Evil 2 | 18.5 GB | 7 min 02 s | 5 min 33 s | **1.3×** | 0.1.0-beta.11 |
 | Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
