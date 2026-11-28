@@ -54,13 +54,13 @@
 | GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 05 s | **2.2×** | 1.0.3-dev |
 | Penguin Colony | 1.2 GB | 1 min 06 s | 30 s | **2.2×** | 1.0.7 |
 | Shambles - Sons of Apocalypse | 1.2 GB | 36 s | 16 s | **2.2×** | 1.0.7 |
+| Sniper Elite 3 | 9.1 GB | 11 min 34 s | 5 min 10 s | **2.2×** | 1.0.7 |
 | Solo Leveling - ARISE OVERDRIVE | 17.9 GB | 12 min 26 s | 5 min 45 s | **2.2×** | 1.0.7 |
 | BOXROOM | 1.3 GB | 1 min 01 s | 29 s | **2.1×** | 1.0.7 |
 | God of War III Remastered | 30.0 GB | 6 min 14 s | 2 min 55 s | **2.1×** | 1.0.7 |
 | Rocksmith 2014 Remastered | 11.7 GB | 5 min 19 s | 2 min 29 s | **2.1×** | 1.0.6 |
 | Sekiro - Shadows Die Twice | 9.5 GB | 6 min 46 s | 3 min 10 s | **2.1×** | 1.0.7 |
 | Sleeping Dogs Pack | 10.4 GB | 7 min 08 s | 3 min 22 s | **2.1×** | 1.0.6 |
-| Sniper Elite 3 | 9.1 GB | 11 min 34 s | 5 min 36 s | **2.1×** | 1.0.1 |
 | Ancient Wars - Sparta HD | 5.1 GB | 1 min 07 s | 34 s | **2.0×** | 1.0.7 |
 | Assassin's Creed Black Flag Resynced | 42.0 GB | 20 min 54 s | 10 min 19 s | **2.0×** | 1.0.4 |
 | Fish and Hike | 0.9 GB | 57 s | 28 s | **2.0×** | 1.0.7 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **351 min 24 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **350 min 58 s** | **1.8×** | |
