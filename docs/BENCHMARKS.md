@@ -57,7 +57,6 @@
 | BOXROOM | 1.3 GB | 1 min 01 s | 29 s | **2.1×** | 1.0.7 |
 | Farming Simulator 22 | 20.7 GB | 8 min 40 s | 4 min 04 s | **2.1×** | 0.1.0-beta.11 |
 | God of War III Remastered | 30.0 GB | 6 min 14 s | 2 min 55 s | **2.1×** | 1.0.7 |
-| Need for Speed - Payback [FitGirl HV Repack] | 14.3 GB | 2 min 33 s | 1 min 14 s | **2.1×** | 0.1.0-beta.12 |
 | Rocksmith 2014 Remastered | 11.7 GB | 5 min 19 s | 2 min 29 s | **2.1×** | 1.0.6 |
 | Sekiro - Shadows Die Twice | 9.5 GB | 6 min 46 s | 3 min 10 s | **2.1×** | 1.0.7 |
 | Sleeping Dogs Pack | 10.4 GB | 7 min 08 s | 3 min 22 s | **2.1×** | 1.0.6 |
@@ -72,6 +71,7 @@
 | The Blood of Dawnwalker | 48.6 GB | 8 min 12 s | 4 min 11 s | **2.0×** | 1.0.7 |
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 37 s | **1.9×** | 1.0.7 |
 | Goat Simulator 3 | 5.5 GB | 3 min 18 s | 1 min 47 s | **1.9×** | 1.0.7 |
+| Need for Speed - Payback [FitGirl HV Repack] | 14.3 GB | 2 min 33 s | 1 min 22 s | **1.9×** | 1.0.7 |
 | Revenge of the Mage | 6.1 GB | 3 min 45 s | 1 min 57 s | **1.9×** | 1.0.7 |
 | Witch Cabin Cleanup | 2.4 GB | 39 s | 21 s | **1.9×** | 1.0.7 |
 | Car Mechanic Simulator 2021 | 10.8 GB | 7 min 40 s | 4 min 11 s | **1.8×** | 1.0.5 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 115 measured** | | **627 min 47 s** | **352 min 07 s** | **1.8×** | |
+| **All 115 measured** | | **627 min 47 s** | **352 min 14 s** | **1.8×** | |
