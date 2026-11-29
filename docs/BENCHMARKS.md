@@ -80,6 +80,7 @@
 | Goat Simulator 3 | 5.5 GB | 3 min 18 s | 1 min 47 s | **1.9×** | 1.0.7 |
 | Need for Speed - Payback [FitGirl HV Repack] | 14.3 GB | 2 min 33 s | 1 min 22 s | **1.9×** | 1.0.7 |
 | Revenge of the Mage | 6.1 GB | 3 min 45 s | 1 min 57 s | **1.9×** | 1.0.7 |
+| Spider-man Remastered | 50.9 GB | 12 min 46 s | 6 min 38 s | **1.9×** | 1.0.11 |
 | Witch Cabin Cleanup | 2.4 GB | 39 s | 21 s | **1.9×** | 1.0.7 |
 | Car Mechanic Simulator 2021 | 10.8 GB | 7 min 40 s | 4 min 11 s | **1.8×** | 1.0.5 |
 | Fran Bow | 0.9 GB | 1 min 59 s | 1 min 06 s | **1.8×** | 1.0.7 |
@@ -134,7 +135,6 @@
 | Call of Duty: Modern Warfare II | 22.5 GB | – | – | – | |
 | Cyberpunk 2077 | 49.5 GB | – | – | – | |
 | EA SPORTS FC 27 | 56.3 GB | – | – | – | |
-| Marvel's Spider-Man Remastered | 37.6 GB | – | – | – | |
 | Mortal Shell II | 52.3 GB | – | – | – | |
 | Ghost of Tsushima DIRECTOR'S CUT | 31.2 GB | – | – | – | |
 | CONTROL Resonant | 59.8 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 124 measured** | | **746 min 07 s** | **422 min 49 s** | **1.8×** | |
+| **All 125 measured** | | **758 min 53 s** | **429 min 27 s** | **1.8×** | |
