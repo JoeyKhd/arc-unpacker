@@ -1657,6 +1657,12 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
     if files.iter().any(|w| w.contains('/')) {
         return Err(format!("{cmd} with a / inside a word (cmd may take it for a switch)"));
     }
+    // cmd's builtins split names at , ; and = too (`del a,b`, `del c;d` and `del e=f` each
+    // deleted both files; checked in cmd), and the quotes that keep them in a name are gone
+    // from these words.
+    if let Some(w) = words.iter().find(|w| w.contains([',', ';', '='])) {
+        return Err(format!("{cmd} with , ; or = in a word ({w})"));
+    }
     for (i, w) in files.iter().enumerate() {
         let source = cmd == "copy" && i + 1 < files.len();
         let wild = w.contains(['*', '?']);
@@ -3758,6 +3764,11 @@ mod tests {
         assert_eq!(touches(CMD, r" /C del /f/q a.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a.dat"]);
         assert_eq!(touches(CMD, r" /C del /a:s a.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a.dat"], "system files, not subfolders");
         assert!(touches(CMD, r" /C del sub/a.dat", dir).is_err());
+        // , ; and = part names for cmd's builtins (but not for a tool's runtime).
+        for line in [r" /C del a,b", r" /C del c;d", r" /C del e=f", r#" /C del "a,b""#, r" /C move x a;b", r" /C copy /b a+b,c d"] {
+            assert!(touches(CMD, line, dir).unwrap_err().contains(", ; or ="), "{line}");
+        }
+        assert_eq!(touches(CMD, r" /C C:\Run\tmp\x.exe -d -s a,b c d", dir).unwrap().writes[0], r"c:\ab\2-a\inner_\a,b");
         assert_eq!(touches(CMD, r" /C copy /b a+b c", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a", r"c:\ab\2-a\inner_\b", r"c:\ab\2-a\inner_\a+b", r"c:\ab\2-a\inner_\c"]);
         // A tool gets the whole word, and its runtime's \" isn't cmd's.
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x.exe -d -s old+1.dat d n", dir).unwrap().writes, [r"c:\ab\2-a\inner_\old+1.dat", r"c:\ab\2-a\inner_\d", r"c:\ab\2-a\inner_\n"]);
