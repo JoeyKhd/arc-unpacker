@@ -10,7 +10,12 @@
 //! So while such a program runs, an archive is unpacked into a staging folder instead, and each
 //! file is moved into the game folder once it and every file before it are complete
 //! (`Publisher`): a file there means the same as with FreeArc.
+//!
+//! Archives unarc.dll unpacks are told apart by the file unarc names as it starts each one
+//! (`started`): those before it are complete.
 
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -23,6 +28,8 @@ use crate::format::Archive;
 pub struct Publisher {
     stage: PathBuf,
     items: Vec<Item>,
+    /// Each entry by `key`; None for a key several entries share.
+    by_key: HashMap<String, Option<usize>>,
     state: Mutex<State>,
 }
 
@@ -32,6 +39,10 @@ struct Item {
     /// Where it goes; None if it doesn't (outside the extracted part, or an unsafe path).
     dest: Option<PathBuf>,
     dir: bool,
+    /// A folder or an empty file: FreeArc creates those before it decodes their block.
+    empty: bool,
+    /// The first entry of its block.
+    block_first: usize,
 }
 
 struct State {
@@ -43,6 +54,13 @@ struct State {
     /// A file was moved into place.
     moved: bool,
     error: Option<String>,
+    /// unarc.dll: the entries before this one are complete (`started`).
+    known: usize,
+}
+
+/// An archive path as unarc.dll names it and as the archive lists it, compared alike.
+fn key(path: &str) -> String {
+    path.replace('\\', "/").trim_matches('/').to_lowercase()
 }
 
 impl Publisher {
@@ -52,12 +70,16 @@ impl Publisher {
         let slashes = |s: &str| s.replace('\\', "/").trim_matches('/').to_string();
         let base = base.map(slashes);
         let mut done = vec![false; archive.entries.len()];
-        // Blocks with nothing to decode are skipped (src/extract.rs): no writer reports them.
-        for b in archive.blocks.iter().filter(|b| b.origsize == 0 && b.compsize == 0) {
-            for i in b.entries() {
-                done[i] = true;
+        let mut block_first = vec![0; archive.entries.len()];
+        let n = done.len();
+        for b in &archive.blocks {
+            for i in b.entries().filter(|&i| i < n) {
+                block_first[i] = b.first_entry;
+                // Blocks with nothing to decode are skipped (src/extract.rs): no writer reports them.
+                done[i] |= b.origsize == 0 && b.compsize == 0;
             }
         }
+        let mut by_key: HashMap<String, Option<usize>> = HashMap::new();
         let mut items = Vec::with_capacity(archive.entries.len());
         for (i, e) in archive.entries.iter().enumerate() {
             let dest = match &base {
@@ -77,9 +99,32 @@ impl Publisher {
             if e.is_dir {
                 done[i] = true;
             }
-            items.push(Item { rel: e.path.clone(), dest, dir: e.is_dir });
+            by_key.entry(key(&e.path)).and_modify(|v| *v = None).or_insert(Some(i));
+            items.push(Item { rel: e.path.clone(), dest, dir: e.is_dir, empty: e.is_dir || e.size == 0, block_first: block_first[i] });
         }
-        Publisher { stage: stage.to_path_buf(), items, state: Mutex::new(State { done, next: 0, armed: false, moved: false, error: None }) }
+        let state = State { done, next: 0, armed: false, moved: false, error: None, known: 0 };
+        Publisher { stage: stage.to_path_buf(), items, by_key, state: Mutex::new(state) }
+    }
+
+    /// unarc.dll started on the entry it calls `name` (its path in the archive): returns the
+    /// entries that shows complete, for the caller to pass to `file_done` (after hashing them).
+    /// FreeArc closes each file before it opens the next (Unarc/ArcProcess.h), so a file with
+    /// data means all entries before it are complete. It creates a block's folders and empty
+    /// files before decoding the block's data, so one of those vouches only for earlier blocks.
+    /// A name that matches no entry (spelled in another code page) shows nothing, nor does one
+    /// that several entries share (which of them is it? An empty copy is reported before the
+    /// block's data, and a later copy reopens the same file): those move with the next name
+    /// that shows them complete, or at `finish`.
+    pub fn started(&self, name: &str) -> Range<usize> {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(&Some(i)) = self.by_key.get(&key(name)) else {
+            return st.known..st.known;
+        };
+        let item = &self.items[i];
+        let upto = if item.empty { item.block_first } else { i };
+        let start = st.known;
+        st.known = start.max(upto);
+        start..st.known
     }
 
     /// A writer finished the file that is entry `index` of the archive (complete, CRC checked).
@@ -299,6 +344,57 @@ mod tests {
         assert!(!out.join("b.dat").exists());
         assert!(p.finish().is_err());
         assert!(!out.join("b.dat").exists());
+    }
+
+    /// The entries unarc.dll's reports show complete, each passed on as a writer would.
+    fn report(p: &Publisher, name: &str) -> Range<usize> {
+        let r = p.started(name);
+        r.clone().for_each(|i| p.file_done(i));
+        r
+    }
+
+    #[test]
+    fn unarc_names_show_the_files_before_complete() {
+        let t = tempfile::tempdir().unwrap();
+        let (stage, out) = (t.path().join("stage"), t.path().join("game"));
+        let mut a = archive(&[("a.dat", false), ("b.dat", false), ("c.dat", false), ("D", true), ("D/e.dat", false)], &[(0, 3, 6), (3, 2, 3)]);
+        a.entries[1].size = 0;
+        let p = Publisher::new(&a, &stage, &out, None);
+        p.arm();
+        for f in ["a.dat", "b.dat", "c.dat", "D/e.dat"] {
+            write(&stage, f);
+        }
+        // Block 0: its empty file first, then the files with data, in order.
+        assert_eq!(report(&p, "B.DAT"), 0..0);
+        assert_eq!(report(&p, "a.dat"), 0..0);
+        assert!(!out.join("a.dat").exists());
+        assert_eq!(report(&p, "c.dat"), 0..2);
+        assert!(out.join("a.dat").is_file() && out.join("b.dat").is_file() && !out.join("c.dat").exists());
+        // Block 1's folder: block 0 is complete. A name matching nothing shows nothing.
+        assert_eq!(report(&p, "d"), 2..3);
+        assert!(out.join("c.dat").is_file());
+        assert_eq!(report(&p, "d\\\u{fffd}.dat"), 3..3);
+        assert_eq!(report(&p, "D\\e.dat"), 3..4);
+        assert!(!out.join("D").join("e.dat").exists());
+        p.finish().unwrap();
+        assert!(out.join("D").join("e.dat").is_file());
+    }
+
+    #[test]
+    fn unarc_names_several_entries_share_show_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let (stage, out) = (t.path().join("stage"), t.path().join("game"));
+        // x.dat twice: once with data, once empty (created before the block's data).
+        let mut a = archive(&[("a.dat", false), ("x.dat", false), ("b.dat", false), ("x.dat", false), ("c.dat", false)], &[(0, 5, 12)]);
+        a.entries[3].size = 0;
+        let p = Publisher::new(&a, &stage, &out, None);
+        assert_eq!(report(&p, "x.dat"), 0..0); // the empty copy, before a.dat is written
+        assert_eq!(report(&p, "a.dat"), 0..0);
+        assert_eq!(report(&p, "x.dat"), 0..0);
+        assert_eq!(report(&p, "b.dat"), 0..2);
+        assert_eq!(report(&p, "c.dat"), 2..4);
+        // Unarmed: nothing moved, all of it reported complete.
+        assert!(!p.moved());
     }
 
     #[test]

@@ -979,15 +979,7 @@ pub fn md5_of_file(path: &Path) -> std::io::Result<[u8; 16]> {
 /// Hashes the files of `entries` under `out` that the MD5 list names and that haven't been
 /// checked yet, on a few threads, and records the outcome in the list.
 fn hash_written(list: &Md5List, out: &Path, prefix: &str, entries: &[Entry], cancel: &AtomicBool) {
-    let todo: Vec<(&ExpectedMd5, PathBuf)> = entries
-        .iter()
-        .filter(|e| !e.is_dir)
-        .filter_map(|e| {
-            let x = list.get(&md5_key(&format!("{prefix}{}", e.path)))?;
-            (!x.checked.load(Ordering::Relaxed)).then_some(())?;
-            Some((x, safe_join(out, &e.path).ok()?))
-        })
-        .collect();
+    let todo: Vec<(&ExpectedMd5, PathBuf)> = entries.iter().filter_map(|e| unchecked(list, out, prefix, e)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 4);
     std::thread::scope(|s| {
@@ -1008,6 +1000,26 @@ fn hash_written(list: &Md5List, out: &Path, prefix: &str, entries: &[Entry], can
             });
         }
     });
+}
+
+/// The MD5 list's entry for this written file and where it is, if it isn't checked yet.
+fn unchecked<'a>(list: &'a Md5List, out: &Path, prefix: &str, e: &Entry) -> Option<(&'a ExpectedMd5, PathBuf)> {
+    if e.is_dir {
+        return None;
+    }
+    let x = list.get(&md5_key(&format!("{prefix}{}", e.path)))?;
+    (!x.checked.load(Ordering::Relaxed)).then_some(())?;
+    Some((x, safe_join(out, &e.path).ok()?))
+}
+
+/// `hash_written` for one file.
+fn hash_one(list: &Md5List, out: &Path, prefix: &str, e: &Entry) {
+    if let Some((x, path)) = unchecked(list, out, prefix, e)
+        && let Ok(got) = md5_of_file(&path)
+    {
+        x.matched.store(got == x.md5, Ordering::Relaxed);
+        x.checked.store(true, Ordering::Relaxed);
+    }
 }
 
 struct RemoveDirOnDrop(PathBuf);
@@ -1120,19 +1132,44 @@ fn run_unarc(archive: &Archive, cfg: &Config, opts: &Options, id: usize, sink: &
     };
     let total = archive.blocks.iter().map(|b| b.compsize).sum::<u64>();
     let mut last = 0u64;
-    for line in BufReader::new(stdout).lines() {
-        let Ok(line) = line else { break };
-        if let Some(mb) = line.strip_prefix("write ").and_then(|v| v.trim().parse::<u64>().ok()) {
-            sink(Event::JobOutput { id, done: mb << 20 });
+    std::thread::scope(|s| {
+        // Into a staging folder (src/publish.rs): each file unarc.dll completes is passed on,
+        // hashed first if the MD5 list names it, as the writers do (the program the script
+        // started may change it once it's in the game folder).
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<std::ops::Range<usize>>();
+        if let Some(p) = &opts.publish {
+            s.spawn(move || {
+                for i in done_rx.into_iter().flatten() {
+                    if let (Some(list), Some(out)) = (&opts.md5, &opts.out_dir)
+                        && !opts.cancel.load(Ordering::Relaxed)
+                    {
+                        hash_one(list, out, &opts.md5_prefix, &archive.entries[i]);
+                    }
+                    p.file_done(i);
+                }
+            });
         }
-        if let Some(mb) = line.strip_prefix("read ").and_then(|v| v.trim().parse::<u64>().ok()) {
-            let pos = (mb << 20).min(total);
-            if pos > last {
-                sink(Event::JobProgress { id, done: pos });
-                last = pos;
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if let Some(mb) = line.strip_prefix("write ").and_then(|v| v.trim().parse::<u64>().ok()) {
+                sink(Event::JobOutput { id, done: mb << 20 });
+            }
+            if let Some(mb) = line.strip_prefix("read ").and_then(|v| v.trim().parse::<u64>().ok()) {
+                let pos = (mb << 20).min(total);
+                if pos > last {
+                    sink(Event::JobProgress { id, done: pos });
+                    last = pos;
+                }
+            }
+            if let (Some(p), Some(name)) = (&opts.publish, line.strip_prefix("file ")) {
+                let done = p.started(name.trim_end());
+                if !done.is_empty() {
+                    let _ = done_tx.send(done);
+                }
             }
         }
-    }
+        drop(done_tx);
+    });
     // Poll instead of wait(): holding the lock in a blocking wait would stop the canceller.
     let status = loop {
         if let Some(st) = child.lock().unwrap().try_wait()? {
