@@ -2,6 +2,7 @@
 name = "arc-unpack"
 version = "1.0.12-dev"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 anyhow = "1.0.105"

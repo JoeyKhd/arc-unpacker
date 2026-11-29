@@ -65,3 +65,19 @@ Requires Rust 1.85+ with the `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc`
 - [FreeArc](https://en.wikipedia.org/wiki/FreeArc) by Bulat Ziganshin, for the archive format, the CLS interface and `arc.ini` semantics (from the FreeArc 0.67 sources).
 - [innoextract](https://constexpr.org/innoextract/) by Daniel Scharrer, for its documentation of the Inno Setup data layout.
 - [RemObjects Pascal Script](https://github.com/remobjects/pascalscript), whose runtime defines the bytecode Inno Setup compiles install scripts into.
+
+## Licence
+
+arc-unpack is licensed under either of these, at your option:
+
+- the MIT licence ([LICENSE-MIT](LICENSE-MIT))
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in arc-unpack by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+
+Parts that aren't arc-unpack's own keep their licences:
+
+- **[`third_party/lzma-sdk-25.01`](third_party/lzma-sdk-25.01/README.md):** the LZMA SDK's decoder by Igor Pavlov, in the public domain. It is compiled into the programs.
+- **Rust crates:** the crates arc-unpack is built from (see `Cargo.lock`) keep their own licences. One of them, `lz4-sys`, builds in the LZ4 1.9.4 library (BSD 2-Clause).
+- **Fonts:** egui's default fonts are built into `arc-unpack-gui.exe`: Ubuntu Light (Ubuntu Font Licence 1.0), Hack (MIT, and the Bitstream Vera licence for the parts that come from Bitstream Vera) and egui's icon font (MIT). Segoe UI, which the window uses when Windows has it, is read from Windows' Fonts folder, not shipped.
+- **No codec or tool programs from repacks, FreeArc or FitGirl are included.** The release programs carry only arc-unpack's own helpers, built from this repository (`cls-host`, `unarc-host`, `arc-unpack-tool`, the uninstaller and the xtool plugin). FreeArc's `unarc.dll`, the `cls-*.dll` codecs and the other codec and tool programs an install runs, apart from arc-unpack's own helpers, come from the repack you install: they are unpacked from it (its setup.exe, and for some repacks its archives) into `%LOCALAPPDATA%\arc-unpack`. Runtimes are taken from setup.exe or downloaded from the links its script names.
