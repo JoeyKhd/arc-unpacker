@@ -11,7 +11,7 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1338,14 +1338,86 @@ struct FileJob {
     size: u64,
     mtime: u32,
     crc: u32,
-    chunks: Receiver<Vec<u8>>,
+    chunks: Receiver<Chunk>,
+}
+
+/// A piece of a file on its way to its writer: `buf[..len]`.
+struct Chunk {
+    buf: Vec<u8>,
+    len: usize,
+    /// The buffer is one of the block's `ChunkPool` and goes back to it once written.
+    pooled: bool,
+}
+
+impl Chunk {
+    fn bytes(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+}
+
+/// Buffers of a block's chunks at most in its `ChunkPool` (32 MiB): the feeder fills one while
+/// writers write others. When the writers fall behind, more chunks than this wait (up to 4 per
+/// queued file), and those get buffers of their own as before: a block holds at most this
+/// much more than it did.
+const POOLED: usize = 8;
+/// Smaller chunks (small files, file ends) get buffers of their own: below this the heap reuses
+/// memory it has mapped, and a small file doesn't hold a 4 MiB buffer while it waits for a writer.
+const POOL_MIN: usize = 64 << 10;
+
+/// Chunk buffers the writers hand back for the feeder to fill again. A fresh 4 MiB buffer per
+/// chunk is above the x64 NT heap's VirtualAlloc threshold (1,016 KiB), so it was a VirtualAlloc,
+/// 1,024 demand-zero page faults as the decoded data was read into it, and a VirtualFree, for
+/// every byte installed: arc-unpack.exe took 3.0 M page faults installing Frontier Paladin (12.2 GB
+/// of files: 3.0 M pages) and 5.1 M for Sekiro (process sampling, 2026-11-29). Extracting FS17
+/// setup-fitgirl-03 (808.7 MB, 1,039 files): 371,000 page faults before, 209,000 now.
+struct ChunkPool {
+    tx: Sender<Vec<u8>>,
+    rx: Receiver<Vec<u8>>,
+    made: AtomicUsize,
+}
+
+impl ChunkPool {
+    fn new() -> ChunkPool {
+        let (tx, rx) = bounded(POOLED);
+        ChunkPool { tx, rx, made: AtomicUsize::new(0) }
+    }
+
+    /// A chunk of `len` bytes (at most CHUNK) to read into. A pooled buffer still holds an
+    /// earlier chunk's bytes: `len` of them are read over in full before it is sent (or the
+    /// read fails and it isn't), and only those `len` are ever written out.
+    fn take(&self, len: usize) -> Chunk {
+        if len >= POOL_MIN {
+            if let Ok(buf) = self.rx.try_recv() {
+                return Chunk { buf, len, pooled: true };
+            }
+            // (Only the feeder takes, so this never makes more than POOLED.)
+            if self.made.load(Ordering::Relaxed) < POOLED {
+                self.made.fetch_add(1, Ordering::Relaxed);
+                return Chunk { buf: vec![0u8; CHUNK], len, pooled: true };
+            }
+        }
+        Chunk { buf: vec![0u8; len], len, pooled: false }
+    }
+
+    /// Back to the pool (a buffer of its own is just freed). There is always room: no more
+    /// than POOLED pooled buffers exist.
+    fn give(&self, chunk: Chunk) {
+        if chunk.pooled {
+            let _ = self.tx.try_send(chunk.buf);
+        }
+    }
 }
 
 /// Cuts the decoded stream into files. In extract mode, files go to a pool of writer threads
 /// (file creation/close is the slow part on Windows, so it pays to overlap it); in test mode
 /// CRCs are checked inline.
 /// `first`: the index of `entries[0]` in the archive's entries.
-fn split(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, checksum: Checksum) -> Result<BlockResult> {
+fn split(stream: Stream, entries: &[Entry], first: usize, opts: &Options, checksum: Checksum) -> Result<BlockResult> {
+    split_with(stream, entries, first, opts, checksum, &ChunkPool::new())
+}
+
+/// `split`, with the chunk buffers from `pool`.
+fn split_with(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, checksum: Checksum, pool: &ChunkPool) -> Result<BlockResult> {
     let verify = checksum.verifies();
     let mut problems = Vec::new();
     let mut files_ok = 0u64;
@@ -1395,7 +1467,7 @@ fn split(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, ch
             let overwrite = opts.overwrite;
             s.spawn(move || {
                 while let Ok(job) = job_rx.recv() {
-                    match write_file(&job, overwrite, checksum, expected_md5(opts, &job.rel)) {
+                    match write_file(&job, overwrite, checksum, expected_md5(opts, &job.rel), pool) {
                         Ok(()) => {
                             ok_counter.fetch_add(1, Ordering::Relaxed);
                             if let Some(p) = &opts.publish {
@@ -1404,7 +1476,9 @@ fn split(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, ch
                         }
                         Err(e) => {
                             // Keep draining so the splitter never blocks on a dead file.
-                            while job.chunks.recv().is_ok() {}
+                            while let Ok(chunk) = job.chunks.recv() {
+                                pool.give(chunk);
+                            }
                             let _ = res_tx.send(Err(format!("{}: {e:#}", job.rel)));
                         }
                     }
@@ -1412,7 +1486,7 @@ fn split(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, ch
             });
         }
         drop(job_rx);
-        let r = feed_files(&mut stream, entries, first, out_dir, &job_tx);
+        let r = feed_files(&mut stream, entries, first, out_dir, &job_tx, pool);
         drop(job_tx);
         r
     });
@@ -1429,19 +1503,19 @@ fn split(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, ch
     Ok(BlockResult { files_ok, files_unverified, problems, codecs: Vec::new() })
 }
 
-fn feed_files(stream: &mut Stream, entries: &[Entry], first: usize, out_dir: &Path, job_tx: &Sender<FileJob>) -> Result<()> {
+fn feed_files(stream: &mut Stream, entries: &[Entry], first: usize, out_dir: &Path, job_tx: &Sender<FileJob>, pool: &ChunkPool) -> Result<()> {
     for (i, e) in entries.iter().enumerate().filter(|(_, e)| !e.is_dir) {
         let path = safe_join(out_dir, &e.path)?;
-        let (tx, rx) = bounded::<Vec<u8>>(4);
+        let (tx, rx) = bounded::<Chunk>(4);
         job_tx
             .send(FileJob { path, rel: e.path.clone(), index: first + i, size: e.size, mtime: e.mtime, crc: e.crc, chunks: rx })
             .map_err(|_| anyhow!("writer pool stopped"))?;
         let mut left = e.size;
         while left > 0 {
             let n = (left as usize).min(CHUNK);
-            let mut buf = vec![0u8; n];
-            stream.read_exact(&mut buf).with_context(|| short_msg(e, left))?;
-            tx.send(buf).map_err(|_| anyhow!("writer for {} stopped", e.path))?;
+            let mut chunk = pool.take(n);
+            stream.read_exact(&mut chunk.buf[..n]).with_context(|| short_msg(e, left))?;
+            tx.send(chunk).map_err(|_| anyhow!("writer for {} stopped", e.path))?;
             left -= n as u64;
         }
     }
@@ -1484,7 +1558,7 @@ fn check_md5(expected: &ExpectedMd5, ctx: md5::Context) {
     expected.checked.store(true, Ordering::Relaxed);
 }
 
-fn write_file(job: &FileJob, overwrite: bool, checksum: Checksum, expected: Option<&ExpectedMd5>) -> Result<()> {
+fn write_file(job: &FileJob, overwrite: bool, checksum: Checksum, expected: Option<&ExpectedMd5>, pool: &ChunkPool) -> Result<()> {
     let verify = checksum.verifies();
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true);
@@ -1498,12 +1572,14 @@ fn write_file(job: &FileJob, overwrite: bool, checksum: Checksum, expected: Opti
     let mut m = expected.map(|_| md5::Context::new());
     let mut written = 0u64;
     for chunk in job.chunks.iter() {
-        h.update(&chunk);
+        let data = chunk.bytes();
+        h.update(data);
         if let Some(m) = &mut m {
-            m.consume(&chunk);
+            m.consume(data);
         }
-        w.write_all(&chunk)?;
-        written += chunk.len() as u64;
+        w.write_all(data)?;
+        written += data.len() as u64;
+        pool.give(chunk);
     }
     ensure!(written == job.size, "only {written} of {} bytes arrived", job.size);
     let file = w.into_inner().map_err(|e| e.into_error())?;
@@ -1677,6 +1753,71 @@ mod tests {
         assert!(h.light());
         assert!(LolzHeader::parse(&[0; 5]).is_none());
     }
+
+    fn options(out_dir: Option<PathBuf>, writers: usize) -> Options {
+        Options {
+            out_dir,
+            jobs: 1,
+            writers,
+            overwrite: false,
+            skip_missing: false,
+            tune: false,
+            temp_dir: std::env::temp_dir(),
+            host_dir: std::env::temp_dir(),
+            stall_timeout: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            heavy_jobs: 0,
+            done_dir: None,
+            md5: None,
+            md5_prefix: String::new(),
+            first_job_started: None,
+            publish: None,
+        }
+    }
+
+    /// Files cut from the stream through reused chunk buffers come out exactly as decoded: the
+    /// pool starts full of buffers holding 0xEE (bytes no file has), and every size meets them:
+    /// below and above POOL_MIN, around CHUNK, many chunks long, empty. All of them come back.
+    #[test]
+    fn reused_chunk_buffers_write_only_the_files_bytes() {
+        let sizes = [0, 1, POOL_MIN - 1, POOL_MIN, 300_001, CHUNK - 1, CHUNK, CHUNK + 1, 3 * CHUNK + 5, 7, 2 * CHUNK, POOL_MIN + 3, 1 << 20];
+        let (mut entries, mut stream) = (Vec::new(), Vec::new());
+        for (i, &n) in sizes.iter().cycle().take(3 * sizes.len()).enumerate() {
+            let data: Vec<u8> = (0..n).map(|j| ((i * 37 + j * 11 + j / 4093) % 0xEE) as u8).collect();
+            let crc = Checksum::Standard.hash(&data);
+            entries.push(Entry { path: format!("d/f{i}.bin"), size: n as u64, mtime: MTIME, is_dir: false, crc });
+            stream.extend_from_slice(&data);
+        }
+        let out = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(out.path().join("d")).unwrap();
+        let pool = ChunkPool::new();
+        for _ in 0..POOLED {
+            pool.tx.try_send(vec![0xEE; CHUNK]).unwrap();
+        }
+        pool.made.store(POOLED, Ordering::Relaxed);
+        let r = split_with(Box::new(std::io::Cursor::new(stream.clone())), &entries, 0, &options(Some(out.path().into()), 3), Checksum::Standard, &pool).unwrap();
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.files_ok, entries.len() as u64);
+        let mut at = 0;
+        for e in &entries {
+            let got = std::fs::read(out.path().join(&e.path)).unwrap();
+            assert!(got == stream[at..at + e.size as usize], "{} differs", e.path);
+            at += e.size as usize;
+        }
+        // Every pooled buffer came back, and none was made.
+        assert_eq!(pool.rx.len(), POOLED);
+        assert_eq!(pool.made.load(Ordering::Relaxed), POOLED);
+
+        // Writers that fail (the files exist) hand back the chunks they drain too.
+        let pool = ChunkPool::new();
+        let r = split_with(Box::new(std::io::Cursor::new(stream)), &entries, 0, &options(Some(out.path().into()), 3), Checksum::Standard, &pool).unwrap();
+        assert_eq!((r.files_ok, r.problems.len()), (0, entries.len()));
+        let made = pool.made.load(Ordering::Relaxed);
+        assert!(made > 0 && made <= POOLED);
+        assert_eq!(pool.rx.len(), made);
+    }
+
+    const MTIME: u32 = 1_600_000_000;
 
     #[test]
     fn safe_join_rules() {
