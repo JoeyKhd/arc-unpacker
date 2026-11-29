@@ -13,6 +13,7 @@
 | Sid Meier's Civilization 6 | 9.6 GB | 6 min 31 s | 1 min 50 s | **3.6×** | 1.0.7 |
 | Batman - Arkham City | 13.5 GB | 12 min 27 s | 3 min 41 s | **3.4×** | 1.0.7 |
 | Hearts of Iron IV | 4.6 GB | 5 min 40 s | 1 min 40 s | **3.4×** | 1.0.7 |
+| Prototype | 5.4 GB | 3 min 13 s | 57 s | **3.4×** | 1.0.9-dev |
 | Splinter Cell - Blacklist | 13.5 GB | 7 min 43 s | 2 min 17 s | **3.4×** | 1.0.7 |
 | Chained Beasts | 0.5 GB | 30 s | 9 s | **3.3×** | 1.0.7 |
 | Factorio | 4.9 GB | 9 min 57 s | 3 min 00 s | **3.3×** | 1.0.7 |
@@ -51,7 +52,6 @@
 | Farming Simulator 17 | 3.5 GB | 5 min 33 s | 2 min 23 s | **2.3×** | 1.0.7 |
 | GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 01 s | **2.3×** | 1.0.7 |
 | over the hill | 2.1 GB | 3 min 35 s | 1 min 35 s | **2.3×** | 1.0.7 |
-| Prototype | 5.4 GB | 3 min 13 s | 1 min 24 s | **2.3×** | 1.0.6 |
 | Silver Pines | 2.1 GB | 2 min 28 s | 1 min 04 s | **2.3×** | 1.0.7 |
 | Dinkum | 0.9 GB | 1 min 07 s | 30 s | **2.2×** | 1.0.7 |
 | Max Payne 3 - Complete Edition | 14.9 GB | 10 min 54 s | 4 min 56 s | **2.2×** | 1.0.7 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 119 measured** | | **696 min 32 s** | **397 min 39 s** | **1.8×** | |
+| **All 119 measured** | | **696 min 32 s** | **397 min 13 s** | **1.8×** | |
