@@ -127,11 +127,11 @@
 | Unravel Two | 3.6 GB | 3 min 21 s | 2 min 48 s | **1.2×** | 1.0.7 |
 | Beast of Reincarnation | 22.6 GB | 15 min 16 s | 14 min 05 s | **1.1×** | 1.0.7 |
 | Need for Speed Heat | 19.7 GB | 15 min 54 s | 13 min 52 s | **1.1×** | 1.0.7 |
+| Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
 | Forza Horizon 6 | 81.6 GB | – | – | – | |
 | Marvel's Spider-Man 2 | 64.5 GB | – | – | – | |
-| Red Dead Redemption 2 | 68.8 GB | – | – | – | |
 | The Last of Us: Part I | 38.8 GB | – | failed | – | 1.0.6 |
 | Assassin's Creed Shadows | 77.3 GB | – | – | – | |
 | Call of Duty: Modern Warfare II | 22.5 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 127 measured** | | **777 min 32 s** | **437 min 38 s** | **1.8×** | |
+| **All 128 measured** | | **820 min 40 s** | **475 min 47 s** | **1.7×** | |
