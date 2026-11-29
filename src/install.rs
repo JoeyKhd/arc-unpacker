@@ -1695,10 +1695,15 @@ enum Disk {
     Hpatchz { old: PathBuf, diff: PathBuf },
     /// move: nothing within one volume (a rename), the file's size to another.
     Move { from: PathBuf, to: PathBuf },
-    /// Not told: the step starts only with no step in flight on its volume, and none starts
-    /// beside it there. (Mostly tools whose memory isn't told either, which run alone anyway; the
-    /// rest, a tool switch that may make its output bigger or a move of other than one or two
-    /// names, is in none of the bench logs' steps.)
+    /// Not told: it counts as u64::MAX, so the step starts only with no step in flight on its
+    /// volume, and none starts beside it there, however much is free. That is on purpose
+    /// stricter than "alone only when space is short": with nothing known of what it may write
+    /// (lz4 -d's output may be many times its input), no amount of free space is known to be
+    /// short or enough, and a finite guess could fill a disk that one step at a time (FitGirl's
+    /// installer) fits. It costs nothing measured: such steps are mostly tools whose memory
+    /// isn't told either, which run alone anyway, and the rest (a Files tool with a switch other
+    /// than a level, a move of other than one or two names) is in none of the 361 bench logs'
+    /// steps.
     Unknown,
 }
 
