@@ -1573,11 +1573,29 @@ fn tool_need(memory: crate::tools::Memory, args: &[String], skip: usize, dir: &P
             if args.first().map(String::as_str) != Some("e") {
                 return Need::Unknown;
             }
+            // Its switches as its parser reads them (7-Zip's CParser: a word that starts with -,
+            // matched in any case, so `-D27` is `-d27`, a 128 MiB dictionary; its table holds
+            // "...F86.SO..SI..EOS.MT..MF..PB..L..." in capitals). Only those whose memory is known
+            // count: -d sets the dictionary, which 12 times it covers with any of -mf's match
+            // finders (bt4 takes about 11.5 times it, the others less); -a, -fb, -mc, -lc, -lp,
+            // -pb, -mt and -eos take no more than `STEP_FLOOR` holds. Any other isn't told:
+            // -f86 reads the whole input into memory and puts its output there too ("File is
+            // too big", "Can not allocate memory" in its strings), -si and -so stream.
             let mut dict = 1u64 << 24;
-            for w in args.iter().filter_map(|w| w.strip_prefix("-d")) {
-                match w.parse::<u32>() {
-                    Ok(n @ 12..=30) => dict = 1 << n,
-                    _ => return Need::Unknown,
+            for w in args.iter().skip(1) {
+                let Some(s) = w.strip_prefix('-') else { continue };
+                let s = s.to_ascii_lowercase();
+                if let Some(n) = s.strip_prefix('d') {
+                    match n.parse::<u32>() {
+                        Ok(n @ 12..=30) => dict = 1 << n,
+                        _ => return Need::Unknown,
+                    }
+                } else if let Some(mf) = s.strip_prefix("mf") {
+                    if !matches!(mf, "bt2" | "bt3" | "bt4" | "hc4") {
+                        return Need::Unknown;
+                    }
+                } else if !(s == "eos" || ["a", "fb", "mc", "lc", "lp", "pb", "mt"].iter().any(|k| s.starts_with(*k))) {
+                    return Need::Unknown;
                 }
             }
             Need::Bytes(12 * dict, Vec::new())
@@ -4024,6 +4042,15 @@ mod tests {
         assert_eq!(tool_need(Memory::Lzma, &["e".into(), "a".into(), "b".into()], 1, &dir), Need::Bytes(12 << 24, vec![]));
         assert_eq!(tool_need(Memory::Lzma, &["d".into(), "a".into(), "b".into()], 1, &dir), Need::Unknown);
         assert_eq!(tool_need(Memory::Lzma, &["e".into(), "-d31".into(), "a".into(), "b".into()], 1, &dir), Need::Unknown);
+        // Its switches in any case (-D27 is -d27); only those whose memory is known: -f86 (the
+        // whole file in memory), -si, -so or any other isn't told.
+        let lz = |w: &[&str]| tool_need(Memory::Lzma, &w.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 1, &dir);
+        assert_eq!(lz(&["e", "-D27", "a", "b"]), Need::Bytes(12 << 27, vec![]));
+        let known = ["e", "-d20", "-mfbt4", "-MFHC4", "-mfbt2", "-fb273", "-mc32", "-lc3", "-LP0", "-pb2", "-a1", "-mt2", "-eos", "-EOS", "a", "b"];
+        assert_eq!(lz(&known), Need::Bytes(12 << 20, vec![]));
+        for sw in ["-f86", "-F86", "-si", "-SO", "-mfbt5", "-mm", "-x9", "-e", "-", "-lzma2", "-d", "-D"] {
+            assert_eq!(lz(&["e", sw, "a", "b"]), Need::Unknown, "{sw}");
+        }
         // A chain takes the most of its tools; builtins and builder.exe only the floor.
         assert_eq!(step_need(&[Need::Bytes(5, vec![]), Need::Bytes(9, vec![])]), Some(9 + STEP_FLOOR));
         assert_eq!(step_need(&[Need::Bytes(5, vec![]), Need::Unknown]), None);
