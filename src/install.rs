@@ -922,6 +922,7 @@ fn run_scripted(
             .map(|p| (p, run_dir.join(crate::tools::MAP_FILE), run_dir.join("tool-originals"))),
         overlapped: Vec::new(),
         safe_tools: HashMap::new(),
+        spinning: HashMap::new(),
         unpatched: Default::default(),
     };
     let folders = Folders { app: target.clone(), tmp: tmp.clone(), src: abs(&opts.repack_dir), setup_exe: abs(setup_exe) };
@@ -1094,6 +1095,9 @@ struct ScriptRunner<'a> {
     /// qualify, by path, size and time.
     overlapped: Vec<Overlapped>,
     safe_tools: HashMap<ToolFile, Option<ToolKind>>,
+    /// Whether the disk under each volume a step ran on spins (`guard::seek_penalty`), by
+    /// `guard::volume_of`'s name, asked once per volume (see `spins`).
+    spinning: HashMap<String, bool>,
     /// Game files RTPatch steps couldn't find on this PC, as they were before (see
     /// `note_unpatchable`).
     unpatched: crate::rtpatch::Unpatched,
@@ -1118,6 +1122,8 @@ struct Overlapped {
     /// working folder's (`guard::volume_of`; None if that isn't told).
     disk: u64,
     volume: Option<String>,
+    /// Whether it reads or writes big files on a spinning disk (see `seek_room`).
+    heavy: bool,
 }
 
 /// How long programs the script started without waiting may run on after the script ended.
@@ -1796,6 +1802,28 @@ fn disk_room<'a>(free: Option<u64>, volume: Option<&str>, own: u64, in_flight: i
         (Some(free), Some(theirs)) => free >= DISK_SPARE.saturating_add(own).saturating_add(theirs),
         _ => true,
     }
+}
+
+/// Files a step may write (`disk_bytes`) above this make it a big-file step: what it reads, for
+/// every tool but hpatchz, whose new file is about as big as its old one.
+const BIG_FILES: u64 = 256 * MIB;
+
+/// Whether a step is a big-file one on a spinning disk (see `seek_room`): what it may write is
+/// over `BIG_FILES` (or not told) and its volume has a seek penalty (`spins`, asked only then).
+fn heavy_step(writes: u64, spins: impl FnOnce() -> bool) -> bool {
+    writes > BIG_FILES && spins()
+}
+
+/// Whether a step may start beside the steps in flight (`in_flight`: each one's volume and
+/// whether it is heavy, `heavy_step`) as far as a spinning disk goes: a heavy one only while no
+/// other heavy one runs on its volume. Steps of one tool ran one at a time until b53fdfb; side by
+/// side on one spindle, streams of several GB each (Beast of Reincarnation's 12 `x5 -s-2g` steps
+/// on .ucas files of up to 12.9 GB, GTA IV's 80 x5 steps, Batman: Arkham City's 41
+/// xdelta3 steps) would make its head seek between them, and may well take longer than one after
+/// another (not measured: no HDD here). Small-file steps (FS17's 217 nz steps, CoD Black Ops' 235
+/// raw2hif steps) still run beside each other and beside a heavy one.
+fn seek_room<'a>(heavy: bool, volume: Option<&str>, in_flight: impl IntoIterator<Item = (Option<&'a str>, bool)>) -> bool {
+    !heavy || !in_flight.into_iter().any(|(v, h)| h && v == volume)
 }
 
 /// `classify(tool)`, told once per file, not per path (`ToolFile`: path, size and time): an
@@ -2857,6 +2885,23 @@ impl ScriptRunner<'_> {
         // memory is.
         let volume = crate::guard::volume_of(dir);
         let writes = disk_bytes(&touches.disk).unwrap_or(u64::MAX);
+        // On a spinning disk, one step with big files at a time (`seek_room`).
+        let heavy = heavy_step(writes, || volume.as_deref().is_some_and(|v| self.spins(v)));
+        let one_big = |r: &Self| seek_room(heavy, volume.as_deref(), r.overlapped.iter().map(|o| (o.volume.as_deref(), o.heavy)));
+        if !one_big(self) {
+            let ns: Vec<usize> = self.overlapped.iter().filter(|o| o.heavy && o.volume == volume).map(|o| o.n).collect();
+            let waited = std::time::Instant::now();
+            self.wait_overlapped(&one_big)?;
+            events::info(
+                self.sink,
+                format!(
+                    "step {} waited {:.1}s for {} (one step with big files at a time on a spinning disk)",
+                    self.n,
+                    waited.elapsed().as_secs_f64(),
+                    steps_list(&ns)
+                ),
+            );
+        }
         // Then memory: copies of one tool may run one per CPU (12 x5.exe -s-2g in a row), so
         // a step starts beside others only while what they all may take is free. Told from
         // its files now, which no step in flight touches any more.
@@ -2934,8 +2979,24 @@ impl ScriptRunner<'_> {
             need: mine,
             disk: writes,
             volume,
+            heavy,
         });
         Ok(())
+    }
+
+    /// Whether the disk under `volume` spins (`guard::seek_penalty`), asked once per volume and
+    /// logged when it does. When Windows doesn't say, it counts as not spinning: steps then run
+    /// side by side as on an SSD, as they did before this was asked.
+    fn spins(&mut self, volume: &str) -> bool {
+        if let Some(&s) = self.spinning.get(volume) {
+            return s;
+        }
+        let s = crate::guard::seek_penalty(volume).unwrap_or(false);
+        if s {
+            events::info(self.sink, format!("{volume} is on a spinning disk: steps with big files there run one at a time"));
+        }
+        self.spinning.insert(volume.to_string(), s);
+        s
     }
 
     /// Waits for every step in flight.
@@ -4163,6 +4224,28 @@ mod tests {
         assert!(disk_room(Some(1_500 * MIB), dv, each, [(c, 50 * GIB)]));
         assert!(!disk_room(Some(1_500 * MIB), dv, each, [(None, each)]));
         assert!(!disk_room(Some(1_500 * MIB), None, each, [(c, each)]));
+    }
+
+    #[test]
+    fn one_step_with_big_files_at_a_time_on_a_spinning_disk() {
+        // A step's files over 256 MiB (or not told) on a disk that spins make it heavy; whether
+        // the disk spins is asked only then.
+        assert!(heavy_step(BIG_FILES + 1, || true) && heavy_step(u64::MAX, || true));
+        assert!(!heavy_step(BIG_FILES + 1, || false), "an SSD, or a disk that doesn't say");
+        assert!(!heavy_step(BIG_FILES, || panic!("asked for a small step")));
+        assert!(!heavy_step(20 * MIB, || panic!("asked for a small step")), "FS17's nz steps");
+        // Beast of Reincarnation's x5 steps on a spinning disk: one at a time, as before b53fdfb.
+        let (c, d) = (Some("C:"), Some("D:"));
+        assert!(!seek_room(true, c, [(c, true)]));
+        assert!(!seek_room(true, c, [(c, false), (c, true)]));
+        // Small-file steps run beside a heavy one and beside each other, and a heavy one beside
+        // small ones.
+        assert!(seek_room(false, c, [(c, true)]));
+        assert!(seek_room(false, c, [(c, false), (c, false)]));
+        assert!(seek_room(true, c, [(c, false), (c, false)]));
+        // A heavy one on another disk, or nothing in flight: it starts.
+        assert!(seek_room(true, c, [(d, true)]));
+        assert!(seek_room(true, c, []));
     }
 
     #[test]

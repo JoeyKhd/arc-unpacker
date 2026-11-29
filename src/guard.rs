@@ -396,6 +396,81 @@ mod imp {
         Some(text(&root[..]).to_uppercase())
     }
 
+    // DeviceIoControl and the storage query's types, declared here as windows-sys 0.61 has them
+    // (IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_PROPERTY_QUERY, DEVICE_SEEK_PENALTY_DESCRIPTOR):
+    // windows-sys keeps them behind its Win32_System_IO and Win32_System_Ioctl features, which
+    // this crate doesn't turn on for one call.
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        #[allow(clippy::too_many_arguments)]
+        fn DeviceIoControl(
+            device: HANDLE,
+            code: u32,
+            input: *const core::ffi::c_void,
+            input_size: u32,
+            output: *mut core::ffi::c_void,
+            output_size: u32,
+            returned: *mut u32,
+            overlapped: *mut core::ffi::c_void,
+        ) -> BOOL;
+    }
+    const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+    /// StorageDeviceSeekPenaltyProperty (with PropertyStandardQuery, 0).
+    const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: i32 = 7;
+    #[repr(C)]
+    #[allow(dead_code)]
+    struct StoragePropertyQuery {
+        property_id: i32,
+        query_type: i32,
+        additional: [u8; 1],
+    }
+    #[repr(C)]
+    #[allow(dead_code)]
+    struct SeekPenaltyDescriptor {
+        version: u32,
+        size: u32,
+        incurs_seek_penalty: u8,
+    }
+
+    /// Whether the disk under a volume (as `volume_of` names it) has a seek penalty (it spins),
+    /// as Windows' storage drivers tell: IOCTL_STORAGE_QUERY_PROPERTY with
+    /// StorageDeviceSeekPenaltyProperty, on the volume opened with no access rights, which needs
+    /// no administrator. None when that can't be told (a network share, a volume over several
+    /// disks, a driver that doesn't answer).
+    pub fn seek_penalty(volume: &str) -> Option<bool> {
+        use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+        // The volume's device: its GUID name without the last \, or \\.\C: for C:\.
+        let device = if volume.starts_with(r"\\?\") {
+            volume.trim_end_matches('\\').to_string()
+        } else {
+            let drive = volume.get(..2).filter(|d| d.ends_with(':'))?;
+            format!(r"\\.\{drive}")
+        };
+        let w = wide(std::ffi::OsStr::new(&device));
+        let query = StoragePropertyQuery { property_id: STORAGE_DEVICE_SEEK_PENALTY_PROPERTY, query_type: 0, additional: [0] };
+        let mut out = SeekPenaltyDescriptor { version: 0, size: 0, incurs_seek_penalty: 0 };
+        let mut got = 0u32;
+        unsafe {
+            let h = CreateFileW(w.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+            if h.is_null() || h as isize == -1 {
+                return None;
+            }
+            let ok = DeviceIoControl(
+                h,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                (&query as *const StoragePropertyQuery).cast(),
+                size_of::<StoragePropertyQuery>() as u32,
+                (&mut out as *mut SeekPenaltyDescriptor).cast(),
+                size_of::<SeekPenaltyDescriptor>() as u32,
+                &mut got,
+                std::ptr::null_mut(),
+            );
+            windows_sys::Win32::Foundation::CloseHandle(h);
+            // (IncursSeekPenalty is the byte after Version and Size.)
+            (ok != 0 && got >= 9).then_some(out.incurs_seek_penalty != 0)
+        }
+    }
+
     /// Starts this program again with administrator rights (one UAC prompt), waits for it, and
     /// returns its exit code.
     pub fn relaunch_elevated(args: &[String]) -> anyhow::Result<i32> {
@@ -670,6 +745,9 @@ mod imp {
     pub fn volume_of(_: &std::path::Path) -> Option<String> {
         None
     }
+    pub fn seek_penalty(_: &str) -> Option<bool> {
+        None
+    }
     pub fn relaunch_elevated(_: &[String]) -> anyhow::Result<i32> {
         anyhow::bail!("elevation is only supported on Windows")
     }
@@ -907,6 +985,11 @@ mod tests {
         assert!(v.ends_with('\\'), "{v}");
         // A path not made yet is on its nearest folder's volume.
         assert_eq!(volume_of(&dir.join("not there").join("x")).as_deref(), Some(v.as_str()));
+        // Its disk answers whether it spins (no administrator needed); a name that is no volume
+        // tells nothing.
+        eprintln!("{v}: seek penalty {:?}", seek_penalty(&v));
+        assert_eq!(seek_penalty(r"\\SERVER\SHARE\"), None);
+        assert_eq!(seek_penalty(""), None);
     }
 
     #[test]
