@@ -609,7 +609,7 @@ struct Spawned {
     child: Arc<Mutex<Child>>,
     stdin: Option<std::process::ChildStdin>,
     stdout: Option<ChildStdout>,
-    stderr_tail: Arc<Mutex<Vec<u8>>>,
+    stderr_tail: Arc<StderrTail>,
 }
 
 fn spawn_child(spec: &ExtSpec, mut cmd: Command, ctx: &Ctx) -> Result<Spawned> {
@@ -628,7 +628,7 @@ fn spawn_child(spec: &ExtSpec, mut cmd: Command, ctx: &Ctx) -> Result<Spawned> {
     }
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
-    let tail = Arc::new(Mutex::new(Vec::new()));
+    let tail = Arc::new(StderrTail::default());
     if let Some(mut err) = child.stderr.take() {
         let tail = tail.clone();
         std::thread::spawn(move || {
@@ -637,22 +637,39 @@ fn spawn_child(spec: &ExtSpec, mut cmd: Command, ctx: &Ctx) -> Result<Spawned> {
                 if n == 0 {
                     break;
                 }
-                let mut t = tail.lock().unwrap();
+                let mut t = tail.buf.lock().unwrap();
                 t.extend_from_slice(&buf[..n]);
                 if t.len() > 8192 {
                     let cut = t.len() - 4096;
                     t.drain(..cut);
                 }
             }
+            tail.ended.store(true, std::sync::atomic::Ordering::Release);
         });
+    } else {
+        tail.ended.store(true, std::sync::atomic::Ordering::Release);
     }
     let child = Arc::new(Mutex::new(child));
     ctx.reg.children.lock().unwrap().push(ChildInfo { label: spec.label.clone(), child: child.clone(), started: Instant::now(), job });
     Ok(Spawned { child, stdin, stdout, stderr_tail: tail })
 }
 
-fn exit_error(label: &str, status: std::process::ExitStatus, tail: &Mutex<Vec<u8>>) -> anyhow::Error {
-    let t = tail.lock().unwrap();
+/// The last few KB a codec wrote to stderr, and whether its stderr has ended.
+#[derive(Default)]
+struct StderrTail {
+    buf: Mutex<Vec<u8>>,
+    ended: std::sync::atomic::AtomicBool,
+}
+
+fn exit_error(label: &str, status: std::process::ExitStatus, tail: &StderrTail) -> anyhow::Error {
+    // The codec has exited, but the thread reading its stderr may not have read its last line yet:
+    // on GitHub's runners the test codec's "failing before reading" was missing from the error.
+    // Its stderr ends once the codec (and anything it started) has exited; wait a little for that.
+    let until = Instant::now() + std::time::Duration::from_secs(2);
+    while !tail.ended.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let t = tail.buf.lock().unwrap();
     let msg = String::from_utf8_lossy(&t);
     let msg = msg.trim();
     if msg.is_empty() { anyhow!("{label} exited with {status}") } else { anyhow!("{label} exited with {status}: {msg}") }
@@ -680,7 +697,7 @@ struct ChildOut {
     out: ChildStdout,
     child: Arc<Mutex<Child>>,
     label: String,
-    tail: Arc<Mutex<Vec<u8>>>,
+    tail: Arc<StderrTail>,
     checked: bool,
     reg: Registry,
     /// The process's own working folder, removed with this stream.
