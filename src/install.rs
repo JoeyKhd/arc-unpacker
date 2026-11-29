@@ -1648,7 +1648,10 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
 /// in `dir`. Wildcards (`glob_of`) only in what del deletes and in what copy copies from.
 fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> Result<(), String> {
     let (switches, files): (Vec<&String>, Vec<&String>) = words.iter().partition(|w| w.starts_with('/'));
-    if matches!(cmd, "del" | "erase") && switches.iter().any(|s| s.eq_ignore_ascii_case("/s")) {
+    // cmd reads joined switches one by one (`del /q/s zz` deleted sub\zz too; checked in cmd):
+    // any switch starting with s counts.
+    let s_switch = switches.iter().flat_map(|w| w.split('/')).any(|s| s.starts_with(['s', 'S']));
+    if matches!(cmd, "del" | "erase") && s_switch {
         return Err(format!("{cmd} /s reaches into every subfolder"));
     }
     if files.iter().any(|w| w.contains('/')) {
@@ -3749,6 +3752,11 @@ mod tests {
         assert_eq!(touches(CMD, r" /C del /f /q -x.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\-x.dat"]);
         assert_eq!(touches(CMD, r" /C ren sub\a.dat b.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\sub\a.dat", r"c:\ab\2-a\inner_\b.dat", r"c:\ab\2-a\inner_\sub\b.dat"]);
         assert_eq!(touches(CMD, r" /C del /s /q a.dat", dir).unwrap_err(), "del /s reaches into every subfolder");
+        for (cmd, line) in [("del", r" /C del /q/s a.dat"), ("del", r" /C del /f/S/q a.dat"), ("erase", r" /C erase /S a.dat")] {
+            assert_eq!(touches(CMD, line, dir).unwrap_err(), format!("{cmd} /s reaches into every subfolder"), "{line}");
+        }
+        assert_eq!(touches(CMD, r" /C del /f/q a.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a.dat"]);
+        assert_eq!(touches(CMD, r" /C del /a:s a.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a.dat"], "system files, not subfolders");
         assert!(touches(CMD, r" /C del sub/a.dat", dir).is_err());
         assert_eq!(touches(CMD, r" /C copy /b a+b c", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a", r"c:\ab\2-a\inner_\b", r"c:\ab\2-a\inner_\a+b", r"c:\ab\2-a\inner_\c"]);
         // A tool gets the whole word, and its runtime's \" isn't cmd's.
