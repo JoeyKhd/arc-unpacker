@@ -27,7 +27,7 @@
 | BALL x PIT | 0.4 GB | 50 s | 16 s | **3.1×** | 1.0.5 |
 | Mr. Prepper | 2.2 GB | 1 min 39 s | 32 s | **3.1×** | 1.0.7 |
 | Slime Rancher 2 | 1.7 GB | 2 min 29 s | 48 s | **3.1×** | 1.0.7 |
-| Sniper Elite 3 | 9.1 GB | 11 min 34 s | 3 min 47 s | **3.1×** | 1.0.12-dev |
+| Sniper Elite 3 | 9.1 GB | 11 min 34 s | 3 min 45 s | **3.1×** | 1.0.12-dev |
 | The First Berserker - Khazan | 20.6 GB | 8 min 51 s | 2 min 52 s | **3.1×** | 1.0.11 |
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
 | BLACKWOOD | 6.6 GB | 2 min 43 s | 55 s | **3.0×** | 1.0.10 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 129 measured** | | **835 min 00 s** | **484 min 16 s** | **1.7×** | |
+| **All 129 measured** | | **835 min 00 s** | **484 min 14 s** | **1.7×** | |
