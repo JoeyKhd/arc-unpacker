@@ -1357,12 +1357,22 @@ impl Touches {
 /// Whether a file named `name` (lowercase, one part of a path) may be one that `<prefix>*`
 /// finds. Windows matches a wildcard against the long name and against the 8.3 short name,
 /// which is the long name in capitals without its spaces and dots (but the one before the
-/// extension), cut to six characters and ~N, other characters made '_' or taken from the code
-/// page. So: yes when the name without spaces and dots starts with the prefix (ASCII letters,
-/// digits and -, which a short name keeps as they are), and for any name with a character that
-/// isn't ASCII (whose short form can't be told here).
+/// extension), other characters made '_' or taken from the code page, cut to six characters and
+/// ~N; or, once a few names share those six, its first two, four hex digits of a hash and ~N
+/// (FS17's 000000C3.hif9 beside 000000C4.hif9 may be 00A3F2~1.HIF). So: yes when the name
+/// without spaces and dots starts with the prefix (ASCII letters, digits and -, which a short
+/// name keeps as they are), or starts with its first two when the rest of it (up to six) may
+/// be hash digits (`hashed_form`), and for any name with a character that isn't ASCII (whose
+/// short form can't be told here).
 fn may_match(name: &str, prefix: &str) -> bool {
-    !name.is_ascii() || name.chars().filter(|c| !matches!(c, ' ' | '.')).take(prefix.len()).eq(prefix.chars())
+    let plain = || name.chars().filter(|c| !matches!(c, ' ' | '.'));
+    !name.is_ascii() || plain().take(prefix.len()).eq(prefix.chars()) || (hashed_form(prefix) && plain().take(2).eq(prefix.chars().take(2)))
+}
+
+/// Whether a wildcard prefix (lowercase) may match a hashed short name (see `may_match`): two
+/// characters, then up to four hex digits; nothing longer (the seventh is ~, no prefix's).
+fn hashed_form(prefix: &str) -> bool {
+    (3..=6).contains(&prefix.chars().count()) && prefix.chars().skip(2).all(|c| c.is_ascii_hexdigit())
 }
 
 /// Whether the path `p` meets the wildcard `<folder>\<prefix>*`: the folder itself or one it is
@@ -1376,12 +1386,14 @@ fn glob_meets((folder, prefix): &(String, String), p: &str) -> bool {
 }
 
 /// Whether two wildcards may find the same file: in one folder, when one prefix starts the
-/// other (a given file's long and short names both start with the same characters, so it
-/// can't match two prefixes that differ); when one's folder is in the other's, when its first
-/// part below the other's folder may match the other.
+/// other (a file's long name and its plain short name start with the same characters), or both
+/// start with the same two and one may match a hashed short name (`may_match`: 0000* finds
+/// 000000C3.hif9 by its long name, 00a3* by 00A3F2~1.HIF); when one's folder is in the
+/// other's, when its first part below the other's folder may match the other.
 fn globs_meet(g: &(String, String), h: &(String, String)) -> bool {
     if g.0 == h.0 {
-        return g.1.starts_with(&h.1) || h.1.starts_with(&g.1);
+        let hashed = (hashed_form(&g.1) || hashed_form(&h.1)) && g.1.chars().take(2).eq(h.1.chars().take(2));
+        return g.1.starts_with(&h.1) || h.1.starts_with(&g.1) || hashed;
     }
     let inside = |a: &(String, String), b: &(String, String)| {
         a.0.strip_prefix(b.0.as_str()).and_then(|r| r.strip_prefix('\\')).is_some_and(|r| may_match(r.split('\\').next().unwrap_or_default(), &b.1))
@@ -3675,6 +3687,17 @@ mod tests {
             assert!(touches(CMD, line, dir).is_err(), "{line}");
         }
         assert!(may_match("037-1", "037-") && may_match("0 3 7 - 1", "037-") && may_match("é", "037-") && !may_match("037", "037-"));
+        // NTFS's hashed short names: the first two characters, four hex digits, ~N. A prefix
+        // whose third to sixth characters may be such digits may find any name starting with
+        // its first two (FS17's 000000C3.hif9 may be 00A3F2~1.HIF); Sims 3's 037- may not.
+        assert!(may_match("000000c3.hif9", "00a3") && may_match("000000c3.hif9", "00a3f2") && may_match("000000c3.hif9", "00f"));
+        assert!(!may_match("000000c3.hif9", "00a3f2b") && !may_match("000000c3.hif9", "01a3") && !may_match("03abc", "037-") && !may_match("0x1", "0a"));
+        let hif = r"C:\ab\2-a\inner_";
+        let nz = touches(CMD, r" /C C:\Run\tmp\nz.exe d9 000000C3.unp 000000C3.hif9 000000C3.raw", hif).unwrap();
+        assert!(touches(CMD, r" /C del 00a3*", hif).unwrap().conflict(&nz).is_some());
+        assert!(touches(CMD, r" /C del 0000*", hif).unwrap().conflict(&touches(CMD, r" /C del 00a3*", hif).unwrap()).is_some(), "one file by two names");
+        assert!(step(r" /C del 03ab*").conflict(&c37).is_some());
+        assert_eq!(step(r" /C del 03xy*").conflict(&c37), None);
     }
 
     #[test]
