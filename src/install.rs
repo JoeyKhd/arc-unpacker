@@ -2939,7 +2939,7 @@ impl ScriptRunner<'_> {
         if !one_big(self) {
             let ns: Vec<usize> = self.overlapped.iter().filter(|o| o.heavy && o.volume == volume).map(|o| o.n).collect();
             let waited = std::time::Instant::now();
-            self.wait_overlapped(&one_big)?;
+            self.wait_overlapped(one_big)?;
             events::info(
                 self.sink,
                 format!(
@@ -4327,7 +4327,7 @@ mod tests {
         // the archives unpacked: one at a time, as before b53fdfb; with 100 GB free, all side by
         // side (up to one per CPU).
         let (c, each) = (Some("C:"), 700 * MIB);
-        let running = |free: u64| (0..41usize).take_while(|&k| k == 0 || disk_room(Some(free), 0, c, each, std::iter::repeat((c, each)).take(k))).count();
+        let running = |free: u64| (0..41usize).take_while(|&k| k == 0 || disk_room(Some(free), 0, c, each, std::iter::repeat_n((c, each), k))).count();
         assert_eq!(running(1_500 * MIB), 1);
         assert_eq!(running(100 * GIB), 41);
         // What steps in flight may write counts on top of what is free now.
