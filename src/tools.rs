@@ -169,6 +169,53 @@ pub fn named_files_tool(path: &Path, map: Option<&Path>) -> Option<usize> {
     OVERLAP_SAFE.iter().find(|k| k.0 == meta.len() && k.1 == d).map(|k| k.2)
 }
 
+/// FitGirl's builder.exe (150,404 B, the same file in every repack's `_Redist` and in Sniper
+/// Elite 3's, CoD Black Ops', FS17's and GTA V's rebuild steps): `builder X` writes X from X.sml
+/// and the files X.map lists, which may be in other folders (SE3's 278.asr.map lists
+/// 249\FAAN_chunk\.84.dat, a file step 249's `rd /q /s 249` deletes later). So it is not one of
+/// `OVERLAP_SAFE`: its steps run beside others with the map's files counted as read (see
+/// install.rs, `step_touches`), and never in a run.exe list widened by its stand-in.
+/// Reverse-engineered (UPX-like packed; read from its unpacked image while it ran): FitGirl's
+/// "pack.exe" (MinGW GCC 4.5.2, R:\cpp\fg\pack\code-blocks\packer\main.cpp); it opens files with
+/// fopen only (X.map, X.sml and the listed files for reading, X for writing); no temp-file,
+/// delete, rename, directory or named-object calls (its CreateSemaphoreA is the MinGW runtime's
+/// unnamed lock). Its output is the map's files at their offsets with X.sml's bytes between
+/// them (`builder_map_names`): 12 of SE3's own maps rebuilt that way byte for byte, and all 403
+/// of its maps (106,617 names) read as such. 16 copies run at once (160 MB jobs, four of them
+/// reading the files of eight others) wrote the same MD5s as one at a time, and nothing else in
+/// their folder or TEMP. Of SE3's 403 builder steps, 123 meet one of the 32 before them through
+/// such listed files.
+const MAP_LISTED: &[(u64, &str)] = &[(150404, "1c362db98474f6896e741234519f3c63234cfcf74071bf232e2d27990de282a2")];
+
+/// Whether `path` is builder.exe (see `MAP_LISTED`).
+pub fn map_listed_tool(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    MAP_LISTED.iter().any(|k| k.0 == meta.len())
+        && sha256_file(path).is_ok_and(|d| MAP_LISTED.iter().any(|k| k.0 == meta.len() && k.1 == crate::extract::hex(&d)))
+}
+
+/// The files a builder.exe map lists, in its order, as written (relative to the folder builder
+/// runs in): a u32 count, then each file's NUL-terminated name and its u64 offset in the output.
+/// None unless the whole map is exactly that, with plain ASCII names that aren't empty (builder
+/// opens them with the ANSI fopen, whose code page would decide other names).
+pub fn builder_map_names(map: &[u8]) -> Option<Vec<String>> {
+    let count = u32::from_le_bytes(map.get(..4)?.try_into().ok()?) as usize;
+    let (mut pos, mut out) = (4, Vec::new());
+    for _ in 0..count {
+        let len = map.get(pos..)?.iter().position(|&b| b == 0)?;
+        let name = &map[pos..pos + len];
+        if name.is_empty() || !name.is_ascii() {
+            return None;
+        }
+        out.push(String::from_utf8(name.to_vec()).ok()?);
+        pos += len + 1 + 8;
+        if pos > map.len() {
+            return None;
+        }
+    }
+    (pos == map.len()).then_some(out)
+}
+
 /// The name ending of an original kept in its own folder (see `Role::keeps_its_folder`).
 const ORIGINAL_SUFFIX: &str = ".arc-unpack-original.exe";
 
@@ -1550,6 +1597,34 @@ mod tests {
         // Only the tools that touch just their named files may run beside other steps.
         assert!(Role::X2n.touches_only_named_files() && !Role::FreeArcUnarc.touches_only_named_files());
         assert!(!Role::RunExe.touches_only_named_files() && !Role::X5nDirPatch.touches_only_named_files());
+    }
+
+    #[test]
+    fn builder_maps() {
+        // Sniper Elite 3's _Redist\QuickSFV.zip.map: one file, at offset 32 of QuickSFV.zip.
+        let quick = b"\x01\x00\x00\x00QuickSFV.EXE\x00\x20\x00\x00\x00\x00\x00\x00\x00";
+        assert_eq!(builder_map_names(quick), Some(vec!["QuickSFV.EXE".to_string()]));
+        // Two files in folders, a trailing space as in SE3's own maps (Windows drops it).
+        let mut two = 2u32.to_le_bytes().to_vec();
+        for (name, at) in [("143\\FAAN_chunk\\.101.dat ", 40u64), ("031\\x.dat", 900)] {
+            two.extend(name.as_bytes());
+            two.push(0);
+            two.extend(at.to_le_bytes());
+        }
+        assert_eq!(builder_map_names(&two), Some(vec!["143\\FAAN_chunk\\.101.dat ".to_string(), "031\\x.dat".to_string()]));
+        // Anything else is no map: cut short, more than it lists, a count too high, an empty
+        // or non-ASCII name.
+        assert_eq!(builder_map_names(&two[..two.len() - 1]), None);
+        assert_eq!(builder_map_names(&[two.as_slice(), b"x"].concat()), None);
+        assert_eq!(builder_map_names(&[&3u32.to_le_bytes()[..], &two[4..]].concat()), None);
+        assert_eq!(builder_map_names(b"\x01\x00\x00\x00\x00\x20\x00\x00\x00\x00\x00\x00\x00"), None);
+        assert_eq!(builder_map_names(b"\x01\x00\x00\x00\xe9.dat\x00\x20\x00\x00\x00\x00\x00\x00\x00"), None);
+        assert_eq!(builder_map_names(b"\x00\x00\x00\x00"), Some(vec![]));
+        assert_eq!(builder_map_names(b"\x01\x00"), None);
+        // builder.exe is known by its bytes, not its name.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("builder.exe"), b"MZ").unwrap();
+        assert!(!map_listed_tool(&dir.path().join("builder.exe")));
     }
 
     #[test]

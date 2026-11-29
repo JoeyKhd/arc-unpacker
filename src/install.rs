@@ -1267,7 +1267,10 @@ fn resolve_in(dir: &Path, word: &str) -> PathBuf {
     if p.is_absolute() { p.to_path_buf() } else { dir.join(p) }
 }
 
-/// A path for comparing: absolute, `.`/`..` resolved, lowercase, no trailing separator.
+/// A path for comparing: absolute, `.`/`..` resolved, lowercase, no trailing separator, and no
+/// trailing spaces or dots in a name: Windows drops them from the last (SE3's builder maps name
+/// `143\FAAN_chunk\.101.dat ` for `.101.dat`), and dropping them everywhere can only make more
+/// paths compare equal.
 fn path_key(p: &Path) -> Option<String> {
     let mut out = PathBuf::new();
     for c in p.components() {
@@ -1278,6 +1281,14 @@ fn path_key(p: &Path) -> Option<String> {
                 }
             }
             std::path::Component::CurDir => {}
+            std::path::Component::Normal(n) => {
+                let n = n.to_string_lossy();
+                let n = n.trim_end_matches([' ', '.']);
+                if n.is_empty() {
+                    return None;
+                }
+                out.push(n);
+            }
             c => out.push(c),
         }
     }
@@ -1296,8 +1307,11 @@ struct Touches {
     /// Files and folders it may create, change or delete (or only read: its command line
     /// doesn't say which).
     writes: Vec<String>,
-    /// Files it only reads: its program. Steps that only read the same file run at once.
+    /// Files it only reads: its program, builder.exe's inputs. Steps that only read the same
+    /// file run at once (SE3's builder maps share files across folders).
     reads: Vec<String>,
+    /// Files read now to tell the rest (builder.exe's map): no step in flight may change them.
+    settled: Vec<String>,
     /// del/copy wildcards `<folder>\<prefix>*` (see `glob_of`), as (folder, lowercase prefix):
     /// every file in the folder whose name may match, now or once another step made it. Files
     /// it changes (del) or reads (copy).
@@ -1305,6 +1319,11 @@ struct Touches {
 }
 
 impl Touches {
+    /// Whether this step may create, change or delete the file or folder `path`.
+    fn may_change(&self, path: &str) -> bool {
+        self.writes.iter().any(|w| meets(w, path)) || self.globs.iter().any(|g| glob_meets(g, path))
+    }
+
     /// What keeps this step and `other` from running at the same time, if anything: a file or
     /// folder one of them changes and the other touches.
     fn conflict(&self, other: &Touches) -> Option<String> {
@@ -1392,6 +1411,9 @@ enum ToolKind {
     /// Only the files its command line names, after this many leading mode words (raw2hif's
     /// `d9`; see `tools::named_files_tool`).
     Named(usize),
+    /// FitGirl's builder.exe (`tools::map_listed_tool`): `builder X` writes X from X.map, X.sml
+    /// and the files X.map lists.
+    MapListed,
 }
 
 /// Step numbers for the log: "step 86", "steps 85, 86".
@@ -1442,8 +1464,9 @@ fn cmd_quoted_line(line: &str, names_program: &dyn Fn(&str) -> bool) -> Result<S
 
 /// Whether cmd, run in `dir`, may find a program named `text` (for `cmd_quoted_line`): it looks
 /// in its folder and then on PATH, for the name as it is and with each PATHEXT extension.
-/// Yes when any of those exists, or a step in flight may make one.
-fn cmd_may_find(text: &str, dir: &Path, in_flight: &[Touches]) -> bool {
+/// Yes when any of those exists, or a step in flight may make one (`in_flight_may_change`, given
+/// a `path_key`).
+fn cmd_may_find(text: &str, dir: &Path, in_flight_may_change: &dyn Fn(&str) -> bool) -> bool {
     let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     let p = Path::new(text);
     let mut bases = vec![resolve_in(dir, text)];
@@ -1452,9 +1475,7 @@ fn cmd_may_find(text: &str, dir: &Path, in_flight: &[Touches]) -> bool {
     }
     bases.iter().any(|b| {
         let names = std::iter::once(b.clone()).chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| PathBuf::from(format!("{}{e}", b.display()))));
-        names.into_iter().any(|c| {
-            c.exists() || path_key(&c).is_none_or(|k| in_flight.iter().any(|t| t.writes.iter().any(|w| meets(w, &k)) || t.globs.iter().any(|g| glob_meets(g, &k))))
-        })
+        names.into_iter().any(|c| c.exists() || path_key(&c).is_none_or(|k| in_flight_may_change(&k)))
     })
 }
 
@@ -1517,9 +1538,11 @@ fn step_touches(
 /// Adds what a tool (`kind`) touches with these arguments, or says why it can't run beside
 /// others.
 fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind: &mut dyn FnMut(&Path) -> Option<ToolKind>) -> Result<(), String> {
-    let Some(ToolKind::Named(skip)) = kind(tool) else {
-        let name = tool.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        return Err(format!("{name} isn't known to touch only the files it is given"));
+    let name = tool.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let skip = match kind(tool) {
+        Some(ToolKind::Named(skip)) => skip,
+        Some(ToolKind::MapListed) => return builder_touches(t, tool, args, dir),
+        None => return Err(format!("{name} isn't known to touch only the files it is given")),
     };
     // Its program is only read: steps of the same tool run at once (FS17's nz.exe step 124
     // waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or deletes
@@ -1536,6 +1559,36 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
         if !switch && !w.eq_ignore_ascii_case("nul") {
             t.writes.push(touch_key(&resolve_in(dir, w))?);
         }
+    }
+    Ok(())
+}
+
+/// Adds what `builder X` (FitGirl's builder.exe, `tools::MAP_LISTED`) touches: it writes X and
+/// reads X.map, X.sml and every file X.map lists, read from the map now (Sniper Elite 3 runs
+/// 403 of these in a row, 68 s, one at a time before). Their maps list files of other folders
+/// too, which later steps delete (`rd /q /s 249` after 278.asr, whose map lists 249's files):
+/// counted as read, those make the delete wait. The map itself is `settled`: a step in flight
+/// that may still change it makes this one run alone.
+fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) -> Result<(), String> {
+    let [out] = args else { return Err("builder.exe with other than one file".into()) };
+    if out.starts_with(['-', '/']) || out.contains(['*', '?']) {
+        return Err(format!("builder.exe {out}"));
+    }
+    let out = resolve_in(dir, out);
+    let with = |ext: &str| PathBuf::from(format!("{}{ext}", out.display()));
+    let map = with(".map");
+    let bytes = std::fs::read(&map).map_err(|e| format!("reading {}: {e}", map.display()))?;
+    let names = crate::tools::builder_map_names(&bytes).ok_or_else(|| format!("{} isn't a map builder.exe reads as such", map.display()))?;
+    t.reads.push(touch_key(tool)?);
+    t.writes.push(touch_key(&out)?);
+    t.settled.push(touch_key(&map)?);
+    t.reads.push(touch_key(&map)?);
+    t.reads.push(touch_key(&with(".sml"))?);
+    for n in names {
+        if n.contains(['*', '?']) {
+            return Err(format!("a wildcard in {}", map.display()));
+        }
+        t.reads.push(touch_key(&resolve_in(dir, &n))?);
     }
     Ok(())
 }
@@ -2283,29 +2336,39 @@ impl ScriptRunner<'_> {
             return Err("it may change a codec config".into());
         }
         let map = self.standins.as_ref().map(|s| s.1.clone());
-        let in_flight: Vec<Touches> = self.overlapped.iter().map(|o| o.touches.clone()).collect();
+        let in_flight = &self.overlapped;
         let known = &mut self.safe_tools;
-        step_touches(
+        let kind = |tool: &Path| {
+            let named = crate::tools::named_files_tool(tool, map.as_deref()).map(ToolKind::Named);
+            named.or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
+        };
+        let t = step_touches(
             program,
             args,
             dir,
-            &mut |tool: &Path| *known.entry(tool.to_path_buf()).or_insert_with(|| crate::tools::named_files_tool(tool, map.as_deref()).map(ToolKind::Named)),
-            &|text: &str| cmd_may_find(text, dir, &in_flight),
-        )
+            &mut |tool: &Path| *known.entry(tool.to_path_buf()).or_insert_with(|| kind(tool)),
+            &|text: &str| cmd_may_find(text, dir, &|k: &str| in_flight.iter().any(|o| o.touches.may_change(k))),
+        )?;
+        if let Some(o) = self.overlapped.iter().find(|o| t.settled.iter().any(|s| o.touches.may_change(s))) {
+            return Err(format!("step {} may still change the map it reads", o.n));
+        }
+        Ok(t)
     }
 
     /// Starts a step that runs beside the next ones, once no step in flight changes what it
     /// touches or touches what it changes, and fewer than one per CPU are running.
     fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
         let limit = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-        // Logged when it had to wait, and for what: the .err then shows what kept steps apart.
+        // The steps in flight it meets, worked out once (a builder.exe step reads a thousand
+        // files): no step starts meanwhile, and these only finish. Logged when it had to wait,
+        // and for what: the .err then shows what kept steps apart.
         let blockers: Vec<(usize, String)> = self.overlapped.iter().filter_map(|o| Some((o.n, o.touches.conflict(&touches)?))).collect();
+        let ns: Vec<usize> = blockers.iter().map(|b| b.0).collect();
         let full = self.overlapped.len() >= limit;
         let waited = std::time::Instant::now();
-        self.wait_overlapped(|r| r.overlapped.len() < limit && r.overlapped.iter().all(|o| o.touches.conflict(&touches).is_none()))?;
+        self.wait_overlapped(|r| r.overlapped.len() < limit && r.overlapped.iter().all(|o| !ns.contains(&o.n)))?;
         let secs = waited.elapsed().as_secs_f64();
         if let Some((_, path)) = blockers.first() {
-            let ns: Vec<usize> = blockers.iter().map(|b| b.0).collect();
             let file = path.rsplit('\\').next().unwrap_or(path);
             events::info(self.sink, format!("step {} waited {secs:.1}s for {} ({file})", self.n, steps_list(&ns)));
         } else if full && secs >= 0.1 {
@@ -3364,8 +3427,56 @@ mod tests {
         match tool.to_string_lossy().to_ascii_lowercase().as_str() {
             r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1)),
             r"c:\run\tmp\x.exe" => Some(ToolKind::Named(0)),
+            r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
             _ => None,
         }
+    }
+
+    #[test]
+    fn builder_steps_read_what_their_maps_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        // (Its long name: a ~ in a path keeps a step alone.)
+        let long = std::fs::canonicalize(tmp.path()).unwrap();
+        let dir = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
+        let map = |name: &str, files: &[&str]| {
+            let mut b = (files.len() as u32).to_le_bytes().to_vec();
+            for (i, f) in files.iter().enumerate() {
+                b.extend(f.as_bytes());
+                b.push(0);
+                b.extend((i as u64 * 100).to_le_bytes());
+            }
+            std::fs::write(dir.join(format!("{name}.map")), b).unwrap();
+        };
+        // Sniper Elite 3: 278.asr.map lists files of 031, 188 and 249 (with Windows' trailing
+        // space), 277.asr.map also 031's.
+        map("278.asr", &["249\\FAAN_chunk\\.84.dat ", "188\\a.dat", "031\\shared.dat", "278\\b.dat"]);
+        map("277.asr", &["031\\shared.dat", "277\\c.dat"]);
+        map("249.asr", &["249\\FAAN_chunk\\.84.dat "]);
+        let d = dir.to_string_lossy().into_owned();
+        let builder = r"C:\Run\tmp\_Redist\builder.exe";
+        let step = |n: &str| touches(CMD, &format!(r" /C {builder} {n}.asr&&del {n}.asr.map&&del {n}.asr.sml&&rd /q /s {n}"), &d).unwrap();
+        let (s278, s277, s249) = (step("278"), step("277"), step("249"));
+        let key = |rel: &str| path_key(&dir.join(rel)).unwrap();
+        assert!(s278.reads.contains(&key(r"249\FAAN_chunk\.84.dat")) && s278.reads.contains(&key(r"031\shared.dat")));
+        assert!(s278.reads.contains(&key("278.asr.map")) && s278.reads.contains(&key("278.asr.sml")));
+        assert_eq!(s278.settled, [key("278.asr.map")]);
+        assert!(s278.writes.contains(&key("278.asr")));
+        // Two builders reading the same file run at once; the step that deletes a folder
+        // whose files an earlier builder reads waits for it.
+        assert_eq!(s278.conflict(&s277), None);
+        assert_eq!(s278.conflict(&s249).as_deref(), Some(key(r"249\FAAN_chunk\.84.dat").as_str()));
+        // Run directly too (step 1: `builder.exe QuickSFV.zip` in _Redist).
+        map("QuickSFV.zip", &["QuickSFV.EXE"]);
+        let quick = touches(builder, " QuickSFV.zip", &d).unwrap();
+        assert!(quick.reads.contains(&key("QuickSFV.EXE")) && quick.writes == [key("QuickSFV.zip")]);
+        // No map, or one builder doesn't read as such, or another shape: it runs alone.
+        assert!(touches(CMD, &format!(r" /C {builder} 999.asr"), &d).unwrap_err().starts_with("reading "));
+        std::fs::write(dir.join("bad.asr.map"), b"\x05\x00\x00\x00x").unwrap();
+        assert!(touches(CMD, &format!(r" /C {builder} bad.asr"), &d).unwrap_err().ends_with("isn't a map builder.exe reads as such"));
+        assert!(touches(CMD, &format!(r" /C {builder} 278.asr 277.asr"), &d).is_err());
+        assert_eq!(path_key(Path::new(r"C:\a\.101.dat ")).as_deref(), Some(r"c:\a\.101.dat"));
+        assert_eq!(path_key(Path::new(r"C:\a. \b")).as_deref(), Some(r"c:\a\b"));
+        assert_eq!(path_key(Path::new(r"C:\a\...")), None);
     }
 
     fn touches(program: &str, args: &str, dir: &str) -> Result<Touches, String> {
@@ -3450,13 +3561,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("my tool.exe"), b"MZ").unwrap();
         // As named, or with a PATHEXT extension, in the working folder.
-        assert!(cmd_may_find("my tool.exe", dir.path(), &[]));
-        assert!(cmd_may_find("my tool", dir.path(), &[]));
-        assert!(!cmd_may_find("del /f /q X.forge", dir.path(), &[]));
-        assert!(!cmd_may_find("other tool", dir.path(), &[]));
+        let nothing = |_: &str| false;
+        assert!(cmd_may_find("my tool.exe", dir.path(), &nothing));
+        assert!(cmd_may_find("my tool", dir.path(), &nothing));
+        assert!(!cmd_may_find("del /f /q X.forge", dir.path(), &nothing));
+        assert!(!cmd_may_find("other tool", dir.path(), &nothing));
         // One a step in flight may make counts too.
-        let key = path_key(&dir.path().join("other tool.exe")).unwrap();
-        assert!(cmd_may_find("other tool", dir.path(), &[Touches { writes: vec![key], ..Default::default() }]));
+        let making = Touches { writes: vec![path_key(&dir.path().join("other tool.exe")).unwrap()], ..Default::default() };
+        assert!(cmd_may_find("other tool", dir.path(), &|k: &str| making.may_change(k)));
     }
 
     const CMD: &str = r"C:\Windows\system32\cmd.exe";
