@@ -120,6 +120,7 @@
 | Beast of Reincarnation | 22.6 GB | 15 min 16 s | 14 min 05 s | **1.1×** | 1.0.7 |
 | Need for Speed Heat | 19.7 GB | 15 min 54 s | 13 min 52 s | **1.1×** | 1.0.7 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
+| Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
 | Grand Theft Auto V / GTA 5 | 51.2 GB | – | – | – | |
 | Forza Horizon 6 | 81.6 GB | – | – | – | |
 | Marvel's Spider-Man 2 | 64.5 GB | – | – | – | |
@@ -128,7 +129,6 @@
 | Assassin's Creed Shadows | 77.3 GB | – | – | – | |
 | Call of Duty: Modern Warfare II | 22.5 GB | – | – | – | |
 | Cyberpunk 2077 | 49.5 GB | – | – | – | |
-| Grand Theft Auto V Enhanced | 39.5 GB | – | – | – | |
 | EA SPORTS FC 27 | 56.3 GB | – | – | – | |
 | Marvel's Spider-Man Remastered | 37.6 GB | – | – | – | |
 | GTA 4 / Grand Theft Auto IV | 13.2 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 118 measured** | | **662 min 07 s** | **361 min 42 s** | **1.8×** | |
+| **All 119 measured** | | **696 min 32 s** | **397 min 39 s** | **1.8×** | |
