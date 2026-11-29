@@ -1330,6 +1330,51 @@ fn touch_key(p: &Path) -> Result<String, String> {
     path_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))
 }
 
+/// The command line `cmd /C <line>` runs, quotes treated as cmd.exe treats them (`cmd /?`): if
+/// the line has exactly two quotes, none of &<>()@^| between them, whitespace between them, and
+/// the text between them names a program (`names_program`), the quotes stay; otherwise a line
+/// that starts with a quote loses that quote and the last one, and keeps any text after the
+/// last. AC4's `cmd /C "del /f /q DataPC_extra_chr.forge"` runs `del /f /q
+/// DataPC_extra_chr.forge` (before, its one quoted word was no builtin, so the step waited for
+/// every step in flight). Err when the quotes stay (cmd runs the whole quoted text as one
+/// program), and for a quote after more than one space (a case `cmd /?` doesn't cover).
+fn cmd_quoted_line(line: &str, names_program: &dyn Fn(&str) -> bool) -> Result<String, String> {
+    if line.starts_with(char::is_whitespace) && line.trim_start().starts_with('"') {
+        return Err("a quoted cmd line after more than one space".into());
+    }
+    let line = line.trim_start();
+    let Some(rest) = line.strip_prefix('"') else { return Ok(line.trim_end().to_string()) };
+    let inner = rest.split('"').next().unwrap_or_default();
+    if line.matches('"').count() == 2
+        && !inner.contains(['&', '<', '>', '(', ')', '@', '^', '|'])
+        && inner.contains(char::is_whitespace)
+        && names_program(inner)
+    {
+        return Err(format!("cmd runs \"{inner}\" as one program"));
+    }
+    let out = match rest.rfind('"') {
+        Some(i) => format!("{}{}", &rest[..i], &rest[i + 1..]),
+        None => rest.to_string(),
+    };
+    Ok(out.trim_end().to_string())
+}
+
+/// Whether cmd, run in `dir`, may find a program named `text` (for `cmd_quoted_line`): it looks
+/// in its folder and then on PATH, for the name as it is and with each PATHEXT extension.
+/// Yes when any of those exists, or a step in flight may make one.
+fn cmd_may_find(text: &str, dir: &Path, in_flight: &[Touches]) -> bool {
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let p = Path::new(text);
+    let mut bases = vec![resolve_in(dir, text)];
+    if !p.is_absolute() {
+        bases.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths).map(|d| d.join(p)));
+    }
+    bases.iter().any(|b| {
+        let names = std::iter::once(b.clone()).chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| PathBuf::from(format!("{}{e}", b.display()))));
+        names.into_iter().any(|c| c.exists() || path_key(&c).is_none_or(|k| in_flight.iter().any(|t| t.writes.iter().any(|w| meets(w, &k)))))
+    })
+}
+
 /// The files and folders a waiting Exec step touches, if it may run beside the next steps:
 /// a tool that touches only the files its command line names (`kind`), run directly or by
 /// `cmd /C` with a chain of `&&` commands, each one such a tool or a plain
@@ -1338,7 +1383,14 @@ fn touch_key(p: &Path) -> Result<String, String> {
 /// (arc-unpack's Exec gives ResultCode 0), so the script can't tell whether it waited: running
 /// such steps side by side only changes when they finish. FS17 runs 217 raw2hif steps in a
 /// row, one core each.
-fn step_touches(program: &Path, args: &str, dir: &Path, kind: &mut dyn FnMut(&Path) -> Option<ToolKind>) -> Result<Touches, String> {
+/// `names_program`: whether cmd would find a program by this name (see `cmd_quoted_line`).
+fn step_touches(
+    program: &Path,
+    args: &str,
+    dir: &Path,
+    kind: &mut dyn FnMut(&Path) -> Option<ToolKind>,
+    names_program: &dyn Fn(&str) -> bool,
+) -> Result<Touches, String> {
     const SPECIAL: [char; 10] = ['|', '<', '>', '%', '^', '(', ')', '*', '?', '!'];
     if is_batch(program) {
         return Err("a batch file".into());
@@ -1356,11 +1408,12 @@ fn step_touches(program: &Path, args: &str, dir: &Path, kind: &mut dyn FnMut(&Pa
         return Ok(t);
     }
     let rest = args.trim_start();
-    let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c ")).ok_or("cmd without /C")?.trim();
+    let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c ")).ok_or("cmd without /C")?;
+    let line = cmd_quoted_line(line, names_program)?;
     if line.is_empty() || line.contains(SPECIAL) {
         return Err("a cmd line with |<>%^()*?! in it".into());
     }
-    for seg in split_and_and(line).ok_or("a cmd line with a lone &")? {
+    for seg in split_and_and(&line).ok_or("a cmd line with a lone &")? {
         let words = cmd_words(seg);
         let (cmd, rest) = words.split_first().ok_or("an empty command")?;
         const BUILTINS: [&str; 10] = ["del", "erase", "move", "copy", "ren", "rename", "rd", "rmdir", "md", "mkdir"];
@@ -2102,10 +2155,15 @@ impl ScriptRunner<'_> {
             return Err("it may change a codec config".into());
         }
         let map = self.standins.as_ref().map(|s| s.1.clone());
+        let in_flight: Vec<Touches> = self.overlapped.iter().map(|o| o.touches.clone()).collect();
         let known = &mut self.safe_tools;
-        step_touches(program, args, dir, &mut |tool: &Path| {
-            *known.entry(tool.to_path_buf()).or_insert_with(|| crate::tools::named_files_tool(tool, map.as_deref()).map(ToolKind::Named))
-        })
+        step_touches(
+            program,
+            args,
+            dir,
+            &mut |tool: &Path| *known.entry(tool.to_path_buf()).or_insert_with(|| crate::tools::named_files_tool(tool, map.as_deref()).map(ToolKind::Named)),
+            &|text: &str| cmd_may_find(text, dir, &in_flight),
+        )
     }
 
     /// Starts a step that runs beside the next ones, once no step in flight changes what it
@@ -3183,7 +3241,57 @@ mod tests {
     }
 
     fn touches(program: &str, args: &str, dir: &str) -> Result<Touches, String> {
-        step_touches(Path::new(program), args, Path::new(dir), &mut test_kind)
+        step_touches(Path::new(program), args, Path::new(dir), &mut test_kind, &|_| false)
+    }
+
+    #[test]
+    fn cmd_quotes_as_cmd_strips_them() {
+        let none = |_: &str| false;
+        let all = |_: &str| true;
+        let line = |l: &str, p: &dyn Fn(&str) -> bool| cmd_quoted_line(l, p);
+        // AC4: two quotes, no special characters, whitespace inside, and no program by that
+        // name: cmd strips them.
+        assert_eq!(line(r#""del /f /q DataPC_extra_chr.forge""#, &none).unwrap(), "del /f /q DataPC_extra_chr.forge");
+        // ... but were there a program called that, cmd would run it: the quotes stay.
+        assert_eq!(line(r#""del /f /q X.forge""#, &all).unwrap_err(), r#"cmd runs "del /f /q X.forge" as one program"#);
+        assert_eq!(line(r#""C:\My Tools\x5.exe""#, &all).unwrap_err(), r#"cmd runs "C:\My Tools\x5.exe" as one program"#);
+        assert_eq!(line(r#""C:\My Tools\x5.exe""#, &none).unwrap(), r"C:\My Tools\x5.exe");
+        // Any of the other conditions failing strips them, program or not: a special
+        // character between them (Sims 3), no whitespace between them, more than two quotes.
+        assert_eq!(line(r#""copy /b nul+037-* 037.fgp&&del 037-*""#, &all).unwrap(), "copy /b nul+037-* 037.fgp&&del 037-*");
+        assert_eq!(line(r#""C:\t\x5.exe" a b c"#, &all).unwrap(), r"C:\t\x5.exe a b c");
+        // (The first and the last quote go; the text after the last stays.)
+        assert_eq!(line(r#""C:\a b\x.exe" "in file" out"#, &all).unwrap(), r#"C:\a b\x.exe" "in file out"#);
+        assert_eq!(line(r#""del x" y"#, &none).unwrap(), "del x y");
+        assert_eq!(line(r#""del x"#, &none).unwrap(), "del x");
+        // A line that doesn't start with a quote is as it is.
+        assert_eq!(line(r#"C:\t\x.exe -d -s "a b" c&&del "a b""#, &all).unwrap(), r#"C:\t\x.exe -d -s "a b" c&&del "a b""#);
+        // A quote after more spaces than the one after /C: not something to rely on.
+        assert!(line(r#"  "del x""#, &none).is_err());
+        assert_eq!(line(" del x ", &none).unwrap(), "del x");
+
+        // In a step: AC4's quoted del is a builtin now, and meets only its own file.
+        let dir = r"C:\ab\2-a";
+        let del = touches(CMD, r#" /C "del /f /q DataPC_CaribbeanSea.forge""#, dir).unwrap();
+        assert_eq!(del, Touches { writes: vec![r"c:\ab\2-a\datapc_caribbeansea.forge".into()], ..Default::default() });
+        let x = touches(CMD, r" /C C:\Run\tmp\x.exe -v -f -d -s DataPC_extra_chr.forge2 DataPC_extra_chr.forge.x DataPC_extra_chr.forge", dir).unwrap();
+        assert_eq!(del.conflict(&x), None);
+        let quoted_program = step_touches(Path::new(CMD), r#" /C "del /f /q X.forge""#, Path::new(dir), &mut test_kind, &|_| true);
+        assert!(quoted_program.is_err());
+    }
+
+    #[test]
+    fn programs_cmd_may_find() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("my tool.exe"), b"MZ").unwrap();
+        // As named, or with a PATHEXT extension, in the working folder.
+        assert!(cmd_may_find("my tool.exe", dir.path(), &[]));
+        assert!(cmd_may_find("my tool", dir.path(), &[]));
+        assert!(!cmd_may_find("del /f /q X.forge", dir.path(), &[]));
+        assert!(!cmd_may_find("other tool", dir.path(), &[]));
+        // One a step in flight may make counts too.
+        let key = path_key(&dir.path().join("other tool.exe")).unwrap();
+        assert!(cmd_may_find("other tool", dir.path(), &[Touches { writes: vec![key], ..Default::default() }]));
     }
 
     const CMD: &str = r"C:\Windows\system32\cmd.exe";
