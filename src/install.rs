@@ -1699,6 +1699,11 @@ impl ScriptRunner<'_> {
             Some((stage, _)) => Some(stage.clone()),
             None => base.map(|_| out.join(format!(".arc-unpack-part-{}", self.n))),
         };
+        // Such a part (unarc.dll unpacks the whole archive) moves in in the archive's order
+        // too while that program runs, all at the end: unarc reports no files on the way.
+        let in_order = (publish.is_none() && base.is_some() && (out == self.app || path_inside(out, &self.app)) && self.watched())
+            .then(|| stage.as_ref().map(|stage| crate::publish::Publisher::new(&a, stage, out, base)))
+            .flatten();
         let dest = stage.clone().unwrap_or_else(|| out.to_path_buf());
         let mut eopts = self.options(dest, base.is_none().then_some(out), self.opts.cancel.clone());
         eopts.publish = publish.as_ref().map(|(_, p)| p.clone());
@@ -1721,8 +1726,16 @@ impl ScriptRunner<'_> {
             let _ = std::fs::remove_dir_all(stage);
         } else if let (Some(stage), Some(base)) = (&stage, base) {
             let part = stage.join(base.replace('/', "\\"));
-            if part.is_dir() {
-                move_tree(&part, out)?;
+            match &in_order {
+                Some(p) if s.problems.is_empty() && !s.cancelled => {
+                    p.finish()?;
+                    if part.is_dir() {
+                        crate::publish::move_leftovers(&part, out)?;
+                    }
+                }
+                Some(_) => {}
+                None if part.is_dir() => move_tree(&part, out)?,
+                None => {}
             }
             let _ = std::fs::remove_dir_all(stage);
         }
