@@ -1333,6 +1333,16 @@ struct Touches {
 }
 
 impl Touches {
+    /// Adds what another command of the same step touches, after this one's.
+    fn absorb(&mut self, other: Touches) {
+        self.writes.extend(other.writes);
+        self.reads.extend(other.reads);
+        self.settled.extend(other.settled);
+        self.globs.extend(other.globs);
+        self.memory.extend(other.memory);
+        self.disk.extend(other.disk);
+    }
+
     /// Whether this step may create, change or delete the file or folder `path`.
     fn may_change(&self, path: &str) -> bool {
         self.writes.iter().any(|w| meets(w, path)) || self.globs.iter().any(|g| glob_meets(g, path))
@@ -1859,11 +1869,23 @@ fn step_touches(
         let words = cmd_words(seg);
         let (cmd, rest) = words.split_first().ok_or("an empty command")?;
         const BUILTINS: [&str; 10] = ["del", "erase", "move", "copy", "ren", "rename", "rd", "rmdir", "md", "mkdir"];
+        let mut s = Touches::default();
         if BUILTINS.contains(&cmd.to_ascii_lowercase().as_str()) {
-            builtin_touches(&mut t, &cmd.to_ascii_lowercase(), rest, dir)?;
+            builtin_touches(&mut s, &cmd.to_ascii_lowercase(), rest, dir)?;
         } else {
-            tool_touches(&mut t, &resolve_in(dir, cmd), rest, dir, kind)?;
+            tool_touches(&mut s, &resolve_in(dir, cmd), rest, dir, kind)?;
         }
+        // What a command was told by (`Touches::settled`: builder.exe's map, a tool's program, a
+        // one-name copy's source) is read now, before the line runs: an earlier command of the
+        // same line that may change it (`copy /y 278.asr.map2 278.asr.map&&builder.exe 278.asr`,
+        // `copy /y xnew.exe x.exe&&x.exe ...`) would leave it told by the old file, and the new
+        // one may touch other files. settled_beside only asks the steps in flight. Later
+        // commands may change it (SE3's own `builder.exe X&&del X.map`): they run after it.
+        if let Some(p) = s.settled.iter().find(|p| t.may_change(p)) {
+            let name = p.rsplit('\\').next().unwrap_or(p);
+            return Err(format!("an earlier command of its line may change {name}, which tells what a later one touches"));
+        }
+        t.absorb(s);
     }
     Ok(t)
 }
@@ -4113,6 +4135,13 @@ mod tests {
         assert!(settled_beside(&s278, [(3, &s277), (8, &rd)]).unwrap_err().starts_with("step 8 "));
         assert_eq!(settled_beside(&s278, [(3, &s277), (4, &s249)]), Ok(()));
         assert_eq!(settled_beside(&s278, []), Ok(()));
+        // So does a line that changes the map itself before its builder runs (it was told by the
+        // old map); its own del of the map after the builder is fine (`step("278")` above).
+        assert_eq!(
+            touches(CMD, &format!(r" /C copy /y 278.asr.map2 278.asr.map&&{builder} 278.asr&&del 278.asr.map"), &d).unwrap_err(),
+            "an earlier command of its line may change 278.asr.map, which tells what a later one touches"
+        );
+        assert!(touches(CMD, &format!(r" /C del 278*&&{builder} 278.asr"), &d).is_err(), "a wildcard that may delete the map");
         assert_eq!(path_key(Path::new(r"C:\a\.101.dat ")).as_deref(), Some(r"c:\a\.101.dat"));
         assert_eq!(path_key(Path::new(r"C:\a. \b")).as_deref(), Some(r"c:\a\b"));
         assert_eq!(path_key(Path::new(r"C:\a\...")), None);
@@ -4313,6 +4342,13 @@ mod tests {
         let direct = touches(r"C:\Run\tmp\nz.exe", " d9 a.unp a.hif9 a.raw", dir).unwrap();
         assert!(settled_beside(&direct, [(122, &replace)]).is_err());
         assert_eq!(settled_beside(&a, [(123, &b)]), Ok(()), "another step of the same tool");
+        // A line that replaces the program itself before running it: alone too. Running it and
+        // then deleting it is fine.
+        assert_eq!(
+            touches(CMD, r" /C copy /y C:\Run\tmp\xnew.exe C:\Run\tmp\x.exe&&C:\Run\tmp\x.exe -f -d -s a b c", dir).unwrap_err(),
+            "an earlier command of its line may change x.exe, which tells what a later one touches"
+        );
+        assert!(touches(CMD, r" /C C:\Run\tmp\x.exe -f -d -s a b c&&del C:\Run\tmp\x.exe", dir).is_ok());
         let rd = touches(CMD, r" /C rd /q /s inner_", r"C:\ab\2-a").unwrap();
         assert_eq!(rd.conflict(&a).as_deref(), Some(r"c:\ab\2-a\inner_\000000c3.unp"));
         // Steps naming the same file still meet.
