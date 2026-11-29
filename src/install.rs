@@ -1298,17 +1298,92 @@ struct Touches {
     writes: Vec<String>,
     /// Files it only reads: its program. Steps that only read the same file run at once.
     reads: Vec<String>,
+    /// del/copy wildcards `<folder>\<prefix>*` (see `glob_of`), as (folder, lowercase prefix):
+    /// every file in the folder whose name may match, now or once another step made it. Files
+    /// it changes (del) or reads (copy).
+    globs: Vec<(String, String)>,
 }
 
 impl Touches {
     /// What keeps this step and `other` from running at the same time, if anything: a file or
     /// folder one of them changes and the other touches.
     fn conflict(&self, other: &Touches) -> Option<String> {
-        let changed = |a: &Touches, b: &Touches| {
-            a.writes.iter().find_map(|x| b.writes.iter().chain(&b.reads).find(|y| meets(x, y)).map(|y| if x.len() >= y.len() { x.clone() } else { y.clone() }))
+        let changed = |a: &Touches, b: &Touches| -> Option<String> {
+            for x in &a.writes {
+                if let Some(y) = b.writes.iter().chain(&b.reads).find(|y| meets(x, y)) {
+                    return Some(if x.len() >= y.len() { x.clone() } else { y.clone() });
+                }
+                if b.globs.iter().any(|g| glob_meets(g, x)) {
+                    return Some(x.clone());
+                }
+            }
+            for g in &a.globs {
+                if let Some(y) = b.reads.iter().find(|y| glob_meets(g, y)) {
+                    return Some(y.clone());
+                }
+                if b.globs.iter().any(|h| globs_meet(g, h)) {
+                    return Some(format!("{}\\{}*", g.0, g.1));
+                }
+            }
+            None
         };
         changed(self, other).or_else(|| changed(other, self))
     }
+}
+
+/// Whether a file named `name` (lowercase, one part of a path) may be one that `<prefix>*`
+/// finds. Windows matches a wildcard against the long name and against the 8.3 short name,
+/// which is the long name in capitals without its spaces and dots (but the one before the
+/// extension), cut to six characters and ~N, other characters made '_' or taken from the code
+/// page. So: yes when the name without spaces and dots starts with the prefix (ASCII letters,
+/// digits and -, which a short name keeps as they are), and for any name with a character that
+/// isn't ASCII (whose short form can't be told here).
+fn may_match(name: &str, prefix: &str) -> bool {
+    !name.is_ascii() || name.chars().filter(|c| !matches!(c, ' ' | '.')).take(prefix.len()).eq(prefix.chars())
+}
+
+/// Whether the path `p` meets the wildcard `<folder>\<prefix>*`: the folder itself or one it is
+/// in, or something in it whose name (its first part below the folder) may match.
+fn glob_meets((folder, prefix): &(String, String), p: &str) -> bool {
+    match p.strip_prefix(folder.as_str()) {
+        Some("") => true,
+        Some(rest) if rest.starts_with('\\') => may_match(rest[1..].split('\\').next().unwrap_or_default(), prefix),
+        _ => folder.starts_with(p) && folder.as_bytes().get(p.len()) == Some(&b'\\'),
+    }
+}
+
+/// Whether two wildcards may find the same file: in one folder, when one prefix starts the
+/// other (a given file's long and short names both start with the same characters, so it
+/// can't match two prefixes that differ); when one's folder is in the other's, when its first
+/// part below the other's folder may match the other.
+fn globs_meet(g: &(String, String), h: &(String, String)) -> bool {
+    if g.0 == h.0 {
+        return g.1.starts_with(&h.1) || h.1.starts_with(&g.1);
+    }
+    let inside = |a: &(String, String), b: &(String, String)| {
+        a.0.strip_prefix(b.0.as_str()).and_then(|r| r.strip_prefix('\\')).is_some_and(|r| may_match(r.split('\\').next().unwrap_or_default(), &b.1))
+    };
+    inside(g, h) || inside(h, g)
+}
+
+/// A del/copy wildcard as `Touches::globs` holds it: only `<folder>\<prefix>*` with a prefix of
+/// ASCII letters, digits and - (The Sims 3's 214 `copy /b nul+037-* 037.fgp&&del 037-*`
+/// lines). It stays a wildcard: cmd lists the files when it runs, so a file another step makes
+/// or deletes meanwhile, before or after this step in the script, would change what it finds;
+/// any step that may touch such a name meets it instead. Other wildcards (?, a * elsewhere)
+/// are Err.
+fn glob_of(dir: &Path, word: &str) -> Result<(String, String), String> {
+    let other = || format!("a wildcard other than name* ({word})");
+    let (folder, name) = match word.rfind('\\') {
+        Some(0) => return Err(other()),
+        Some(i) => (resolve_in(dir, &word[..i]), &word[i + 1..]),
+        None => (dir.to_path_buf(), word),
+    };
+    let prefix = name.strip_suffix('*').filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).ok_or_else(other)?;
+    if word[..word.len() - name.len()].contains(['*', '?']) {
+        return Err(other());
+    }
+    Ok((touch_key(&folder)?, prefix.to_ascii_lowercase()))
 }
 
 /// How a program touches files, for running its steps beside others (see `step_touches`).
@@ -1377,7 +1452,9 @@ fn cmd_may_find(text: &str, dir: &Path, in_flight: &[Touches]) -> bool {
     }
     bases.iter().any(|b| {
         let names = std::iter::once(b.clone()).chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| PathBuf::from(format!("{}{e}", b.display()))));
-        names.into_iter().any(|c| c.exists() || path_key(&c).is_none_or(|k| in_flight.iter().any(|t| t.writes.iter().any(|w| meets(w, &k)))))
+        names.into_iter().any(|c| {
+            c.exists() || path_key(&c).is_none_or(|k| in_flight.iter().any(|t| t.writes.iter().any(|w| meets(w, &k)) || t.globs.iter().any(|g| glob_meets(g, &k))))
+        })
     })
 }
 
@@ -1420,8 +1497,9 @@ fn step_touches(
     let rest = args.trim_start();
     let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c ")).ok_or("cmd without /C")?;
     let line = cmd_quoted_line(line, names_program)?;
-    if line.is_empty() || line.contains(SPECIAL) {
-        return Err("a cmd line with |<>%^()*?! in it".into());
+    // (A * is del's and copy's to expand: see `builtin_touches`.)
+    if line.is_empty() || line.contains(|c| c != '*' && SPECIAL.contains(&c)) {
+        return Err("a cmd line with |<>%^()?! in it".into());
     }
     for seg in split_and_and(&line).ok_or("a cmd line with a lone &")? {
         let words = cmd_words(seg);
@@ -1451,6 +1529,10 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
     // the whole word (a tool doesn't split `a+b.dat`).
     for w in args.get(skip..).unwrap_or_default() {
         let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
+        if w.contains(['*', '?']) {
+            // (MinGW's runtime expands wildcards in a program's arguments itself.)
+            return Err(format!("a wildcard given to a tool ({w})"));
+        }
         if !switch && !w.eq_ignore_ascii_case("nul") {
             t.writes.push(touch_key(&resolve_in(dir, w))?);
         }
@@ -1462,7 +1544,8 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
 /// that isn't a switch counts as a file or folder it changes: a folder can be named "04"
 /// (Sleeping Dogs' `rd /q /s 04`); copy's `a+b` names a, b (and a+b). Switches start with /
 /// (a word starting with - is a file to cmd). Not `del /s`, which deletes the name in every
-/// subfolder too. ren's new name is in the old one's folder.
+/// subfolder too. ren's new name is in the old one's folder. Wildcards (`glob_of`) only in what
+/// del deletes and in what copy copies from.
 fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> Result<(), String> {
     let (switches, files): (Vec<&String>, Vec<&String>) = words.iter().partition(|w| w.starts_with('/'));
     if matches!(cmd, "del" | "erase") && switches.iter().any(|s| s.eq_ignore_ascii_case("/s")) {
@@ -1471,9 +1554,24 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
     if files.iter().any(|w| w.contains('/')) {
         return Err(format!("{cmd} with a / inside a word (cmd may take it for a switch)"));
     }
-    for w in &files {
-        for part in std::iter::once(w.as_str()).chain(w.split('+').filter(|p| p.len() < w.len())) {
-            if !part.is_empty() && !part.eq_ignore_ascii_case("nul") {
+    for (i, w) in files.iter().enumerate() {
+        let source = cmd == "copy" && i + 1 < files.len();
+        let wild = w.contains(['*', '?']);
+        if wild && !(matches!(cmd, "del" | "erase") || source) {
+            return Err(format!("a wildcard in {cmd} ({w})"));
+        }
+        // copy's a+b names a, b, and (no wildcard in it) the whole word too.
+        let mut parts: Vec<&str> = w.split('+').collect();
+        if parts.len() > 1 && !wild {
+            parts.push(w);
+        }
+        for part in parts {
+            if part.is_empty() || part.eq_ignore_ascii_case("nul") {
+                continue;
+            }
+            if part.contains(['*', '?']) {
+                t.globs.push(glob_of(dir, part)?);
+            } else {
                 t.writes.push(touch_key(&resolve_in(dir, part))?);
             }
         }
@@ -3311,6 +3409,43 @@ mod tests {
     }
 
     #[test]
+    fn wildcards_meet_every_name_they_may_find() {
+        // The Sims 3: each copy joins the parts of one file, then x5 patches it.
+        let dir = r"C:\ab\9-a\temp2";
+        let copy = |n: &str| touches(CMD, &format!(r#" /C "copy /b nul+{n}-* {n}.fgp&&del {n}-*""#), dir).unwrap();
+        let x5 = |n: &str| touches(CMD, &format!(r" /C C:\Run\tmp\x.exe {n}.fgp {n}.package.x5 {n}.package&&del {n}.fgp&&del {n}.package.x5"), dir).unwrap();
+        let c37 = copy("037");
+        assert_eq!(c37.globs, [(r"c:\ab\9-a\temp2".to_string(), "037-".to_string()), (r"c:\ab\9-a\temp2".to_string(), "037-".to_string())]);
+        assert_eq!(c37.writes, [r"c:\ab\9-a\temp2\037.fgp"]);
+        // The patch waits for its copy; the next copy runs beside that patch.
+        assert_eq!(c37.conflict(&x5("037")).as_deref(), Some(r"c:\ab\9-a\temp2\037.fgp"));
+        assert_eq!(copy("038").conflict(&x5("037")), None);
+        assert_eq!(copy("038").conflict(&c37), None);
+        // Whatever makes, deletes or reads a name it may find meets it, before or after it in
+        // the script: also through an 8.3 name (spaces and dots dropped) or any name that isn't
+        // ASCII, and the folder itself or one around it.
+        let step = |line: &str| touches(CMD, line, dir).unwrap();
+        for line in [r" /C C:\Run\tmp\x.exe a 037-9 b", r" /C del 037-1", r" /C ren x 037-2", r#" /C del "0 37-x""#, r" /C del 037.-x", r" /C del 03ü7", r" /C rd /q /s ..\temp2", r" /C rd /q /s C:\ab"] {
+            assert!(step(line).conflict(&c37).is_some(), "{line}");
+        }
+        assert_eq!(step(r" /C del 037x").conflict(&c37), None);
+        assert_eq!(step(r" /C del 0370-1").conflict(&c37), None);
+        assert_eq!(step(r" /C del ..\037-1").conflict(&c37), None, "another folder");
+        assert_eq!(step(r" /C del sub\037-1").conflict(&c37), None, "a subfolder whose own name doesn't match");
+        assert!(step(r" /C del 037-sub\x").conflict(&c37).is_some(), "inside a folder whose name matches");
+        // Two wildcards in one folder meet when one prefix starts the other.
+        assert!(step(r" /C del 03*").conflict(&c37).is_some());
+        assert!(step(r" /C del sub\x*").conflict(&step(r" /C del s*")).is_some(), "a folder that matches");
+        assert_eq!(step(r" /C del sub\x*").conflict(&step(r" /C del t*")), None);
+        // Only name* in del and in copy's sources; nothing else with a wildcard runs beside.
+        for line in [r" /C del *.fgp", r" /C del 037-?", r" /C del 037-*.dat", r" /C del a*b", r" /C del *", r" /C del \037-*", r" /C copy a 037-*", r" /C move 037-* x", r" /C rd 037-*", r" /C C:\Run\tmp\x.exe 037-* a b", r" /C del 0_*"] {
+            assert!(touches(CMD, line, dir).is_err(), "{line}");
+        }
+        assert_eq!(step(r" /C del sub\037-*").globs, [(r"c:\ab\9-a\temp2\sub".to_string(), "037-".to_string())]);
+        assert!(may_match("037-1", "037-") && may_match("0 3 7 - 1", "037-") && may_match("é", "037-") && !may_match("037", "037-"));
+    }
+
+    #[test]
     fn programs_cmd_may_find() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("my tool.exe"), b"MZ").unwrap();
@@ -3357,7 +3492,7 @@ mod tests {
         assert_eq!(touches(CMD, r" /C ren sub\a.dat b.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\sub\a.dat", r"c:\ab\2-a\inner_\b.dat", r"c:\ab\2-a\inner_\sub\b.dat"]);
         assert_eq!(touches(CMD, r" /C del /s /q a.dat", dir).unwrap_err(), "del /s reaches into every subfolder");
         assert!(touches(CMD, r" /C del sub/a.dat", dir).is_err());
-        assert_eq!(touches(CMD, r" /C copy /b a+b c", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a+b", r"c:\ab\2-a\inner_\a", r"c:\ab\2-a\inner_\b", r"c:\ab\2-a\inner_\c"]);
+        assert_eq!(touches(CMD, r" /C copy /b a+b c", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a", r"c:\ab\2-a\inner_\b", r"c:\ab\2-a\inner_\a+b", r"c:\ab\2-a\inner_\c"]);
         // A tool gets the whole word, and its runtime's \" isn't cmd's.
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x.exe -d -s old+1.dat d n", dir).unwrap().writes, [r"c:\ab\2-a\inner_\old+1.dat", r"c:\ab\2-a\inner_\d", r"c:\ab\2-a\inner_\n"]);
         assert_eq!(touches(r"C:\Run\tmp\x.exe", r#" -d -s "a\" b c"#, dir).unwrap_err(), "a backslash before a quote");
