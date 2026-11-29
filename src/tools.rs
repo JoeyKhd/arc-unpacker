@@ -709,16 +709,16 @@ pub fn balanced_cuts(ends: &[u64], len: u64, k: usize) -> Vec<u64> {
     cuts
 }
 
+/// The output size from which `fgpack e` is left to the original: its 32-bit offsets (a long
+/// ftell) hold positions below 2 GiB; a MiB to spare.
+const OUTPUT_LIMIT: u64 = (2 << 30) - (1 << 20);
+
 /// `fgpack e <input> <output>` with the original tool `original`, piece by piece in parallel (at
 /// most `cpus` copies at once machine-wide, through a semaphore shared with the other stand-ins
 /// Cricket's lists start at the same time). An error means nothing usable was written: the caller
 /// runs the original on the whole file. Returns a summary for the log.
 pub fn fgpack_parallel(input: &Path, output: &Path, original: &Path, cpus: usize) -> Result<String> {
     let (ends, len) = fgpack_segment_ends(input)?;
-    // The tool keeps 32-bit file offsets: past 2 GB it is the original's business.
-    if len >= (2u64 << 30) - (64 << 20) {
-        return Err(LeftToOriginal(format!("input of {len} bytes: near the tool's 2 GB limit")).into());
-    }
     if ends.len() < 2 {
         return Err(LeftToOriginal(format!("{} segment(s): nothing to split", ends.len())).into());
     }
@@ -726,11 +726,11 @@ pub fn fgpack_parallel(input: &Path, output: &Path, original: &Path, cpus: usize
     if cuts.len() < 2 {
         return Err(LeftToOriginal("one piece only".into()).into());
     }
-    if let Some(free) = crate::guard::free_space(input.parent().unwrap_or(Path::new(".")))
-        && free <= 2 * len + (1 << 30)
-    {
-        return Err(LeftToOriginal("not enough free space for the pieces".into()).into());
-    }
+    // The pieces (len), then their outputs (about as much at most): reserved machine-wide, since
+    // Cricket's lists start eight of these at once, beside the tools that need the rest of the disk.
+    let Some(_space) = SpaceReservation::take(input.parent().unwrap_or(Path::new(".")), 2 * len) else {
+        return Err(LeftToOriginal("not enough free space for the pieces (with what other stand-ins hold)".into()).into());
+    };
     let piece = |p: &Path, i: usize| p.with_file_name(format!("{}.arc-unpack-piece{i}", p.file_name().unwrap_or_default().to_string_lossy()));
     let pieces: Vec<(PathBuf, PathBuf)> = (0..cuts.len()).map(|i| (piece(input, i), piece(output, i))).collect();
     let cleanup = || {
@@ -773,9 +773,42 @@ pub fn fgpack_parallel(input: &Path, output: &Path, original: &Path, cpus: usize
             jobs.into_iter().filter_map(|j| j.join().unwrap_or_else(|_| Err("panicked".into())).err()).collect()
         });
         ensure!(failed.is_empty(), "a piece failed: {}", failed.join(", "));
+        for (pin, _) in &pieces {
+            let _ = std::fs::remove_file(pin);
+        }
+        // The tool exits 0 even when a write failed (it never looks at fwrite's result): every
+        // piece's output must hold exactly its segments.
+        let mut first = 0usize;
+        for (i, ((_, pout), &cut)) in pieces.iter().zip(&cuts).enumerate() {
+            let k = ends[first..].iter().take_while(|&&e| e <= cut).count();
+            let prev = if first == 0 { 0 } else { ends[first - 1] };
+            let sizes: Vec<u64> = ends[first..first + k]
+                .iter()
+                .scan(prev, |p, &e| {
+                    let n = e - *p - 4;
+                    *p = e;
+                    Some(n)
+                })
+                .collect();
+            let last = i + 1 == pieces.len();
+            // (The last piece's tail past its last whole segment: the tool may encode it too.)
+            let tail = if last { len - ends.last().copied().unwrap_or(0) } else { 0 };
+            ensure!(fgpack_output_ok(pout, &sizes, tail >= 4)?, "piece {i}'s output doesn't hold its {k} segments");
+            first += k;
+        }
+        // The tool reads its input with fread alone, but keeps its place in the output with a
+        // 32-bit ftell/fseek (each segment's size is written back over a placeholder): with an
+        // output below 2 GB its every position is right, and its output is the pieces' joined.
+        // Past that it is the original's business. (Cricket's inputs go up to 2.26 GB; their
+        // outputs are smaller.)
+        let total: u64 = pieces.iter().map(|(_, pout)| std::fs::metadata(pout).map(|m| m.len()).unwrap_or(u64::MAX)).fold(0, u64::saturating_add);
+        if total >= OUTPUT_LIMIT {
+            return Err(LeftToOriginal(format!("an output of {total} bytes: past the tool's 2 GB offsets")).into());
+        }
         let mut out = std::io::BufWriter::with_capacity(4 << 20, std::fs::File::create(output)?);
         for (_, pout) in &pieces {
             std::io::copy(&mut std::fs::File::open(pout)?, &mut out)?;
+            let _ = std::fs::remove_file(pout);
         }
         out.flush()?;
         Ok(())
@@ -795,6 +828,149 @@ pub fn fgpack_parallel(input: &Path, output: &Path, original: &Path, cpus: usize
         sizes[sizes.len() - 1],
         cuts.len()
     ))
+}
+
+/// Whether `out` is what `fgpack e` writes for segments of `sizes` bytes: a `[u32 csize][csize
+/// bytes]` record per segment up to the end of the file, each a .lzma stream (props 5D, 8 KB
+/// dictionary) whose header names its segment's size; with `extra`, one more record may follow
+/// (a cut-off last segment the tool encodes as far as it goes).
+fn fgpack_output_ok(out: &Path, sizes: &[u64], extra: bool) -> Result<bool> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(out)?;
+    let total = f.metadata()?.len();
+    let mut pos = 0u64;
+    let mut records = 0usize;
+    let mut head = [0u8; 17];
+    while pos < total {
+        if total - pos < 4 + 13 {
+            return Ok(false);
+        }
+        f.seek(SeekFrom::Start(pos))?;
+        f.read_exact(&mut head)?;
+        let csize = u64::from(u32::from_le_bytes(head[..4].try_into().unwrap()));
+        let size = u64::from_le_bytes(head[9..17].try_into().unwrap());
+        if csize < 13 || pos + 4 + csize > total || head[4..9] != [0x5D, 0x00, 0x20, 0x00, 0x00] {
+            return Ok(false);
+        }
+        if let Some(&want) = sizes.get(records)
+            && size != want
+        {
+            return Ok(false);
+        }
+        records += 1;
+        pos += 4 + csize;
+    }
+    Ok(records == sizes.len() || (extra && records == sizes.len() + 1))
+}
+
+/// Free space the stand-ins leave, past what they reserve, for everything else the install still
+/// writes.
+const SPACE_HEADROOM: u64 = 8 << 30;
+
+/// Disk space a stand-in's temporary files will take, reserved machine-wide: several stand-ins
+/// start at the same moment and would each count the same free space as their own. A named
+/// mutex guards a list of `<process id> <bytes>` lines in the temp folder; the lines of
+/// processes that ended don't count. Released when dropped.
+struct SpaceReservation;
+
+impl SpaceReservation {
+    fn list() -> PathBuf {
+        std::env::temp_dir().join("arc-unpack-tool-space.txt")
+    }
+
+    /// Reserves `bytes` if, after what the other running stand-ins hold, `SPACE_HEADROOM` more
+    /// stays free on the volume of `dir`; None if not (or the bookkeeping fails).
+    fn take(dir: &Path, bytes: u64) -> Option<SpaceReservation> {
+        let me = std::process::id();
+        with_space_lock(|| {
+            let mut lines = Self::others(me);
+            let held: u64 = lines.iter().map(|l| l.1).sum();
+            let free = crate::guard::free_space(dir)?;
+            if free < held.saturating_add(bytes).saturating_add(SPACE_HEADROOM) {
+                Self::write(&lines);
+                return None;
+            }
+            lines.push((me, bytes));
+            Self::write(&lines).then_some(SpaceReservation)
+        })
+        .flatten()
+    }
+
+    /// The list without this process's line and those of processes that ended.
+    fn others(me: u32) -> Vec<(u32, u64)> {
+        let text = std::fs::read_to_string(Self::list()).unwrap_or_default();
+        text.lines()
+            .filter_map(|l| {
+                let (pid, bytes) = l.split_once(' ')?;
+                Some((pid.trim().parse().ok()?, bytes.trim().parse().ok()?))
+            })
+            .filter(|&(pid, _)| pid != me && process_running(pid))
+            .collect()
+    }
+
+    fn write(lines: &[(u32, u64)]) -> bool {
+        let text: String = lines.iter().map(|(p, b)| format!("{p} {b}\n")).collect();
+        std::fs::write(Self::list(), text).is_ok()
+    }
+}
+
+impl Drop for SpaceReservation {
+    fn drop(&mut self) {
+        let me = std::process::id();
+        with_space_lock(|| Self::write(&Self::others(me)));
+    }
+}
+
+/// Runs `f` holding the stand-ins' machine-wide space lock (a named mutex; Windows releases it if
+/// its holder dies). None if it can't be had within a minute.
+fn with_space_lock<T>(f: impl FnOnce() -> T) -> Option<T> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+        let name: Vec<u16> = "Local\\arc-unpack-tool-space".encode_utf16().chain([0]).collect();
+        let h = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        if h.is_null() {
+            return None;
+        }
+        let got = unsafe { WaitForSingleObject(h, 60_000) };
+        if got != WAIT_OBJECT_0 && got != WAIT_ABANDONED {
+            unsafe { CloseHandle(h) };
+            return None;
+        }
+        let r = f();
+        unsafe {
+            ReleaseMutex(h);
+            CloseHandle(h);
+        }
+        Some(r)
+    }
+    #[cfg(not(windows))]
+    {
+        Some(f())
+    }
+}
+
+/// Whether the process with this id is still running.
+fn process_running(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if h.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = unsafe { GetExitCodeProcess(h, &mut code) } != 0;
+        unsafe { CloseHandle(h) };
+        ok && code == STILL_ACTIVE as u32
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        true
+    }
 }
 
 /// A machine-wide count of CPUs for the stand-ins' own child processes (a named semaphore), so
@@ -1455,6 +1631,50 @@ mod tests {
         let (ends, len) = fgpack_segment_ends(&f).unwrap();
         assert_eq!((ends.clone(), len), (vec![14], 21));
         assert_eq!(balanced_cuts(&ends, len, 2), vec![14, 21]);
+    }
+
+    #[test]
+    fn fgpack_outputs_must_hold_their_segments() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("22.fgpack_.arc-unpack-piece0");
+        // What the tool writes per segment: [u32 csize][5D 00 20 00 00][u64 size][payload].
+        let record = |size: u64, payload: usize| {
+            let mut r = ((13 + payload) as u32).to_le_bytes().to_vec();
+            r.extend([0x5D, 0x00, 0x20, 0x00, 0x00]);
+            r.extend(size.to_le_bytes());
+            r.extend(std::iter::repeat_n(7u8, payload));
+            r
+        };
+        let good: Vec<u8> = [record(10, 6), record(0, 1), record(5, 4)].concat();
+        std::fs::write(&f, &good).unwrap();
+        assert!(fgpack_output_ok(&f, &[10, 0, 5], false).unwrap());
+        // Cut short (a write that failed), a segment missing, a wrong size, a record too many.
+        std::fs::write(&f, &good[..good.len() - 1]).unwrap();
+        assert!(!fgpack_output_ok(&f, &[10, 0, 5], false).unwrap());
+        assert!(!fgpack_output_ok(&f, &[10, 0, 5, 3], false).unwrap());
+        std::fs::write(&f, &good).unwrap();
+        assert!(!fgpack_output_ok(&f, &[10, 1, 5], false).unwrap());
+        assert!(!fgpack_output_ok(&f, &[10, 0], false).unwrap());
+        // ... unless the last piece ends in a cut-off segment the tool encoded too.
+        assert!(fgpack_output_ok(&f, &[10, 0], true).unwrap());
+        std::fs::write(&f, []).unwrap();
+        assert!(fgpack_output_ok(&f, &[], false).unwrap());
+    }
+
+    #[test]
+    fn space_reservations_are_listed_until_dropped() {
+        let dir = std::env::temp_dir();
+        let me = std::process::id().to_string();
+        let listed = || std::fs::read_to_string(SpaceReservation::list()).unwrap_or_default().lines().any(|l| l.split(' ').next() == Some(&me));
+        if crate::guard::free_space(&dir).is_some_and(|f| f > SPACE_HEADROOM + (1 << 30)) {
+            let r = SpaceReservation::take(&dir, 1 << 20).expect("room for 1 MiB");
+            assert!(listed());
+            drop(r);
+            assert!(!listed());
+        }
+        // Never more than the disk has.
+        assert!(SpaceReservation::take(&dir, u64::MAX / 2).is_none());
+        assert!(!listed());
     }
 
     /// The original's loop, record by record (FUN_00401240), as the reference.
