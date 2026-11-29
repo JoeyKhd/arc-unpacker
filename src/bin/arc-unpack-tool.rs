@@ -129,7 +129,7 @@ impl Job {
                 .map(|_| String::new())
             }
             Role::FgpackSegLzma => tools::fgpack_parallel(&self.input, &self.output, &self.original, threads),
-            Role::FreeArcUnarc => tools::freearc_extract(&self.input, &self.output, &self.original),
+            Role::FreeArcUnarc | Role::UnarcDllExample => tools::freearc_extract(&self.input, &self.output, &self.original),
             Role::X5nDirPatch => anyhow::bail!("run by run() itself"),
             Role::DelzoRestore => {
                 let fat = self.extra.as_deref().unwrap_or(Path::new(""));
@@ -280,9 +280,11 @@ fn understood(role: Role, args: &[OsString], map: &Path) -> Option<Job> {
             note: notes.join(", "),
         });
     }
-    if role == Role::FreeArcUnarc {
+    if matches!(role, Role::FreeArcUnarc | Role::UnarcDllExample) {
         // FreeArc 0.67 unarc: `x -o+ [-dp<dir>] [--] <archive>`, nothing else (no file lists, no
         // other switches): extract everything into the current folder (or -dp), overwriting.
+        // UnarcDllExample passes the same command line to unarc.dll and answers every overwrite
+        // question with yes: there `x <archive>` overwrites too.
         let (cmd, rest) = s.split_first()?;
         if *cmd != "x" {
             return None;
@@ -299,6 +301,7 @@ fn understood(role: Role, args: &[OsString], map: &Path) -> Option<Job> {
         }
         let [archive] = <[PathBuf; 1]>::try_from(files).ok()?;
         let out = base.or_else(|| std::env::current_dir().ok())?;
+        let overwrite = overwrite || role == Role::UnarcDllExample;
         if !overwrite || !archive.is_file() || !out.is_dir() {
             return None;
         }

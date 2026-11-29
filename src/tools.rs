@@ -27,6 +27,10 @@
 //!   Here: arc-unpack's own engine extracts it (all cores, every file CRC-checked), with the
 //!   codecs next to the tool; anything it can't do falls back to the original, which rewrites
 //!   every file anyway (-o+).
+//! - FreeArc's UnarcDllExample (Batman: Arkham Asylum's fgpack.exe, 18,481 B, with unarc.dll as
+//!   stdin.dll; reverse-engineered): `x <archive>` hands its arguments to unarc.dll's
+//!   FreeArcExtract as they are, and its callback answers yes to every overwrite question, so it
+//!   does what `x -o+` does with FreeArc's unarc. Here: the same as for that.
 //! - FitGirl's run.exe: `run " " <url> <list> <N>` runs the list's command lines N at a time
 //!   (0 = one per CPU). Farming Simulator 22 passes N=4 for 2,155 independent lines. When N is
 //!   below the CPU count and no two lines name the same file, the original runs with N=0.
@@ -51,6 +55,7 @@ pub enum Role {
     X2n,
     FgpackSegLzma,
     FreeArcUnarc,
+    UnarcDllExample,
     RunExe,
     X5nDirPatch,
     DelzoRestore,
@@ -64,6 +69,7 @@ impl Role {
             Role::X2n => "x2n",
             Role::FgpackSegLzma => "fgpack-seg-lzma",
             Role::FreeArcUnarc => "freearc-unarc-0.67",
+            Role::UnarcDllExample => "freearc-unarcdll-example",
             Role::RunExe => "fitgirl-run",
             Role::X5nDirPatch => "hpatchz-4.8.0",
             Role::DelzoRestore => "delzo-0.0.4",
@@ -83,10 +89,10 @@ impl Role {
     }
 
     /// The original must stay in its own folder (renamed): FreeArc's console unarc finds arc.ini
-    /// and its cls-*.dll codecs next to itself.
+    /// and its cls-*.dll codecs next to itself (UnarcDllExample its stdin.dll too).
     pub fn keeps_its_folder(self) -> bool {
         // (FitGirl's run.exe checks "Made by FitGirl.txt" next to itself and runs its lines there.)
-        matches!(self, Role::FreeArcUnarc | Role::RunExe)
+        matches!(self, Role::FreeArcUnarc | Role::UnarcDllExample | Role::RunExe)
     }
 
     pub fn from_name(s: &str) -> Option<Role> {
@@ -101,6 +107,7 @@ const KNOWN: &[(u64, &str, Role)] = &[
     (7680, "62410f076016456299e3cb5b3311b8a8d66fecd299dde9e7b6815fd581036428", Role::X2n),
     (205312, "f6594b8f7773a9223bc7f1c5c3ecf9971c4988ee34db6321a13673511cdde665", Role::FgpackSegLzma),
     (333312, "09ea4478b379a1839e21896a8b3fd82b4adf81c1b2b387795abefe5df3e57549", Role::FreeArcUnarc),
+    (18481, "5e5b09362eb2bdb332a447f915e2802870bca446db8b9bcff9a513efad3a3ca6", Role::UnarcDllExample),
     (81920, "3243562d5d0685b57bc237b24f254d1d18d6abcb1f8ddac2698c2d9208c76247", Role::RunExe),
     (436736, "234168f765294a5db867163e639c9288f04f976976bdf80da29fbba9eae39917", Role::X5nDirPatch),
     (98816, "aa511243239695e06dc959a6f8c5fe002d1101400b751125b98ba120c560f765", Role::DelzoRestore),
