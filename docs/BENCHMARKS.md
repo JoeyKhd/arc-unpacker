@@ -109,6 +109,7 @@
 | The Sims 3 | 16.5 GB | 15 min 42 s | 10 min 38 s | **1.5×** | 1.0.5 |
 | 771 - Smile and Work | 0.7 GB | 24 s | 17 s | **1.4×** | 1.0.7 |
 | Bloodborne | 15.1 GB | 10 min 44 s | 7 min 32 s | **1.4×** | 1.0.7 |
+| Mortal Shell II | 56.2 GB | 14 min 20 s | 10 min 05 s | **1.4×** | 1.0.11 |
 | Red Dead Redemption | 6.4 GB | 5 min 18 s | 3 min 42 s | **1.4×** | 1.0.5 |
 | 007 First Light | 38.8 GB | 14 min 02 s | 10 min 50 s | **1.3×** | 1.0.7 |
 | BrokenLore - DON'T LIE | 4.7 GB | 2 min 57 s | 2 min 21 s | **1.3×** | 1.0.7 |
@@ -137,7 +138,6 @@
 | Call of Duty: Modern Warfare II | 22.5 GB | – | – | – | |
 | Cyberpunk 2077 | 49.5 GB | – | – | – | |
 | EA SPORTS FC 27 | 56.3 GB | – | – | – | |
-| Mortal Shell II | 52.3 GB | – | – | – | |
 | Ghost of Tsushima DIRECTOR'S CUT | 31.2 GB | – | – | – | |
 | CONTROL Resonant | 59.8 GB | – | – | – | |
 | The Witcher 3: Wild Hunt (Remastered) | 37.3 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 128 measured** | | **820 min 40 s** | **475 min 47 s** | **1.7×** | |
+| **All 129 measured** | | **835 min 00 s** | **485 min 52 s** | **1.7×** | |
