@@ -15,6 +15,10 @@ fn main() {
     if windows_msvc {
         println!("cargo:rustc-link-arg-bin=arc-unpack-gui=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg-bin=arc-unpack-gui=/MANIFESTUAC:level='requireAdministrator' uiAccess='false'");
+        // The window runs elevated, mostly from Downloads, and dwmapi, uxtheme, opengl32 and
+        // uiautomationcore aren't KnownDLLs: a copy of one next to it would be loaded instead of
+        // Windows' own. Its imports come from System32 only (LOAD_LIBRARY_SEARCH_SYSTEM32).
+        println!("cargo:rustc-link-arg-bin=arc-unpack-gui=/DEPENDENTLOADFLAG:0x800");
         // The uninstaller asks for administrator rights itself, only when it needs them; its
         // dialogs need the current common controls.
         println!("cargo:rustc-link-arg-bin=arc-unpack-uninstall=/MANIFEST:EMBED");
