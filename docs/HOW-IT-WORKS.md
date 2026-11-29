@@ -207,4 +207,6 @@ src/bin/cls-host.rs    CLS DLL host (x86 + x64)
 src/bin/unarc-host.rs  unarc.dll host (x86)
 tests/synthetic.rs     builds FreeArc archives byte by byte and runs the real binary
 bench/bench.ps1        the decode-engine benchmark
+bench/compare.ps1      a full install against the repack's own installer, file by file and timed
+bench/golden.ps1       every archive of the repacks on disk decoded and CRC-checked (no install, no admin)
 ```
