@@ -19,7 +19,7 @@
 //! one the directory blocks match; file CRCs are verified with it. An archive that matches
 //! neither (another modified unarc) keeps its files unverified.
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -208,6 +208,11 @@ pub struct Archive {
     pub entries: Vec<Entry>,
     /// The CRC-32 the archive's checksums are (file CRCs are checked with it, unless Unknown).
     pub checksum: Checksum,
+    /// Set when the footer or a directory block is compressed with a method chain arc-unpack
+    /// doesn't decode itself (FreeArc decodes any chain there): why, e.g. "its directory is
+    /// compressed with ...". `blocks` and `entries` are empty then, and only unarc.dll, which
+    /// reads the directory itself, can extract the archive (whole).
+    pub unlisted: Option<String>,
 }
 
 impl Archive {
@@ -218,9 +223,17 @@ impl Archive {
     pub fn open(path: &Path) -> Result<Archive> {
         let mut f = File::open(path).with_context(|| format!("open {}", path.display()))?;
         let len = f.metadata()?.len();
+        let unlisted = |block: &str, cb: &ControlBlock| Archive {
+            path: path.to_path_buf(),
+            len,
+            blocks: Vec::new(),
+            entries: Vec::new(),
+            checksum: Checksum::Unknown,
+            unlisted: Some(format!("its {block} is compressed with '{}', which arc-unpack doesn't decode itself", cb.method)),
+        };
 
         let footer = find_footer(&mut f, len).with_context(|| format!("{}: no FreeArc footer", path.display()))?;
-        let footer_bytes = read_control_block(&mut f, &footer)?;
+        let Some(footer_bytes) = read_control_block(&mut f, &footer)? else { return Ok(unlisted("footer", &footer)) };
         let footer_pos = footer.pos;
 
         let mut c = Cursor::new(&footer_bytes);
@@ -238,11 +251,17 @@ impl Archive {
             controls.push(ControlBlock { kind, method, pos, origsize, compsize, crc });
         }
 
-        let mut archive =
-            Archive { path: path.to_path_buf(), len, blocks: Vec::new(), entries: Vec::new(), checksum: Checksum::Unknown };
+        let mut archive = Archive {
+            path: path.to_path_buf(),
+            len,
+            blocks: Vec::new(),
+            entries: Vec::new(),
+            checksum: Checksum::Unknown,
+            unlisted: None,
+        };
         let mut kinds = Vec::new();
         for cb in controls.iter().filter(|c| c.kind == BLOCK_DIR) {
-            let bytes = read_control_block(&mut f, cb)?;
+            let Some(bytes) = read_control_block(&mut f, cb)? else { return Ok(unlisted("directory", cb)) };
             kinds.push(Checksum::of(&bytes, cb.crc));
             parse_directory(&bytes, cb.pos, &mut archive)
                 .with_context(|| format!("{}: bad directory block at {}", path.display(), cb.pos))?;
@@ -264,6 +283,11 @@ impl Archive {
 
     pub fn total_size(&self) -> u64 {
         self.entries.iter().filter(|e| !e.is_dir).map(|e| e.size).sum()
+    }
+
+    /// Compressed bytes in the data blocks; the whole file when the directory isn't read.
+    pub fn packed_size(&self) -> u64 {
+        if self.unlisted.is_some() { self.len } else { self.blocks.iter().map(|b| b.compsize).sum() }
     }
 }
 
@@ -323,22 +347,50 @@ fn parse_descriptor(buf: &[u8]) -> Result<(ControlBlock, usize, bool)> {
     Ok((ControlBlock { kind, method, pos: 0, origsize, compsize, crc }, c.pos, desc_ok))
 }
 
-fn read_control_block(f: &mut File, cb: &ControlBlock) -> Result<Vec<u8>> {
+/// A control block's contents. FreeArc (0.67 Unarc/ArcStructure.h openCompressedCheckCRC, through
+/// DecompressMem) decodes them with any method chain, as data blocks; None when the chain has a
+/// method arc-unpack doesn't decode itself.
+fn read_control_block(f: &mut File, cb: &ControlBlock) -> Result<Option<Vec<u8>>> {
     f.seek(SeekFrom::Start(cb.pos))?;
     let mut raw = vec![0u8; usize::try_from(cb.compsize)?];
     f.read_exact(&mut raw)?;
+    // What every archive seen so far has: storing or one lzma.
     let chain = crate::method::parse_chain(&cb.method);
     match chain.as_slice() {
-        [m] if m.name == "storing" => Ok(raw),
+        [m] if m.name == "storing" => return Ok(Some(raw)),
         [m] if m.name == "lzma" => {
             let params = crate::lzma::LzmaParams::from_method(m)?;
             let mut out = Vec::with_capacity(cb.origsize as usize);
             crate::lzma::decode(&params, &mut &raw[..], &mut out, Some(cb.origsize))?;
             ensure!(out.len() as u64 == cb.origsize, "control block decoded to wrong size");
-            Ok(out)
+            return Ok(Some(out));
         }
-        _ => bail!("control block uses unsupported method '{}'", cb.method),
+        _ => {}
     }
+    match crate::config::resolve_builtin(&cb.method) {
+        Ok(stages) => decode_control_block(&stages, raw, cb.origsize).with_context(|| format!("control block ({})", cb.method)).map(Some),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Any other chain of built-in methods (lzma+storing, 4x4:lzma, ...): through the same stages
+/// as data blocks. As in DecompressMem, exactly `origsize` bytes must come out.
+fn decode_control_block(stages: &[crate::config::Stage], raw: Vec<u8>, origsize: u64) -> Result<Vec<u8>> {
+    use crate::stage::{Ctx, Registry};
+    let reg = Registry::default();
+    // (Built-in stages start no programs: the folders aren't used.)
+    let ctx = Ctx { temp_dir: std::env::temp_dir(), host_dir: PathBuf::new(), tune: false, reg: reg.clone(), readahead: false };
+    let mut out = Vec::with_capacity(origsize.min(64 << 20) as usize);
+    let read = crate::stage::build(stages, Box::new(std::io::Cursor::new(raw)), Some(origsize), &ctx)
+        .and_then(|s| s.take(origsize.saturating_add(1)).read_to_end(&mut out).map_err(anyhow::Error::from));
+    let errors = reg.join();
+    ensure!(out.len() as u64 <= origsize, "decodes to more than its {origsize} bytes");
+    if let Some(e) = errors.into_iter().next() {
+        return Err(e);
+    }
+    read?;
+    ensure!(out.len() as u64 == origsize, "decoded to {} bytes, expected {origsize}", out.len());
+    Ok(out)
 }
 
 fn parse_directory(bytes: &[u8], dir_pos: u64, archive: &mut Archive) -> Result<()> {
@@ -486,6 +538,33 @@ mod tests {
             h.update(b"56789");
             assert_eq!(h.finalize(), kind.hash(b"123456789"));
         }
+    }
+
+    /// Control blocks in other chains of built-in methods: exactly their recorded size must come
+    /// out (DecompressMem's check), and a stage's error is reported.
+    #[test]
+    fn control_block_chains_decode_to_their_size() {
+        let stored = crate::config::resolve_builtin("storing+storing").unwrap();
+        assert_eq!(decode_control_block(&stored, b"abc".to_vec(), 3).unwrap(), b"abc");
+        assert!(decode_control_block(&stored, b"abcd".to_vec(), 3).is_err());
+        assert!(decode_control_block(&stored, b"ab".to_vec(), 3).is_err());
+        // A damaged descriptor's size: an error, not an overflow.
+        assert!(decode_control_block(&stored, b"abc".to_vec(), u64::MAX).is_err());
+        let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8 ^ (i / 700) as u8).collect();
+        let mut packed = 0i32.to_le_bytes().to_vec();
+        for chunk in data.chunks(1500) {
+            let mut lz = Vec::new();
+            let opts = lzma_rs::compress::Options { unpacked_size: lzma_rs::compress::UnpackedSize::SkipWritingToHeader };
+            lzma_rs::lzma_compress_with_options(&mut &chunk[..], &mut lz, &opts).unwrap();
+            let lz = lz.split_off(5);
+            packed.extend((chunk.len() as i32).to_le_bytes());
+            packed.extend((lz.len() as i32).to_le_bytes());
+            packed.extend(lz);
+        }
+        let four = crate::config::resolve_builtin("4x4:b1mb:lzma:d1m").unwrap();
+        assert_eq!(decode_control_block(&four, packed.clone(), data.len() as u64).unwrap(), data);
+        let cut = packed[..packed.len() - 10].to_vec();
+        assert!(decode_control_block(&four, cut, data.len() as u64).is_err());
     }
 
     #[test]

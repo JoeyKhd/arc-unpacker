@@ -163,9 +163,19 @@ fn real_main() -> Result<()> {
                 }
             }
             let mut bad = 0;
+            let unarc = cfg.unarc_dll().filter(|p| p.is_file());
+            for a in archives.iter().filter(|a| a.unlisted.is_some()) {
+                let status = match &unarc {
+                    Some(dll) => format!("whole archive via {}", dll.display()),
+                    None => {
+                        bad += 1;
+                        "MISSING: no unarc.dll is configured to read it".to_string()
+                    }
+                };
+                println!("{}\n    {}\n    {status}", a.name(), a.unlisted.as_deref().unwrap_or_default());
+            }
             for (chain, used_by) in &chains {
                 let missing = cfg.missing(chain);
-                let unarc = cfg.unarc_dll().filter(|p| p.is_file());
                 let status = match (missing.is_empty(), &unarc) {
                     (true, _) => "ok".to_string(),
                     (false, Some(dll)) => format!(
@@ -644,6 +654,10 @@ fn open_all(paths: &[PathBuf]) -> Result<Vec<Archive>> {
 }
 
 fn print_archive(a: &Archive, files: bool) {
+    if let Some(why) = &a.unlisted {
+        println!("{}  ({} on disk): {why}; only unarc.dll can list or extract it", a.name(), human(a.len));
+        return;
+    }
     let nfiles = a.entries.iter().filter(|e| !e.is_dir).count();
     let ndirs = a.entries.len() - nfiles;
     let crc = a.checksum.describe();

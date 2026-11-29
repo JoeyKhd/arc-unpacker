@@ -200,26 +200,54 @@ impl Config {
         let codec = if dll.is_file() {
             Codec::Cls { dll, method: m.full(), performance_cores: false }
         } else {
-            match m.name.as_str() {
-                "storing" => Codec::Storing,
-                "lzma" => Codec::Lzma(LzmaParams::from_method(&m)?),
-                "4x4" => {
-                    // FreeArc (C_4x4.cpp parse_4x4): 4x4's own options start with a digit or have
-                    // one second ("b16mb", "t4", "16mb"); the first other one starts the inner method.
-                    let digit = |p: &String| p.as_bytes().first().is_some_and(u8::is_ascii_digit) || p.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
-                    let at = m.params.iter().position(|p| !digit(p));
-                    let Some(at) = at else { bail!("4x4 without an inner method") };
-                    let inner = Method { name: m.params[at].clone(), params: m.params[at + 1..].to_vec() };
-                    let mut stages = Vec::new();
-                    self.resolve_into(inner, &mut stages, depth + 1)?;
-                    Codec::FourByFour(stages)
-                }
-                _ => bail!("no decoder (add [methods.{}] to the config or put cls-{}.dll in {})", m.name, m.name, dir.display()),
+            match builtin(&m, |inner, stages| self.resolve_into(inner, stages, depth + 1))? {
+                Some(codec) => codec,
+                None => bail!("no decoder (add [methods.{}] to the config or put cls-{}.dll in {})", m.name, m.name, dir.display()),
             }
         };
         out.push(Stage { method: m, codec });
         Ok(())
     }
+}
+
+/// The FreeArc methods arc-unpack decodes itself: storing, lzma and 4x4 (`inner` resolves 4x4's
+/// inner method). None for any other method.
+fn builtin(m: &Method, inner: impl FnOnce(Method, &mut Vec<Stage>) -> Result<()>) -> Result<Option<Codec>> {
+    Ok(Some(match m.name.as_str() {
+        "storing" => Codec::Storing,
+        "lzma" => Codec::Lzma(LzmaParams::from_method(m)?),
+        "4x4" => {
+            // FreeArc (C_4x4.cpp parse_4x4): 4x4's own options start with a digit or have
+            // one second ("b16mb", "t4", "16mb"); the first other one starts the inner method.
+            let digit = |p: &String| p.as_bytes().first().is_some_and(u8::is_ascii_digit) || p.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
+            let at = m.params.iter().position(|p| !digit(p));
+            let Some(at) = at else { bail!("4x4 without an inner method") };
+            let inner_method = Method { name: m.params[at].clone(), params: m.params[at + 1..].to_vec() };
+            let mut stages = Vec::new();
+            inner(inner_method, &mut stages)?;
+            Codec::FourByFour(stages)
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// Resolves `chain` with arc-unpack's built-in decoders alone (storing, lzma, 4x4 of those): no
+/// config, codec folder or cls-<name>.dll is looked at. For an archive's directory and footer,
+/// which are read before any config is known.
+pub fn resolve_builtin(chain: &str) -> Result<Vec<Stage>> {
+    fn into(m: Method, out: &mut Vec<Stage>, depth: usize) -> Result<()> {
+        ensure!(depth < 16, "4x4 nested too deep at '{}'", m.name);
+        let codec = builtin(&m, |inner, stages| into(inner, stages, depth + 1))?.with_context(|| format!("'{}' isn't built in", m.full()))?;
+        out.push(Stage { method: m, codec });
+        Ok(())
+    }
+    let methods = parse_chain(chain);
+    ensure!(!methods.is_empty(), "no method");
+    let mut out = Vec::new();
+    for m in methods {
+        into(m, &mut out, 0)?;
+    }
+    Ok(out)
 }
 
 /// FreeArc's {options} / {X option Y} substitution (C_External.cpp `prepare_cmd`): only the
@@ -370,6 +398,21 @@ mod tests {
         assert!(matches!(cfg.resolve("flagged").unwrap()[0].codec, Codec::FlagOnly));
         assert!(matches!(cfg.resolve("plain:x").unwrap()[0].codec, Codec::Storing));
         assert!(cfg.missing("flagged+plain").is_empty());
+    }
+
+    /// What an archive's directory and footer can be decoded with before any config is known.
+    #[test]
+    fn builtin_chains_for_control_blocks() {
+        for chain in ["storing", "lzma:mfbt4:d8m", "lzma:d1m+storing", "4x4:b1mb:lzma:1mb", "4x4:b16mb:t4:lzma+lzma:lc8:lp4:pb4"] {
+            assert!(resolve_builtin(chain).is_ok(), "{chain}");
+        }
+        match &resolve_builtin("4x4:b1mb:lzma:1mb").unwrap()[0].codec {
+            Codec::FourByFour(inner) => assert!(matches!(inner[0].codec, Codec::Lzma(p) if p.dict == 1 << 20)),
+            other => panic!("{other:?}"),
+        }
+        for chain in ["", "tor:3", "lzma+delta", "4x4:tor:16mb:c3", "4x4:b1mb", "lzma+aes"] {
+            assert!(resolve_builtin(chain).is_err(), "{chain}");
+        }
     }
 
     #[test]

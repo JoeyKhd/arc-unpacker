@@ -21,11 +21,14 @@ fn dir(path: &'static str) -> F {
     F { path, data: Vec::new(), is_dir: true, bad_crc: false }
 }
 
+/// Turns a block's data into what is stored.
+type Encode = fn(Vec<u8>) -> Vec<u8>;
+
 struct B {
     method: &'static str,
     files: Vec<F>,
     /// Turns the block's concatenated file data into the stored payload.
-    encode: fn(Vec<u8>) -> Vec<u8>,
+    encode: Encode,
 }
 
 fn xor(mut d: Vec<u8>) -> Vec<u8> {
@@ -94,6 +97,14 @@ fn build(blocks: Vec<B>, std_crc: bool) -> Vec<u8> {
 /// Builds a complete archive whose checksums (files, blocks, descriptors) are `hash`; with
 /// `bogus`, the block CRCs are wrong.
 fn build_with(blocks: Vec<B>, hash: fn(&[u8]) -> u32, bogus: bool) -> Vec<u8> {
+    // The directory with an end marker, as FreeArc writes it: unarc.dll decodes control blocks as
+    // a stream (CompressionLibrary.cpp DecompressMem), which fails without one (C_LZMA.cpp).
+    build_full(blocks, hash, bogus, ("lzma:mfbt4:d8m", |d| lzma_raw_with(&d, 3, 0, 2, true)), "storing")
+}
+
+/// `build_with`, with the directory block compressed by `dir.1` as method `dir.0`, and the
+/// footer (stored as it is) described as `footer_method`.
+fn build_full(blocks: Vec<B>, hash: fn(&[u8]) -> u32, bogus: bool, dir: (&str, Encode), footer_method: &str) -> Vec<u8> {
     let bogus = |c: u32| if bogus { !c } else { c };
     let mut out = Vec::new();
     let hdr = b"ArC\x01\x00\x00\x06\x07".to_vec();
@@ -158,11 +169,9 @@ fn build_with(blocks: Vec<B>, hash: fn(&[u8]) -> u32, bogus: bool) -> Vec<u8> {
         d.extend((if f.bad_crc { c ^ 1 } else { c }).to_le_bytes());
     }
     d.extend(varint(0));
-    // With an end marker, as FreeArc writes it: unarc.dll decodes control blocks as a stream
-    // (CompressionLibrary.cpp DecompressMem), which fails without one (C_LZMA.cpp).
-    let dcomp = lzma_raw_with(&d, 3, 0, 2, true);
+    let dcomp = (dir.1)(d.clone());
     out.extend(&dcomp);
-    descriptor(&mut out, 3, "lzma:mfbt4:d8m", d.len(), dcomp.len(), bogus(hash(&d)), hash);
+    descriptor(&mut out, 3, dir.0, d.len(), dcomp.len(), bogus(hash(&d)), hash);
 
     let footer_pos = out.len() as u64;
     let mut ft = Vec::new();
@@ -174,7 +183,7 @@ fn build_with(blocks: Vec<B>, hash: fn(&[u8]) -> u32, bogus: bool) -> Vec<u8> {
     ft.extend(varint(8));
     ft.extend(bogus(hash(&hdr)).to_le_bytes());
     ft.extend(varint(3));
-    cstr(&mut ft, "lzma:mfbt4:d8m");
+    cstr(&mut ft, dir.0);
     ft.extend(varint(footer_pos - dir_pos));
     ft.extend(varint(d.len() as u64));
     ft.extend(varint(dcomp.len() as u64));
@@ -184,7 +193,20 @@ fn build_with(blocks: Vec<B>, hash: fn(&[u8]) -> u32, bogus: bool) -> Vec<u8> {
     cstr(&mut ft, ""); // recovery settings
     ft.extend(varint(0)); // comment
     out.extend(&ft);
-    descriptor(&mut out, 4, "storing", ft.len(), ft.len(), bogus(hash(&ft)), hash);
+    descriptor(&mut out, 4, footer_method, ft.len(), ft.len(), bogus(hash(&ft)), hash);
+    out
+}
+
+/// FreeArc's 4x4 layout (C_4x4.cpp): version 0, then [original size i32, packed size i32, data]
+/// per block, each block (100 bytes here, so there are several) packed with lzma.
+fn four_by_four_lzma(d: Vec<u8>) -> Vec<u8> {
+    let mut out = 0i32.to_le_bytes().to_vec();
+    for chunk in d.chunks(100) {
+        let packed = lzma_raw(chunk.to_vec());
+        out.extend((chunk.len() as i32).to_le_bytes());
+        out.extend((packed.len() as i32).to_le_bytes());
+        out.extend(packed);
+    }
     out
 }
 
@@ -722,6 +744,67 @@ fn missing_decoder_fails_fast_and_skip_missing_works() {
 
     let o = env.run(&["check", "m.arc"]);
     assert_eq!(o.status.code(), Some(1));
+}
+
+/// FreeArc decodes the directory with any method chain (0.67 Unarc/ArcStructure.h, through
+/// DecompressMem): chains of arc-unpack's own methods are read here too, not only storing or a
+/// single lzma.
+#[test]
+fn directory_in_another_builtin_chain_is_read() {
+    let env = Env::new();
+    let dirs: [(&str, Encode); 2] = [("4x4:b1mb:lzma:d1m", four_by_four_lzma), ("lzma:d1m+storing", lzma_raw)];
+    for (i, dir) in dirs.into_iter().enumerate() {
+        let name = format!("d{i}.arc");
+        std::fs::write(env.p(&name), build_full(main_blocks(), crc32fast::hash, false, dir, "storing")).unwrap();
+        let o = env.run(&["list", &name]);
+        assert!(o.status.success() && text(&o).contains("7 files + 1 dirs") && text(&o).contains("standard CRC-32"), "{}", text(&o));
+        let o = env.run(&["extract", &name, "-o", &format!("out{i}")]);
+        assert!(o.status.success() && text(&o).contains("7 files CRC OK"), "{}", text(&o));
+        check_main_output(&env.p(&format!("out{i}")));
+    }
+}
+
+/// A directory or footer in a chain with a method arc-unpack doesn't have (tor): the archive
+/// still opens, without a file list. Only unarc.dll can extract it then: without one that is
+/// a clear error, and with one the archive goes to it whole.
+#[test]
+fn unreadable_directory_goes_to_unarc() {
+    let env = Env::new();
+    let blocks = || vec![B { method: "storing", files: vec![file("f.bin", vec![1, 2, 3])], encode: |d| d }];
+    std::fs::write(env.p("dir.arc"), build_full(blocks(), crc32fast::hash, false, ("tor:3", |d| d), "storing")).unwrap();
+    std::fs::write(env.p("footer.arc"), build_full(blocks(), crc32fast::hash, false, ("storing", |d| d), "4x4:tor:16mb:c3")).unwrap();
+    for (name, block, method) in [("dir.arc", "directory", "tor:3"), ("footer.arc", "footer", "4x4:tor:16mb:c3")] {
+        let why = format!("its {block} is compressed with '{method}', which arc-unpack doesn't decode itself");
+        let a = arc_unpack::format::Archive::open(&env.p(name)).unwrap();
+        assert_eq!(a.unlisted.as_deref(), Some(why.as_str()));
+        assert!(a.blocks.is_empty() && a.entries.is_empty());
+        let o = env.run(&["list", name]);
+        assert!(o.status.success() && text(&o).contains(&why), "{}", text(&o));
+
+        let o = env.run(&["extract", name, "-o", "out"]);
+        assert_eq!(o.status.code(), Some(1));
+        assert!(text(&o).contains(&format!("{name}: {why}, and no unarc.dll is configured to read it")), "{}", text(&o));
+        // Skipped, without a word about its checksums (not known, as the directory isn't read).
+        let o = env.run(&["extract", name, "-o", "out", "--skip-missing"]);
+        assert!(o.status.success() && text(&o).contains(&format!("skipping {name}: {why}")), "{}", text(&o));
+        assert!(!text(&o).contains("checksums"), "{}", text(&o));
+        let o = env.run(&["check", name]);
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+
+        let unarc = arc_unpack::config::Config { codec_dir: Some(env.p("codecs")), unarc: Some("unarc.dll".into()), ..Default::default() };
+        assert!(!arc_unpack::extract::goes_to_unarc(&a, &unarc), "no unarc.dll file yet");
+        std::fs::write(env.p("codecs/unarc.dll"), b"").unwrap();
+        assert!(arc_unpack::extract::goes_to_unarc(&a, &unarc));
+        std::fs::write(env.p("unarc.toml"), "codec_dir = 'codecs'\nunarc = 'unarc.dll'\n").unwrap();
+        let o = env.run(&["check", name, "-c", "unarc.toml"]);
+        assert!(o.status.success() && text(&o).contains("whole archive via"), "{}", text(&o));
+        std::fs::remove_file(env.p("codecs/unarc.dll")).unwrap();
+    }
+    // An archive arc-unpack reads in full still stays here.
+    env.write_archive("ok.arc", blocks(), true);
+    std::fs::write(env.p("codecs/unarc.dll"), b"").unwrap();
+    let unarc = arc_unpack::config::Config { codec_dir: Some(env.p("codecs")), unarc: Some("unarc.dll".into()), ..Default::default() };
+    assert!(!arc_unpack::extract::goes_to_unarc(&arc_unpack::format::Archive::open(&env.p("ok.arc")).unwrap(), &unarc));
 }
 
 /// Builds testdata/cls-xortest for `target` and returns the DLL path, or None if it can't.

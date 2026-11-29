@@ -243,6 +243,7 @@ mod tests {
                 .collect(),
             entries: paths.iter().map(|&(p, d)| entry(p, d)).collect(),
             checksum: Checksum::Standard,
+            unlisted: None,
         }
     }
 

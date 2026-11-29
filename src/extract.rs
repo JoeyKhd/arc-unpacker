@@ -109,7 +109,7 @@ impl Job {
     fn compsize(&self) -> u64 {
         match self.kind {
             JobKind::Block(i) => self.archive.blocks[i].compsize,
-            JobKind::Unarc => self.archive.blocks.iter().map(|b| b.compsize).sum(),
+            JobKind::Unarc => self.archive.packed_size(),
         }
     }
     fn origsize(&self) -> u64 {
@@ -149,9 +149,9 @@ fn has_data(b: &DataBlock) -> bool {
 }
 
 /// Whether `run` hands this archive to unarc.dll whole: a block uses a method arc-unpack doesn't
-/// decode itself, and the installer has unarc.dll.
+/// decode itself, or its directory does (`Archive::unlisted`), and the installer has unarc.dll.
 pub fn goes_to_unarc(a: &Archive, cfg: &Config) -> bool {
-    a.blocks.iter().filter(|b| has_data(b)).any(|b| !cfg.missing(&b.method).is_empty()) && cfg.unarc_dll().is_some_and(|p| p.is_file())
+    (a.unlisted.is_some() || a.blocks.iter().filter(|b| has_data(b)).any(|b| !cfg.missing(&b.method).is_empty())) && cfg.unarc_dll().is_some_and(|p| p.is_file())
 }
 
 pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) -> Result<Summary> {
@@ -167,7 +167,19 @@ pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) ->
     let mut empties = Vec::new();
     for a in &archives {
         if goes_to_unarc(a, cfg) {
+            if let Some(why) = &a.unlisted {
+                events::info(sink, format!("{}: {why}: unarc.dll extracts it whole", a.name()));
+            }
             jobs.push(Job { archive: a.clone(), kind: JobKind::Unarc });
+            continue;
+        }
+        if let Some(why) = &a.unlisted {
+            let msg = format!("{}: {why}, and no unarc.dll is configured to read it", a.name());
+            if opts.skip_missing {
+                events::warn(sink, format!("skipping {msg}"));
+            } else {
+                missing.push(msg);
+            }
             continue;
         }
         for (i, b) in a.blocks.iter().enumerate() {
@@ -208,7 +220,9 @@ pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) ->
     let mut summary = Summary::default();
     let via_unarc: Vec<String> =
         jobs.iter().filter(|j| matches!(j.kind, JobKind::Unarc)).map(|j| j.archive.name()).collect();
-    for a in archives.iter().filter(|a| !a.checksum.verifies() && !via_unarc.contains(&a.name())) {
+    // (An archive whose directory isn't read has no known checksum kind: that says nothing
+    // about the archive, and it was skipped or failed above if unarc.dll doesn't read it.)
+    for a in archives.iter().filter(|a| a.unlisted.is_none() && !a.checksum.verifies() && !via_unarc.contains(&a.name())) {
         summary.notes.push(format!(
             "{}: block checksums are neither standard nor FitGirl CRC-32 (another modified FreeArc), \
              so file CRCs cannot be verified; sizes and codec exit codes are still checked",
@@ -510,7 +524,8 @@ fn is_heavy(job: &Job, cfg: &Config) -> bool {
         }
     };
     match job.kind {
-        JobKind::Unarc => job.archive.blocks.iter().any(block),
+        // (Nothing is known about the methods of an archive whose directory isn't read.)
+        JobKind::Unarc => job.archive.unlisted.is_some() || job.archive.blocks.iter().any(block),
         JobKind::Block(i) => block(&job.archive.blocks[i]),
     }
 }
@@ -667,18 +682,7 @@ fn codecs_needing_admin(jobs: &[Job], cfg: &Config) -> Vec<String> {
                     }
                 }
             }
-            JobKind::Unarc => {
-                // unarc.dll loads cls-<name>.dll for a method <name>; any word of the method
-                // string can be one ("4x4:b128mb:mpzz+srep").
-                for b in &job.archive.blocks {
-                    for word in b.method.split(['+', ':']).map(str::trim).filter(|w| !w.is_empty()) {
-                        let dll = cfg.codec_dir().join(format!("cls-{}.dll", word.to_ascii_lowercase()));
-                        if dll.is_file() {
-                            dlls.insert(dll);
-                        }
-                    }
-                }
-            }
+            JobKind::Unarc => dlls.extend(unarc_cls_dlls(&job.archive, cfg)),
         }
     }
     let has_global = |p: &Path| std::fs::read(p).map(|b| b.windows(7).any(|w| w == b"Global\\")).unwrap_or(false);
@@ -686,6 +690,39 @@ fn codecs_needing_admin(jobs: &[Job], cfg: &Config) -> Vec<String> {
         .filter(|dll| has_global(dll) || proxy_helper(dll).is_some_and(|h| has_global(&h)))
         .map(|d| d.file_name().unwrap_or_default().to_string_lossy().into_owned())
         .collect()
+}
+
+/// The CLS codecs unarc.dll may load for a whole-archive job. It loads cls-<name>.dll for a
+/// method <name>, and any word of a block's method string can be one ("4x4:b128mb:mpzz+srep").
+/// The methods of an archive whose directory arc-unpack can't read (`Archive::unlisted`) are
+/// unknown: every cls-*.dll in the codec folder is taken to be one of them.
+fn unarc_cls_dlls(archive: &Archive, cfg: &Config) -> Vec<PathBuf> {
+    if archive.unlisted.is_some() {
+        let is_cls = |n: &str| {
+            let n = n.to_ascii_lowercase();
+            n.starts_with("cls-") && n.ends_with(".dll")
+        };
+        let mut dlls: Vec<PathBuf> = std::fs::read_dir(cfg.codec_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| is_cls(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        dlls.sort();
+        return dlls;
+    }
+    let mut dlls = Vec::new();
+    for b in &archive.blocks {
+        for word in b.method.split(['+', ':']).map(str::trim).filter(|w| !w.is_empty()) {
+            let dll = cfg.codec_dir().join(format!("cls-{}.dll", word.to_ascii_lowercase()));
+            if dll.is_file() {
+                dlls.push(dll);
+            }
+        }
+    }
+    dlls
 }
 
 /// The helper program a CLS codec runs its decoder in, if it has one: `<stem>_x64.exe` or
@@ -833,16 +870,7 @@ fn proxy_codecs(job: &Job, cfg: &Config) -> Vec<String> {
                 }
             }
         }
-        JobKind::Unarc => {
-            for b in &job.archive.blocks {
-                for word in b.method.split(['+', ':']).map(str::trim).filter(|w| !w.is_empty()) {
-                    let dll = cfg.codec_dir().join(format!("cls-{}.dll", word.to_ascii_lowercase()));
-                    if dll.is_file() {
-                        dlls.push(dll);
-                    }
-                }
-            }
-        }
+        JobKind::Unarc => dlls = unarc_cls_dlls(&job.archive, cfg),
     }
     let mut names: Vec<String> = dlls
         .iter()
@@ -854,7 +882,8 @@ fn proxy_codecs(job: &Job, cfg: &Config) -> Vec<String> {
         .collect();
     let swaps = match job.kind {
         JobKind::Block(i) => srep_will_swap(&job.archive.blocks[i].method, cfg),
-        JobKind::Unarc => job.archive.blocks.iter().any(|b| srep_will_swap(&b.method, cfg)),
+        // (An unlisted archive's srep options are unknown: it is taken to swap.)
+        JobKind::Unarc => job.archive.unlisted.is_some() || job.archive.blocks.iter().any(|b| srep_will_swap(&b.method, cfg)),
     };
     if swaps && names.iter().any(|n| n == "cls-srep") {
         names.push(SREP_SWAP.to_string());
@@ -1187,8 +1216,10 @@ fn run_unarc(archive: &Archive, cfg: &Config, opts: &Options, id: usize, sink: &
             }
         })
     };
-    let total = archive.blocks.iter().map(|b| b.compsize).sum::<u64>();
+    let total = archive.packed_size();
     let mut last = 0u64;
+    // What unarc.dll reported, for the file count when the archive's directory isn't read.
+    let mut named: Vec<String> = Vec::new();
     std::thread::scope(|s| {
         // Into a staging folder (src/publish.rs): each file unarc.dll completes is passed on,
         // hashed first if the MD5 list names it, as the writers do (the program the script
@@ -1217,6 +1248,11 @@ fn run_unarc(archive: &Archive, cfg: &Config, opts: &Options, id: usize, sink: &
                     sink(Event::JobProgress { id, done: pos });
                     last = pos;
                 }
+            }
+            if archive.unlisted.is_some()
+                && let Some(name) = line.strip_prefix("file ")
+            {
+                named.push(name.trim_end().to_string());
             }
             if let (Some(p), Some(name)) = (&opts.publish, line.strip_prefix("file ")) {
                 let done = p.started(name.trim_end());
@@ -1259,9 +1295,21 @@ fn run_unarc(archive: &Archive, cfg: &Config, opts: &Options, id: usize, sink: &
     if let (Some(list), Some(out)) = (&opts.md5, &opts.out_dir) {
         hash_written(list, out, &opts.md5_prefix, &archive.entries, &opts.cancel);
     }
-    let files = archive.entries.iter().filter(|e| !e.is_dir).count() as u64;
+    let files = if archive.unlisted.is_some() { unarc_file_count(&named, opts.out_dir.as_deref()) } else { archive.entries.iter().filter(|e| !e.is_dir).count() as u64 };
     let codecs = vec![CodecCpu { label: "unarc.dll".into(), cpu_secs: cpu, wall_secs: wall }];
     Ok(BlockResult { files_ok: files, files_unverified: 0, problems, codecs })
+}
+
+/// How many of the entries unarc.dll named (its "filename" callback, once per entry) are files.
+/// When extracting it names folders too, after creating them, but not when testing (0.67
+/// Unarc/ArcProcess.h outfile_open: `!(isdir && cmd != 'x')`); the callback doesn't say which
+/// is which, so the ones that are folders under `out` now are left out. unarc.dll checked
+/// every file's CRC as it wrote it.
+fn unarc_file_count(named: &[String], out: Option<&Path>) -> u64 {
+    match out {
+        Some(out) => named.iter().filter(|n| !out.join(n).is_dir()).count() as u64,
+        None => named.len() as u64,
+    }
 }
 
 /// The errors unarc.dll itself reported. External codecs it runs (bcm, rz, ...) share the
@@ -1573,6 +1621,47 @@ mod tests {
         assert_eq!(proxy_helper(&dir.path().join("cls-sdr.dll")), Some(dir.path().join("sdr_x64.exe")));
         assert_eq!(proxy_helper(&dir.path().join("cls-srep.dll")), Some(dir.path().join("cls-srep_x64.exe")));
         assert_eq!(proxy_helper(&dir.path().join("cls-msc.dll")), None);
+    }
+
+    /// A whole-archive job holds the codecs unarc.dll may load for it (`proxy_use`). For an
+    /// archive whose directory isn't read, every CLS codec in the folder may be one, and its srep
+    /// is taken to swap; a listed archive holds only those its methods name.
+    #[test]
+    fn unlisted_archive_holds_every_cls_codec() {
+        let dir = tempfile::tempdir().unwrap();
+        for f in ["cls-srep.dll", "cls-srep_x64.exe", "CLS-precomp.dll", "cls-magic2l.dll", "cls-msc.dll", "unarc.dll", "cls-notes.txt"] {
+            std::fs::write(dir.path().join(f), b"x").unwrap();
+        }
+        let cfg = Config { codec_dir: Some(dir.path().to_path_buf()), ..Config::default() };
+        let block = |method: &str| DataBlock { method: method.into(), pos: 0, compsize: 1, first_entry: 0, entry_count: 0, origsize: 1 };
+        let archive = |blocks, unlisted: Option<&str>| Archive {
+            path: PathBuf::from("fg-01.bin"),
+            len: 1,
+            blocks,
+            entries: Vec::new(),
+            checksum: crate::format::Checksum::Unknown,
+            unlisted: unlisted.map(String::from),
+        };
+        let job = |a| Job { archive: Arc::new(a), kind: JobKind::Unarc };
+        let unlisted = job(archive(Vec::new(), Some("its directory is compressed with 'tor:3'")));
+        let dlls: Vec<String> = unarc_cls_dlls(&unlisted.archive, &cfg).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(dlls, ["CLS-precomp.dll", "cls-magic2l.dll", "cls-msc.dll", "cls-srep.dll"]);
+        assert_eq!(proxy_codecs(&unlisted, &cfg), ["cls-magic2l", "cls-precomp", "cls-srep", SREP_SWAP]);
+        let listed = job(archive(vec![block("4x4:b128mb:mpzz+srep:m3f:mem1mb"), block("lzma")], None));
+        assert_eq!(proxy_codecs(&listed, &cfg), ["cls-srep"]);
+    }
+
+    /// unarc.dll names folders too when extracting: they aren't counted as files.
+    #[test]
+    fn unarc_file_count_leaves_out_folders() {
+        let out = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(out.path().join("Data").join("Maps")).unwrap();
+        std::fs::write(out.path().join("Data").join("a.pak"), b"x").unwrap();
+        std::fs::write(out.path().join("empty.txt"), b"").unwrap();
+        let named: Vec<String> = ["Data", r"Data\Maps", "empty.txt", r"Data\a.pak"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(unarc_file_count(&named, Some(out.path())), 2);
+        // Testing ('t') names files only.
+        assert_eq!(unarc_file_count(&named[2..], None), 2);
     }
 
     #[test]

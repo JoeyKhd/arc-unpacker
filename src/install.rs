@@ -54,7 +54,7 @@ pub struct Scan {
 
 impl Scan {
     pub fn game_bytes(&self) -> u64 {
-        self.archives.iter().filter(|a| a.role == Role::Game).map(|a| a.archive.total_size()).sum()
+        self.archives.iter().filter(|a| a.role == Role::Game).map(|a| unpacked_size(&a.archive)).sum()
     }
     pub fn compressed_bytes(&self) -> u64 {
         self.archives.iter().map(|a| a.archive.len).sum()
@@ -533,10 +533,14 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
     let cfg = Config::load(&config_path)?;
     let scan = scan(&opts.repack_dir, Some(&cfg))?;
     for a in &scan.archives {
-        events::info(
-            sink,
-            format!("{}: {} → {}, {}", a.archive.name(), human(a.archive.len), human(a.archive.total_size()), a.role.describe()),
-        );
+        match &a.archive.unlisted {
+            // (So it is taken for game files: its contents are known only once unarc.dll runs.)
+            Some(why) => events::info(sink, format!("{}: {}, {why}; taken as {}", a.archive.name(), human(a.archive.len), a.role.describe())),
+            None => events::info(
+                sink,
+                format!("{}: {} → {}, {}", a.archive.name(), human(a.archive.len), human(a.archive.total_size()), a.role.describe()),
+            ),
+        }
     }
 
     let need = scan.game_bytes();
@@ -654,12 +658,9 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
         && let Some(list) = &md5
     {
         sink(Event::Phase { name: "Checking files".into() });
-        let in_archives: HashSet<String> = game
-            .iter()
-            .flat_map(|a| a.archive.entries.iter().filter(|e| !e.is_dir).map(|e| extract::md5_key(&e.path)))
-            .collect();
+        let in_archives = files_in_archives(&game);
         let entries: Vec<(&String, &ExpectedMd5)> = list.iter().collect();
-        let check = check_md5_list(&entries, &opts.target_dir, Some(&in_archives), None, &opts.cancel);
+        let check = check_md5_list(&entries, &opts.target_dir, in_archives.as_ref(), None, &opts.cancel);
         if check.after > 0 {
             events::info(sink, format!("{} files written by unarc.dll or an earlier run were hashed afterwards", check.after));
         }
@@ -680,6 +681,17 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
         app: inno.as_ref().map(|i| i.app.clone()),
         ..Default::default()
     })
+}
+
+/// The files (MD5-list keys) the game archives hold, so that a listed file that's missing
+/// because its part wasn't downloaded isn't taken for a problem (`check_md5_list`). None when
+/// an archive's file list couldn't be read (`Archive::unlisted`): any listed file may be one of
+/// its, so every missing one is a problem.
+fn files_in_archives(game: &[&ScannedArchive]) -> Option<HashSet<String>> {
+    if game.iter().any(|a| a.archive.unlisted.is_some()) {
+        return None;
+    }
+    Some(game.iter().flat_map(|a| a.archive.entries.iter().filter(|e| !e.is_dir).map(|e| extract::md5_key(&e.path))).collect())
 }
 
 /// Installs by running the installer's own install script (see `setup_script`): every archive
@@ -1002,7 +1014,14 @@ pub fn needed_size(scan: &Scan, needed: Option<&crate::setup_script::Preflight>)
     // {src} = "R:\\"): compare normalized, case-insensitively.
     let needed: Option<Vec<String>> = needed.map(|n| n.needed.iter().map(|x| norm_path(x)).collect());
     let wanted = |a: &&ScannedArchive| needed.as_ref().is_none_or(|n| n.contains(&norm_path(&a.archive.path)));
-    scan.archives.iter().filter(wanted).fold((0, 0), |(t, c), a| (t + a.archive.total_size(), c + a.archive.len))
+    scan.archives.iter().filter(wanted).fold((0, 0), |(t, c), a| (t + unpacked_size(&a.archive), c + a.archive.len))
+}
+
+/// What an archive unpacks to, for the space check. One whose directory arc-unpack can't read
+/// (`Archive::unlisted`) counts its own size: a guess, nothing more is known before unarc.dll
+/// reads it.
+fn unpacked_size(a: &Archive) -> u64 {
+    if a.unlisted.is_some() { a.len } else { a.total_size() }
 }
 
 /// A path for comparing: absolute, normalized (script paths can carry doubled separators) and
@@ -1377,6 +1396,30 @@ fn plan_prefetches(plan: &crate::setup_script::Plan, src: &Path, app: &Path, sta
     out
 }
 
+/// Why an archive isn't extracted early into the staging folder `stage`, if it isn't; it is
+/// then extracted when the script gets to it.
+/// - Nothing is known about one whose directory arc-unpack can't read (`Archive::unlisted`),
+///   not even the length of its paths.
+/// - unarc.dll can't write a path of 260 characters or more (as with the repack's own
+///   installer), and the staging folder is longer than the game folder: an archive that would
+///   pass that there waits.
+fn not_extracted_early(a: &Archive, cfg: &Config, stage: &Path) -> Option<String> {
+    if let Some(why) = &a.unlisted {
+        return Some(why.clone());
+    }
+    if extract::goes_to_unarc(a, cfg) {
+        let base = std::path::absolute(stage).unwrap_or_else(|_| stage.to_path_buf()).to_string_lossy().chars().count() + 1;
+        let longest = a.entries.iter().map(|e| e.path.chars().count()).max().unwrap_or(0);
+        if base + longest > 259 {
+            return Some(format!(
+                "its longest path would be {} characters in the staging folder, and unarc.dll stops at 259",
+                base + longest
+            ));
+        }
+    }
+    None
+}
+
 impl ScriptRunner<'_> {
     fn config(&mut self, arc_ini: &Path) -> Result<Config> {
         let bytes = std::fs::read(arc_ini).with_context(|| format!("read {}", arc_ini.display()))?;
@@ -1453,23 +1496,11 @@ impl ScriptRunner<'_> {
                 continue;
             }
             let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            // unarc.dll can't write a path of 260 characters or more (as with the repack's own
-            // installer), and the staging folder is longer than the game folder: an archive that
-            // would pass that there is extracted when the script gets to it.
             let opened = Archive::open(&archive).ok();
-            if let Some(a) = &opened
-                && extract::goes_to_unarc(a, &cfg)
-            {
-                let base = std::path::absolute(&stage).unwrap_or_else(|_| stage.clone()).to_string_lossy().chars().count() + 1;
-                let longest = a.entries.iter().map(|e| e.path.chars().count()).max().unwrap_or(0);
-                if base + longest > 259 {
-                    events::info(
-                        self.sink,
-                        format!("{name}: not extracted early: its longest path would be {} characters in the staging folder, and unarc.dll stops at 259", base + longest),
-                    );
-                    self.prefetch[i].used = true;
-                    continue;
-                }
+            if let Some(why) = opened.as_ref().and_then(|a| not_extracted_early(a, &cfg, &stage)) {
+                events::info(self.sink, format!("{name}: not extracted early: {why}"));
+                self.prefetch[i].used = true;
+                continue;
             }
             let mut eopts = self.options(stage.clone(), whole.then_some(out.as_path()), self.prefetch[i].cancel.clone());
             let started = Arc::new(AtomicBool::new(false));
@@ -1671,6 +1702,11 @@ impl ScriptRunner<'_> {
             let moved = back_up_replaced(&a, out, base, &self.app, &dir)?;
             if moved > 0 {
                 self.summary.notes.push(format!("{moved} game files {stem} replaces were moved to {}", dir.display()));
+            }
+            if let Some(why) = &a.unlisted {
+                let note = format!("{stem}: {why}, so the game files it replaces could not be backed up first");
+                events::warn(self.sink, note.clone());
+                self.summary.notes.push(note);
             }
         }
         // While a program the script started without waiting runs, game files go to a staging
@@ -2737,7 +2773,7 @@ mod tests {
         std::fs::write(game.join("Data").join("voice.pck"), b"english").unwrap();
         std::fs::write(game.join("keep.txt"), b"untouched").unwrap();
         let entry = |p: &str, is_dir: bool| Entry { path: p.into(), size: 1, mtime: 0, is_dir, crc: 0 };
-        let archive = |entries| Archive { path: PathBuf::new(), len: 0, blocks: Vec::new(), entries, checksum: crate::format::Checksum::Standard };
+        let archive = |entries| Archive { path: PathBuf::new(), len: 0, blocks: Vec::new(), entries, checksum: crate::format::Checksum::Standard, unlisted: None };
         // Only files the archive holds and the game already has are moved, keeping their paths.
         let a = archive(vec![entry("Data", true), entry("Data/voice.pck", false), entry("new.txt", false)]);
         assert_eq!(back_up_replaced(&a, &game, None, &game, &backup).unwrap(), 1);
@@ -2787,6 +2823,86 @@ mod tests {
         assert_eq!(c.notes.len(), 1);
         assert!(c.notes[0].contains("optional.txt"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A FreeArc archive whose one directory block is in tor, which arc-unpack doesn't decode:
+    /// tests/synthetic.rs's `build_full` layout, cut down to what `Archive::open` reads (the
+    /// footer, stored, and the directory's bytes, never decoded).
+    fn tor_directory_archive() -> Vec<u8> {
+        use crate::format::{BLOCK_DIR, BLOCK_FOOTER, SIGNATURE, encode_varint as varint};
+        let cstr = |out: &mut Vec<u8>, s: &str| {
+            out.extend_from_slice(s.as_bytes());
+            out.push(0);
+        };
+        let mut out = SIGNATURE.to_vec();
+        out.extend_from_slice(&[0; 4]);
+        let dir_pos = out.len() as u64;
+        out.extend_from_slice(b"tor data");
+        let footer_pos = out.len() as u64;
+        let mut footer = varint(1);
+        footer.extend(varint(BLOCK_DIR));
+        cstr(&mut footer, "tor:3");
+        footer.extend(varint(footer_pos - dir_pos));
+        footer.extend(varint(100));
+        footer.extend(varint(8));
+        footer.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&footer);
+        let mut desc = SIGNATURE.to_vec();
+        desc.extend(varint(BLOCK_FOOTER));
+        cstr(&mut desc, "storing");
+        desc.extend(varint(footer.len() as u64));
+        desc.extend(varint(footer.len() as u64));
+        desc.extend_from_slice(&crc32fast::hash(&footer).to_le_bytes());
+        let desc_crc = crc32fast::hash(&desc);
+        desc.extend_from_slice(&desc_crc.to_le_bytes());
+        out.extend_from_slice(&desc);
+        out
+    }
+
+    /// An archive whose directory arc-unpack can't read (`Archive::unlisted`) is still scanned:
+    /// as game files, counting its own size for the space check, never extracted early, and with
+    /// every missing file of the MD5 list a problem (any may be one of its).
+    #[test]
+    fn unlisted_archive_in_the_install_flow() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = tor_directory_archive();
+        std::fs::write(dir.path().join("fg-01.bin"), &bytes).unwrap();
+        let scan = scan(dir.path(), None).unwrap();
+        assert_eq!(scan.archives.len(), 1);
+        let a = &scan.archives[0];
+        assert_eq!(a.role, Role::Game);
+        assert_eq!(a.archive.unlisted.as_deref(), Some("its directory is compressed with 'tor:3', which arc-unpack doesn't decode itself"));
+        let len = bytes.len() as u64;
+        assert_eq!(needed_size(&scan, None), (len, len));
+        assert_eq!(scan.game_bytes(), len);
+
+        let stage = dir.path().join("staging");
+        let cfg = Config::default();
+        assert_eq!(not_extracted_early(&a.archive, &cfg, &stage), a.archive.unlisted);
+        let entry = |p: &str| crate::format::Entry { path: p.into(), size: 1, mtime: 0, is_dir: false, crc: 0 };
+        let listed = ScannedArchive {
+            archive: Archive { path: PathBuf::new(), len: 0, blocks: Vec::new(), entries: vec![entry("Data/a.pak")], checksum: crate::format::Checksum::Standard, unlisted: None },
+            role: Role::Game,
+            md5: None,
+        };
+        assert_eq!(not_extracted_early(&listed.archive, &cfg, &stage), None);
+
+        // Data/b.pak is listed and missing: with the unlisted archive among the game archives
+        // it is a problem; were it known to be in none of them, only a note (a part that wasn't
+        // downloaded).
+        let mut list = Md5List::new();
+        let b = r"Data\b.pak";
+        list.insert(extract::md5_key(b), ExpectedMd5::new(md5::compute(b"b").0, b.to_string()));
+        let entries: Vec<(&String, &ExpectedMd5)> = list.iter().collect();
+        let target = dir.path().join("game");
+        assert_eq!(files_in_archives(&[&listed, a]), None);
+        let c = check_md5_list(&entries, &target, files_in_archives(&[&listed, a]).as_ref(), None, &AtomicBool::new(false));
+        assert_eq!((c.problems.len(), c.notes.len()), (1, 0), "{:?}", c.problems);
+        assert!(c.problems[0].contains(b), "{}", c.problems[0]);
+        let only_listed = files_in_archives(&[&listed]);
+        assert_eq!(only_listed, Some([extract::md5_key("Data/a.pak")].into_iter().collect()));
+        let c = check_md5_list(&entries, &target, only_listed.as_ref(), None, &AtomicBool::new(false));
+        assert_eq!((c.problems.len(), c.notes.len()), (0, 1), "{:?}", c.problems);
     }
 
     #[test]
