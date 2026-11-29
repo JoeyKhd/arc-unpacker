@@ -1,0 +1,39 @@
+# Tests every push to main and every pull request (Dependabot's too) on GitHub's Windows machines:
+# the unit and synthetic tests, clippy, the 32-bit helpers and the xtool plugin. Installs of real
+# repacks (bench/compare.ps1) need the repacks and admin rights, so they stay a local check.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # RUSTFLAGS stays unset: it would replace .cargo/config.toml's static C runtime.
+      - name: 32-bit helpers (cls-host, unarc-host)
+        run: cargo build --locked --target i686-pc-windows-msvc --bin cls-host --bin unarc-host
+      - name: Tests
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets
+      - name: xtool plugin
+        run: cargo build --locked --manifest-path xtool-timer/Cargo.toml
