@@ -178,9 +178,10 @@ pub enum Memory {
     /// Cry 3's cze.fgpack.x5) needs no decompressor.
     Hpatchz,
     /// xdelta3 3.0.x: its source window, `-B` (XD3_DEFAULT_SRCWINSZ=67108864, as the 3.0.11
-    /// build's `x config` prints; 3.0.8's crashes there, and its sources say 1 << 26 too), and
-    /// its target window with the sections read for it, each 16 MiB at most
-    /// (XD3_HARDMAXWINSIZE=16777216).
+    /// build's `x config` prints; 3.0.8's crashes there, and its sources say 1 << 26 too; rounded
+    /// up to a power of two), and its target window with the sections read for it, each 16 MiB
+    /// at most (XD3_HARDMAXWINSIZE=16777216). Not a delta with an LZMA secondary compressor,
+    /// whose decoders' dictionaries its header doesn't tell (install.rs, `vcdiff_told`).
     Xdelta3,
     /// LzmaAlone 15.12 and 19.00: `e` about 11.5 times its dictionary (`-d{N}`, "[12, 30] :
     /// default = 24 (16 MiB)", its help); `d` takes the dictionary its file's header names.

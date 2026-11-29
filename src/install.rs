@@ -1491,6 +1491,9 @@ enum Need {
     /// hpatchz: its cache, or with -m the old file's size (`old`), if its diff isn't compressed;
     /// what a compressed one's decompressors take isn't told here.
     Hpatchz { cache: u64, old: Option<PathBuf>, diff: PathBuf },
+    /// xdelta3: this many bytes, if its delta's header says its decoder takes nothing more
+    /// (`vcdiff_told`).
+    Xdelta3 { bytes: u64, delta: PathBuf },
     /// Not told: the step starts only with no step in flight, and none starts beside it.
     Unknown,
 }
@@ -1534,10 +1537,16 @@ fn tool_need(memory: crate::tools::Memory, args: &[String], skip: usize, dir: &P
         }
         Memory::Xdelta3 => {
             let mut window = 64 * MIB;
+            let mut delta: Option<PathBuf> = None;
             let mut words = args.iter();
             while let Some(w) = words.next() {
                 match w.as_str() {
-                    "-d" | "-f" | "-s" | "-v" | "-q" => {}
+                    "-d" | "-f" | "-v" | "-q" => {}
+                    // -s names its source, the next word.
+                    "-s" => match words.next() {
+                        Some(s) if !s.starts_with('-') => {}
+                        _ => return Need::Unknown,
+                    },
                     "-B" => match words.next().and_then(|n| n.parse().ok()) {
                         Some(n) => window = n,
                         None => return Need::Unknown,
@@ -1547,10 +1556,18 @@ fn tool_need(memory: crate::tools::Memory, args: &[String], skip: usize, dir: &P
                         Err(_) => return Need::Unknown,
                     },
                     _ if w.starts_with('-') => return Need::Unknown,
-                    _ => {}
+                    // Its input (the delta) comes first, then its output.
+                    _ => {
+                        if delta.is_none() {
+                            delta = Some(resolve_in(dir, w));
+                        }
+                    }
                 }
             }
-            Need::Bytes(window.saturating_add(4 * 16 * MIB), Vec::new())
+            // xdelta3 rounds -B up to a power of two (main_set_source): `-B 600000000` takes
+            // 1 GiB, not 572 MiB.
+            let (Some(window), Some(delta)) = (window.checked_next_power_of_two(), delta) else { return Need::Unknown };
+            Need::Xdelta3 { bytes: window.saturating_add(4 * 16 * MIB), delta }
         }
         Memory::Lzma => {
             if args.first().map(String::as_str) != Some("e") {
@@ -1579,8 +1596,29 @@ fn need_bytes(need: &Need) -> Option<u64> {
             let plain = std::fs::File::open(diff).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"HDIFF13&\0";
             plain.then(|| cache.saturating_add(old.as_deref().map_or(0, size)))
         }
+        Need::Xdelta3 { bytes, delta } => vcdiff_told(&read_head(delta, 6)).then_some(*bytes),
         Need::Unknown => None,
     }
+}
+
+/// Whether an xdelta3 delta's first bytes say its decoder takes nothing besides its windows
+/// (`tools::Memory::Xdelta3`): a VCDIFF file (D6 C3 C4 00, then hdr_indicator) with no secondary
+/// compressor (hdr_indicator's bit 0, VCD_SECONDARY, clear), or one of the two the help of
+/// xdelta3 offers (`-S djw|fgk`, ids 1 and 16: small Huffman tables). Not its LZMA one (id 2):
+/// the shipped 3.0.8 x.exe decodes that too (its strings: "lzma stream init failed",
+/// "XD3_SEC_LZMA"), with a liblzma stream decoder for each of a window's data, inst and addr
+/// sections, each with the dictionary the encoder chose: 64 MiB at xdelta3's -9, but a delta
+/// made by another build may name more, and only the xz streams inside the windows say, not
+/// this header. So such a step runs alone, as steps of one tool did before b53fdfb, rather than
+/// beside others with 3 × 64 MiB + 3 × 16 MiB counted that nothing here can check: slower,
+/// never short of memory. (No bench log's delta is known to use it; AC4's headers weren't
+/// looked at.) A file too short to tell, one that can't be read or isn't VCDIFF isn't told
+/// either.
+fn vcdiff_told(head: &[u8]) -> bool {
+    if head.len() < 5 || !head.starts_with(&[0xD6, 0xC3, 0xC4, 0x00]) {
+        return false;
+    }
+    (head[4] & 1) == 0 || matches!(head.get(5).copied(), Some(1 | 16))
 }
 
 /// What a step may take in memory at most: `STEP_FLOOR` and the most any of its tools may (a
@@ -3954,14 +3992,29 @@ mod tests {
         for args in [" old z.x5 new", " old none.x5 new", " -s-1x old p1.ucas.x5 new", " -o old p1.ucas.x5 new", " old p1.ucas.x5"] {
             assert_eq!(x5(args), None, "{args}");
         }
-        // xdelta3: its source window (-B, 64 MiB by default) and 4 × 16 MiB for its target
-        // window; an encode or another switch isn't told.
+        // xdelta3: its source window (-B, 64 MiB by default, rounded up to a power of two) and
+        // 4 × 16 MiB for its target window, when its delta's header says that is all; an encode
+        // or another switch isn't told.
+        std::fs::write(dir.join("delta"), b"\xD6\xC3\xC4\x00\x00").unwrap();
         let x = |args: &str| step_need(&touches(r"C:\Run\tmp\x.exe", args, &d).unwrap().memory);
         assert_eq!(x(" -v -f -d -s src delta out"), Some(128 * MIB + STEP_FLOOR));
         assert_eq!(x(" -f -d -B 1048576 -s src delta out"), Some(MIB + 64 * MIB + STEP_FLOOR));
         assert_eq!(x(" -f -d -B2097152 -s src delta out"), Some(2 * MIB + 64 * MIB + STEP_FLOOR));
+        assert_eq!(x(" -f -d -B 600000000 -s src delta out"), Some(GIB + 64 * MIB + STEP_FLOOR));
         assert_eq!(x(" -e -s src new delta"), None);
         assert_eq!(x(" -f -d -B 64m -s src delta out"), None);
+        assert_eq!(x(" -f -d -s"), None, "no source");
+        // An LZMA secondary compressor (its decoders' dictionaries aren't told), a delta that
+        // isn't there: not told. djw and fgk are.
+        std::fs::write(dir.join("lzma.x"), b"\xD6\xC3\xC4\x00\x01\x02").unwrap();
+        std::fs::write(dir.join("djw.x"), b"\xD6\xC3\xC4\x00\x05\x01").unwrap();
+        assert_eq!(x(" -f -d -s src lzma.x out"), None);
+        assert_eq!(x(" -f -d -s src none.x out"), None);
+        assert_eq!(x(" -f -d -s src djw.x out"), Some(128 * MIB + STEP_FLOOR));
+        assert!(vcdiff_told(b"\xD6\xC3\xC4\x00\x00") && vcdiff_told(b"\xD6\xC3\xC4\x00\x01\x10"));
+        assert!(!vcdiff_told(b"\xD6\xC3\xC4\x00\x01\x07"), "a secondary id xdelta3 doesn't offer");
+        assert!(!vcdiff_told(b"\xD6\xC3\xC4\x00\x01"), "cut short");
+        assert!(!vcdiff_told(b"\xD6\xC3\xC4\x00") && !vcdiff_told(b"\x1f\x8b\x08\x00\x00") && !vcdiff_told(b""));
         // A tool with no memory option: its floor and twice its files that are there.
         std::fs::write(dir.join("a.unp"), vec![0u8; 1000]).unwrap();
         let nz = touches(CMD, r" /C C:\Run\tmp\nz.exe d9 a.unp a.hif9 a.raw&&del a.unp", &d).unwrap();
