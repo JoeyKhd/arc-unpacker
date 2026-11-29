@@ -1151,6 +1151,9 @@ struct Prefetch {
     /// Moves its files in, in the archive's order, while a program started without waiting
     /// runs (see `take_prefetch`).
     publish: Option<Arc<crate::publish::Publisher>>,
+    /// What it unpacks to (`unpacked_size`): recorded when it starts, or looked at once before
+    /// (see `ScriptRunner::early_bytes`).
+    bytes: Option<u64>,
 }
 
 /// The codec programs an archive's blocks run, given by a path (`xt\xtool.exe`, or absolute).
@@ -1786,12 +1789,13 @@ const DISK_SPARE: u64 = 1 << 30;
 
 /// Whether a step that may write `own` bytes (`disk_bytes`; u64::MAX if not told) on `volume`
 /// may start beside the steps in flight (`in_flight`: each one's volume and what it may write),
-/// with `free` bytes free there: only while, once all of them wrote that, `DISK_SPARE` stays
+/// with `free` bytes free there and early extractions still to write `early` bytes there
+/// (`ScriptRunner::early_bytes`): only while, once all of them wrote that, `DISK_SPARE` stays
 /// free. What steps in flight wrote already counts twice (free space can't tell what a step just
 /// started has yet to write), as in `fits`. Steps on other volumes don't count; one whose volume
 /// isn't told counts on every volume. With none in flight on its volume, or free space not told,
 /// it starts as before, so this never waits for ever.
-fn disk_room<'a>(free: Option<u64>, volume: Option<&str>, own: u64, in_flight: impl IntoIterator<Item = (Option<&'a str>, u64)>) -> bool {
+fn disk_room<'a>(free: Option<u64>, early: u64, volume: Option<&str>, own: u64, in_flight: impl IntoIterator<Item = (Option<&'a str>, u64)>) -> bool {
     let mut theirs: Option<u64> = None;
     for (v, bytes) in in_flight {
         if v.is_none() || volume.is_none() || v == volume {
@@ -1799,8 +1803,22 @@ fn disk_room<'a>(free: Option<u64>, volume: Option<&str>, own: u64, in_flight: i
         }
     }
     match (free, theirs) {
-        (Some(free), Some(theirs)) => free >= DISK_SPARE.saturating_add(own).saturating_add(theirs),
+        (Some(free), Some(theirs)) => free >= DISK_SPARE.saturating_add(early).saturating_add(own).saturating_add(theirs),
         _ => true,
+    }
+}
+
+/// What an early extraction may still write (`ScriptRunner::early_bytes`): what it unpacks to
+/// (`unpacks`, `unpacked_size`) less what it has written in full so far (`written`,
+/// `Publisher::written`), which free space shows already. A file it is still writing counts
+/// in full again: more, never less. Without what it unpacks to (its archive couldn't be
+/// opened): nothing if it hasn't `started` (its own thread would fail to open it too), and not
+/// told (u64::MAX) while it runs.
+fn early_left(unpacks: Option<u64>, started: bool, written: u64) -> u64 {
+    match unpacks {
+        Some(b) => b.saturating_sub(written),
+        None if started => u64::MAX,
+        None => 0,
     }
 }
 
@@ -2249,6 +2267,7 @@ fn plan_prefetches(plan: &crate::setup_script::Plan, src: &Path, app: &Path, sta
             programs: None,
             missing: None,
             publish: None,
+            bytes: None,
         });
     }
     out
@@ -2366,6 +2385,9 @@ impl ScriptRunner<'_> {
             let publish = opened.as_ref().map(|a| Arc::new(crate::publish::Publisher::new(a, &stage, &out, self.prefetch[i].base.as_deref())));
             eopts.publish = publish.clone();
             self.prefetch[i].publish = publish;
+            // What it will write, from the archive opened here (for `early_bytes`; None if it
+            // couldn't be: its thread tries again).
+            self.prefetch[i].bytes = opened.as_ref().map(unpacked_size);
             let sink = self.sink.clone();
             events::info(self.sink, format!("{name}: extracting early (the script needs it later)"));
             let handle = std::thread::spawn(move || {
@@ -2940,10 +2962,19 @@ impl ScriptRunner<'_> {
         // installer and one step at a time fill fine, xdelta3 would fail mid-file, its && chain
         // stop, and the .usm stay cut. So a step starts beside others only while what it and
         // the steps in flight on its volume may write leaves `DISK_SPARE` free. With room to
-        // spare nothing changes.
+        // spare nothing changes. Early extractions write beside the game folder meanwhile
+        // (`staging_dir`, started after any step, and not short of room themselves): what they
+        // may still write there counts as written, else the room this step was let in by would
+        // be theirs later. (Only asked with steps in flight: without, it starts anyway.)
+        let early = if self.overlapped.is_empty() {
+            0
+        } else {
+            let staging = crate::guard::volume_of(&staging_dir(&self.app));
+            if staging.is_none() || volume.is_none() || staging == volume { self.early_bytes() } else { 0 }
+        };
         let space = {
             let (dir, volume) = (dir.to_path_buf(), volume.clone());
-            move |r: &Self| disk_room(crate::guard::free_space(&dir), volume.as_deref(), writes, r.overlapped.iter().map(|o| (o.volume.as_deref(), o.disk)))
+            move |r: &Self| disk_room(crate::guard::free_space(&dir), early, volume.as_deref(), writes, r.overlapped.iter().map(|o| (o.volume.as_deref(), o.disk)))
         };
         if !space(self) {
             let there = |o: &Overlapped| o.volume.is_none() || volume.is_none() || o.volume == volume;
@@ -2956,12 +2987,13 @@ impl ScriptRunner<'_> {
             events::info(
                 self.sink,
                 format!(
-                    "step {} waited {:.1}s for free disk space (it may write {}, {} may write {}, {} free)",
+                    "step {} waited {:.1}s for free disk space (it may write {}, {} may write {}, early extractions {} more, {} free)",
                     self.n,
                     waited.elapsed().as_secs_f64(),
                     mb(writes),
                     steps_list(&ns),
                     mb(theirs),
+                    mb(early),
                     mb(free)
                 ),
             );
@@ -2982,6 +3014,27 @@ impl ScriptRunner<'_> {
             heavy,
         });
         Ok(())
+    }
+
+    /// What early extractions may still write (for `disk_room`): `early_left` of each one that
+    /// hasn't finished, started or not (one not started yet may start beside the steps in
+    /// flight: `start_prefetches` runs after each step starts). What it unpacks to is recorded by
+    /// `start_prefetches` from the archive it opened; for one not started, its archive is opened
+    /// here, once. One that won't run early (`used` with no files moved in) is extracted by its
+    /// own step, which runs alone, after the steps in flight.
+    fn early_bytes(&mut self) -> u64 {
+        let mut sum = 0u64;
+        for p in self.prefetch.iter_mut() {
+            if p.used || p.handle.as_ref().is_some_and(|h| h.is_finished()) {
+                continue;
+            }
+            if p.bytes.is_none() {
+                p.bytes = Archive::open(&p.archive).ok().map(|a| unpacked_size(&a));
+            }
+            let written = p.publish.as_ref().map_or(0, |w| w.written());
+            sum = sum.saturating_add(early_left(p.bytes, p.handle.is_some(), written));
+        }
+        sum
     }
 
     /// Whether the disk under `volume` spins (`guard::seek_penalty`), asked once per volume and
@@ -4206,24 +4259,36 @@ mod tests {
         // the archives unpacked: one at a time, as before b53fdfb; with 100 GB free, all side by
         // side (up to one per CPU).
         let (c, each) = (Some("C:"), 700 * MIB);
-        let running = |free: u64| (0..41usize).take_while(|&k| k == 0 || disk_room(Some(free), c, each, std::iter::repeat((c, each)).take(k))).count();
+        let running = |free: u64| (0..41usize).take_while(|&k| k == 0 || disk_room(Some(free), 0, c, each, std::iter::repeat((c, each)).take(k))).count();
         assert_eq!(running(1_500 * MIB), 1);
         assert_eq!(running(100 * GIB), 41);
         // What steps in flight may write counts on top of what is free now.
-        assert!(disk_room(Some(GIB + 2 * each), c, each, [(c, each)]));
-        assert!(!disk_room(Some(GIB + 2 * each - 1), c, each, [(c, each)]));
-        // Nothing in flight on its volume: it starts, whatever it may write, as before; so does
-        // a step when free space isn't told.
-        assert!(disk_room(Some(0), c, u64::MAX, []));
-        assert!(disk_room(None, c, u64::MAX, [(c, u64::MAX)]));
+        assert!(disk_room(Some(GIB + 2 * each), 0, c, each, [(c, each)]));
+        assert!(!disk_room(Some(GIB + 2 * each - 1), 0, c, each, [(c, each)]));
+        // So does what early extractions may still write: 100 GB free with 99 GB of archives
+        // still to unpack is 1 GB to spare.
+        assert!(!disk_room(Some(100 * GIB), 99 * GIB, c, each, [(c, each)]));
+        assert!(disk_room(Some(100 * GIB), 90 * GIB, c, each, [(c, each)]));
+        // An early extraction counts what it unpacks to less the files it wrote in full (free
+        // space shows those already); one whose archive couldn't be opened counts nothing
+        // until it starts, and all while it runs.
+        assert_eq!(early_left(Some(20 * GIB), true, 12 * GIB), 8 * GIB);
+        assert_eq!(early_left(Some(20 * GIB), false, 0), 20 * GIB);
+        assert_eq!(early_left(Some(5), true, 9), 0);
+        assert_eq!(early_left(None, false, 0), 0);
+        assert_eq!(early_left(None, true, 0), u64::MAX);
+        // Nothing in flight on its volume: it starts, whatever it and early extractions may
+        // write, as before; so does a step when free space isn't told.
+        assert!(disk_room(Some(0), u64::MAX, c, u64::MAX, []));
+        assert!(disk_room(None, u64::MAX, c, u64::MAX, [(c, u64::MAX)]));
         // Not told what it writes: not beside others there, and none beside it.
-        assert!(!disk_room(Some(100 * GIB), c, u64::MAX, [(c, 0)]));
-        assert!(!disk_room(Some(100 * GIB), c, 0, [(c, u64::MAX)]));
+        assert!(!disk_room(Some(100 * GIB), 0, c, u64::MAX, [(c, 0)]));
+        assert!(!disk_room(Some(100 * GIB), 0, c, 0, [(c, u64::MAX)]));
         // Steps on another volume don't count; one whose volume isn't told counts on all.
         let dv = Some("D:");
-        assert!(disk_room(Some(1_500 * MIB), dv, each, [(c, 50 * GIB)]));
-        assert!(!disk_room(Some(1_500 * MIB), dv, each, [(None, each)]));
-        assert!(!disk_room(Some(1_500 * MIB), None, each, [(c, each)]));
+        assert!(disk_room(Some(1_500 * MIB), 0, dv, each, [(c, 50 * GIB)]));
+        assert!(!disk_room(Some(1_500 * MIB), 0, dv, each, [(None, each)]));
+        assert!(!disk_room(Some(1_500 * MIB), 0, None, each, [(c, each)]));
     }
 
     #[test]

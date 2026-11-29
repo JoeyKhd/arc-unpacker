@@ -43,6 +43,8 @@ struct Item {
     empty: bool,
     /// The first entry of its block.
     block_first: usize,
+    /// Its bytes (0 for a folder), for `written`.
+    size: u64,
 }
 
 struct State {
@@ -56,6 +58,8 @@ struct State {
     error: Option<String>,
     /// unarc.dll: the entries before this one are complete (`started`).
     known: usize,
+    /// What the files `file_done` was told of hold together, each counted once (`written`).
+    written: u64,
 }
 
 /// An archive path as unarc.dll names it and as the archive lists it, compared alike.
@@ -100,9 +104,10 @@ impl Publisher {
                 done[i] = true;
             }
             by_key.entry(key(&e.path)).and_modify(|v| *v = None).or_insert(Some(i));
-            items.push(Item { rel: e.path.clone(), dest, dir: e.is_dir, empty: e.is_dir || e.size == 0, block_first: block_first[i] });
+            let size = if e.is_dir { 0 } else { e.size };
+            items.push(Item { rel: e.path.clone(), dest, dir: e.is_dir, empty: e.is_dir || e.size == 0, block_first: block_first[i], size });
         }
-        let state = State { done, next: 0, armed: false, moved: false, error: None, known: 0 };
+        let state = State { done, next: 0, armed: false, moved: false, error: None, known: 0, written: 0 };
         Publisher { stage: stage.to_path_buf(), items, by_key, state: Mutex::new(state) }
     }
 
@@ -130,12 +135,20 @@ impl Publisher {
     /// A writer finished the file that is entry `index` of the archive (complete, CRC checked).
     pub fn file_done(&self, index: usize) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(d) = st.done.get_mut(index) {
-            *d = true;
+        if st.done.get(index) == Some(&false) {
+            st.done[index] = true;
+            st.written = st.written.saturating_add(self.items.get(index).map_or(0, |i| i.size));
         }
         if st.armed {
             self.pump(&mut st);
         }
+    }
+
+    /// What the files written in full so far hold (those `file_done` was told of): an
+    /// extraction still running has written at least this much, so what it has yet to write is
+    /// no more than what it unpacks to less this (install.rs, `ScriptRunner::early_bytes`).
+    pub fn written(&self) -> u64 {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).written
     }
 
     /// From now on, files move in as they complete (those complete already move now).
@@ -350,6 +363,25 @@ mod tests {
         assert!(out.join("e.txt").is_file() && out.join("b.dat").is_file());
         assert!(!stage.join("e.txt").exists());
         p.finish().unwrap();
+    }
+
+    #[test]
+    fn written_counts_each_file_reported_once() {
+        let t = tempfile::tempdir().unwrap();
+        let (stage, out) = (t.path().join("stage"), t.path().join("game"));
+        // Files of 3 bytes each and a folder; reports arrive out of order, one twice.
+        let a = archive(&[("a.dat", false), ("sub", true), ("sub/b.dat", false), ("c.dat", false)], &[(0, 4, 9)]);
+        let p = Publisher::new(&a, &stage, &out, None);
+        assert_eq!(p.written(), 0);
+        p.file_done(2);
+        assert_eq!(p.written(), 3);
+        p.file_done(2);
+        p.file_done(1);
+        assert_eq!(p.written(), 3, "a file reported again, and a folder, add nothing");
+        p.file_done(0);
+        p.file_done(3);
+        p.file_done(9);
+        assert_eq!(p.written(), 9);
     }
 
     #[test]
