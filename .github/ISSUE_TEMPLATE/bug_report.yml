@@ -1,0 +1,131 @@
+name: Bug report
+description: A repack fails to install, installed files differ from its own installer's, or arc-unpack crashes or shows an error.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please **don't post download links** to repacks, torrents or game files. The repack's name and version are enough.
+
+        A security problem? Don't open an issue: report it privately (see [SECURITY.md](https://github.com/JoeyKhd/arc-unpacker/blob/main/SECURITY.md)).
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong
+      options:
+        - The install failed or stopped with an error
+        - Installed files differ from what the repack's own installer writes
+        - arc-unpack crashed or hung
+        - Something else
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: arc-unpack version
+      description: |
+        The window doesn't show its version: give the release you downloaded it from (the Releases page names it, for example 1.0.11). On the command line, `arc-unpack --version` prints it.
+      placeholder: "1.0.11"
+    validations:
+      required: true
+
+  - type: input
+    id: repack
+    attributes:
+      label: Game and repack
+      description: |
+        The game, and the repack's name and version as the repack shows them (its folder name or its installer's title). No links.
+      placeholder: "Some Game v1.2.3 [FitGirl Repack]"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Window or command line
+      options:
+        - The window (arc-unpack-gui.exe)
+        - The command line (arc-unpack.exe)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: |
+        The parts you ticked or left out, options such as **Limit RAM to** or **Skip archive check**, and whether you were adding parts to an installed game. On the command line, the exact command.
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error text
+      description: |
+        The error exactly as shown: in the terminal, the `error:` lines and the list after `problem(s):`. The window can't copy its text to other programs: type the red text, or attach a screenshot below.
+      render: text
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Terminal output
+      description: |
+        arc-unpack doesn't write a log file. On the command line, copy the terminal's text (started from a terminal without administrator rights, `install` runs in a window of its own that waits for Enter at the end, so the text stays there). Paths can contain your Windows user name: replace it if you like.
+      render: text
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots of the window
+      description: |
+        In the window, open **Log** at the bottom, take a screenshot (Win+Shift+S) and paste it here. Paths in it can show your Windows user name.
+
+  - type: textarea
+    id: script
+    attributes:
+      label: Output of arc-unpack script (optional)
+      description: |
+        `arc-unpack script "<repack folder>"` lists the installer's parts and steps, or names what isn't supported. It changes nothing.
+      render: text
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Shown by `winver`.
+      placeholder: "Windows 11 24H2"
+
+  - type: input
+    id: ram
+    attributes:
+      label: RAM
+      placeholder: "32 GB"
+
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: "AMD Ryzen 7 5800X"
+
+  - type: dropdown
+    id: drive
+    attributes:
+      label: Drive the game was installed to
+      options:
+        - NVMe SSD
+        - SATA SSD
+        - Hard disk (HDD)
+        - USB or other external drive
+        - Network drive
+        - Don't know
+
+  - type: checkboxes
+    id: no-links
+    attributes:
+      label: Before you send it
+      options:
+        - label: This report has no download links to repacks, torrents or game files.
+          required: true

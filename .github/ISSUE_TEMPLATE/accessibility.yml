@@ -1,0 +1,52 @@
+name: Accessibility barrier
+description: Something in arc-unpack's window, its uninstaller or its command line that you can't use, or can only use with difficulty.
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [ACCESSIBILITY.md](https://github.com/JoeyKhd/arc-unpacker/blob/main/ACCESSIBILITY.md) lists what is known. Describe the barrier in your own words: only the first field and the checkbox at the end are required.
+
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What you were trying to do, and what stopped you
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happened
+      options:
+        - The window (arc-unpack-gui.exe)
+        - The uninstaller (uninstall.exe)
+        - The command line (arc-unpack.exe)
+        - Somewhere else
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: What you use
+      description: |
+        For example a screen reader and its version, a magnifier, keyboard only, voice control, a contrast theme, the display scale or text size.
+
+  - type: input
+    id: version
+    attributes:
+      label: arc-unpack version
+      description: The release you downloaded it from, for example 1.0.11.
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+
+  - type: checkboxes
+    id: no-links
+    attributes:
+      label: Before you send it
+      options:
+        - label: This report has no download links to repacks, torrents or game files.
+          required: true

@@ -1,0 +1,130 @@
+name: Slower than the repack's own installer
+description: arc-unpack took longer to install a repack than the repack's own installer, on the same PC.
+labels: ["performance"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        arc-unpack is meant to be faster than a repack's own installer. [docs/BENCHMARKS.md](https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/BENCHMARKS.md) lists the repacks measured so far. If it was slower for you, the times and your PC help find out why.
+
+        Please **don't post download links** to repacks, torrents or game files.
+
+  - type: input
+    id: version
+    attributes:
+      label: arc-unpack version
+      description: |
+        The window doesn't show its version: give the release you downloaded it from (for example 1.0.11). On the command line, `arc-unpack --version` prints it.
+      placeholder: "1.0.11"
+    validations:
+      required: true
+
+  - type: input
+    id: repack
+    attributes:
+      label: Game and repack
+      description: |
+        The game, and the repack's name and version as the repack shows them. No links.
+      placeholder: "Some Game v1.2.3 [FitGirl Repack]"
+    validations:
+      required: true
+
+  - type: input
+    id: arc-unpack-time
+    attributes:
+      label: arc-unpack's time
+      description: |
+        The window shows it when the install ends, on the line with the number of files and the size.
+      placeholder: "12 min 30 s"
+    validations:
+      required: true
+
+  - type: input
+    id: original-time
+    attributes:
+      label: The repack's own installer's time
+      description: |
+        From pressing Install to the end of its own file check (QuickSFV, if it ran). Say how you measured it.
+      placeholder: "10 min 5 s, with a stopwatch, file check included"
+    validations:
+      required: true
+
+  - type: textarea
+    id: conditions
+    attributes:
+      label: How both ran
+      description: |
+        The parts and options you chose (the same for both?), whether **Limit RAM to** was ticked, which ran first, and what else was running (downloads, a game, a virus scan).
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Terminal output
+      description: |
+        On the command line, copy the terminal's text. Paths can contain your Windows user name: replace it if you like.
+      render: text
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots of the window
+      description: |
+        The window can't copy its text to other programs. Open **Log** at the bottom, take a screenshot (Win+Shift+S) and paste it here, with the line that gives the install's time. Paths in it can show your Windows user name.
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Shown by `winver`.
+      placeholder: "Windows 11 24H2"
+
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: "AMD Ryzen 7 5800X"
+    validations:
+      required: true
+
+  - type: input
+    id: ram
+    attributes:
+      label: RAM
+      placeholder: "32 GB"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: drive
+    attributes:
+      label: Drive the game was installed to
+      options:
+        - NVMe SSD
+        - SATA SSD
+        - Hard disk (HDD)
+        - USB or other external drive
+        - Network drive
+        - Don't know
+    validations:
+      required: true
+
+  - type: dropdown
+    id: repack-drive
+    attributes:
+      label: Drive the repack folder is on
+      options:
+        - The same drive as the game
+        - Another NVMe SSD
+        - Another SATA SSD
+        - A hard disk (HDD)
+        - A USB or other external drive
+        - A network drive
+        - Don't know
+
+  - type: checkboxes
+    id: no-links
+    attributes:
+      label: Before you send it
+      options:
+        - label: This report has no download links to repacks, torrents or game files.
+          required: true

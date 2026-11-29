@@ -1,0 +1,36 @@
+name: Feature request
+description: Something arc-unpack could do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A repack that doesn't install is a bug: use the bug report instead. Please **don't post download links** to repacks, torrents or game files.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The task, and what gets in the way today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you picture it working, in the window or on the command line.
+
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do now instead
+      description: A workaround, another tool, or nothing.
+
+  - type: checkboxes
+    id: no-links
+    attributes:
+      label: Before you send it
+      options:
+        - label: This request has no download links to repacks, torrents or game files.
+          required: true

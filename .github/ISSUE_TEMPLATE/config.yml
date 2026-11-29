@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/JoeyKhd/arc-unpacker/security/advisories/new
+    about: Privately, through GitHub. Please don't open a public issue for it.
+  - name: How to use arc-unpack
+    url: https://github.com/JoeyKhd/arc-unpacker#use-it
+    about: Installing a repack with the window, adding parts later, limiting RAM.
+  - name: How it works
+    url: https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md
+    about: How installs run, the uninstaller, and the command line with its flags.
+  - name: Benchmarks
+    url: https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/BENCHMARKS.md
+    about: Every repack tested, its own installer against arc-unpack.
