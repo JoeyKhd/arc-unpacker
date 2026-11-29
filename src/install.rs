@@ -1441,6 +1441,26 @@ fn tool_kind(tool: &Path, stand_in: Option<(&Path, &Path)>) -> Option<ToolKind> 
     named.or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
 }
 
+/// `classify(tool)`, told once per file, not per path (`ToolFile`: path, size and time): an
+/// archive may put another program where a tool was. None for a file that isn't there.
+fn kind_once(known: &mut HashMap<ToolFile, Option<ToolKind>>, tool: &Path, classify: impl FnOnce(&Path) -> Option<ToolKind>) -> Option<ToolKind> {
+    let stamp = file_stamp(tool)?;
+    *known.entry((tool.to_path_buf(), stamp)).or_insert_with(|| classify(tool))
+}
+
+/// Err when a step in flight (`in_flight`: its number and what it touches) may still change a
+/// file this step read to tell what it touches (`Touches::settled`, builder.exe's map): what it
+/// read may not be what it will find, so it runs alone, after them.
+fn settled_beside<'a>(t: &Touches, in_flight: impl IntoIterator<Item = (usize, &'a Touches)>) -> Result<(), String> {
+    for (n, o) in in_flight {
+        if let Some(s) = t.settled.iter().find(|s| o.may_change(s)) {
+            let name = s.rsplit('\\').next().unwrap_or(s);
+            return Err(format!("step {n} may still change {name}, which tells what this step touches"));
+        }
+    }
+    Ok(())
+}
+
 /// `path_key`, or why the path can't be compared. Not a path with a ~ in it: it may be an 8.3
 /// short name (DATAPC~1.FOR), another name of a file another step names in full, which no
 /// comparison of names would catch.
@@ -2358,20 +2378,14 @@ impl ScriptRunner<'_> {
         let stand_in = self.standins.as_ref().map(|s| (s.0.clone(), s.1.clone()));
         let in_flight = &self.overlapped;
         let known = &mut self.safe_tools;
-        // Told once per file, not per path: an archive may put another program where a tool was.
         let t = step_touches(
             program,
             args,
             dir,
-            &mut |tool: &Path| match file_stamp(tool) {
-                Some(s) => *known.entry((tool.to_path_buf(), s)).or_insert_with(|| tool_kind(tool, stand_in.as_ref().map(|(p, m)| (p.as_path(), m.as_path())))),
-                None => None,
-            },
+            &mut |tool: &Path| kind_once(known, tool, |p| tool_kind(p, stand_in.as_ref().map(|(p, m)| (p.as_path(), m.as_path())))),
             &|text: &str| cmd_may_find(text, dir, &|k: &str| in_flight.iter().any(|o| o.touches.may_change(k))),
         )?;
-        if let Some(o) = self.overlapped.iter().find(|o| t.settled.iter().any(|s| o.touches.may_change(s))) {
-            return Err(format!("step {} may still change the map it reads", o.n));
-        }
+        settled_beside(&t, self.overlapped.iter().map(|o| (o.n, &o.touches)))?;
         Ok(t)
     }
 
@@ -3505,6 +3519,14 @@ mod tests {
         std::fs::write(dir.join("bad.asr.map"), b"\x05\x00\x00\x00x").unwrap();
         assert!(touches(CMD, &format!(r" /C {builder} bad.asr"), &d).unwrap_err().ends_with("isn't a map builder.exe reads as such"));
         assert!(touches(CMD, &format!(r" /C {builder} 278.asr 277.asr"), &d).is_err());
+        // A step in flight that may still change the map (a copy over it, or deleting its
+        // folder) sends the builder step to run alone; one that only reads it doesn't.
+        let over = touches(CMD, " /C copy /y new.map 278.asr.map", &d).unwrap();
+        let rd = touches(CMD, &format!(r" /C rd /q /s {d}"), r"C:\").unwrap();
+        assert_eq!(settled_beside(&s278, [(7, &over)]).unwrap_err(), "step 7 may still change 278.asr.map, which tells what this step touches");
+        assert!(settled_beside(&s278, [(3, &s277), (8, &rd)]).unwrap_err().starts_with("step 8 "));
+        assert_eq!(settled_beside(&s278, [(3, &s277), (4, &s249)]), Ok(()));
+        assert_eq!(settled_beside(&s278, []), Ok(()));
         assert_eq!(path_key(Path::new(r"C:\a\.101.dat ")).as_deref(), Some(r"c:\a\.101.dat"));
         assert_eq!(path_key(Path::new(r"C:\a. \b")).as_deref(), Some(r"c:\a\b"));
         assert_eq!(path_key(Path::new(r"C:\a\...")), None);
@@ -3601,6 +3623,27 @@ mod tests {
         std::fs::write(&tool, b"MZ another tool").unwrap();
         assert_eq!(tool_kind(&tool, with), None);
         assert_eq!(tool_kind(&dir.path().join("gone.exe"), with), None);
+    }
+
+    #[test]
+    fn tools_are_told_once_per_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("x.exe");
+        std::fs::write(&tool, b"MZ xdelta3").unwrap();
+        let (mut known, told) = (HashMap::new(), std::cell::Cell::new(0));
+        let kind = |known: &mut HashMap<ToolFile, Option<ToolKind>>| {
+            kind_once(known, &tool, |_| {
+                told.set(told.get() + 1);
+                Some(ToolKind::Named(0))
+            })
+        };
+        assert_eq!((kind(&mut known), kind(&mut known), told.get()), (Some(ToolKind::Named(0)), Some(ToolKind::Named(0)), 1));
+        // Another program put at the same path (an archive unpacking over it) is told again.
+        std::fs::write(&tool, b"MZ another program").unwrap();
+        assert_eq!((kind(&mut known), told.get()), (Some(ToolKind::Named(0)), 2));
+        // Nothing there: no tool, and nothing told.
+        std::fs::remove_file(&tool).unwrap();
+        assert_eq!((kind(&mut known), told.get()), (None, 2));
     }
 
     #[test]
