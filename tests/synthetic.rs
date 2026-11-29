@@ -380,7 +380,8 @@ fn replay_decodes_lzma_to_its_end() {
 }
 
 /// ARC_UNPACK_TEE_DIR saves the built-in LZMA's input too, whole and named like a codec's
-/// (ranked by the codec processes that decode before it), and `replay` decodes the copy.
+/// (ranked by the codec processes that decode before it), plus `-size<bytes>` when the LZMA is
+/// told its decoded size, and `replay` decodes the copy as the install did.
 #[test]
 fn tee_dir_saves_lzma_input() {
     let env = Env::new();
@@ -389,6 +390,9 @@ fn tee_dir_saves_lzma_input() {
         B { method: "lzma:d8m", files: vec![file("a.bin", data.clone())], encode: |d| lzma_raw_with(&d, 3, 0, 2, true) },
         // Decode order: xorfile (a codec process), then the LZMA.
         B { method: "lzma:d4m+xorfile", files: vec![file("b.bin", b"chain".repeat(10_000))], encode: |d| xor(lzma_raw_with(&d, 3, 0, 2, true)) },
+        // Decode order: the LZMA, then xorfile: the LZMA isn't told a size (its output is
+        // xorfile's input, not the block), so it reads to its end marker.
+        B { method: "xorfile+lzma:d2m", files: vec![file("c.bin", pseudo_random(100_000, 43))], encode: |d| lzma_raw_with(&xor(d), 3, 0, 2, true) },
     ];
     env.write_archive("t.arc", blocks, true);
     let saved = |only: Option<&str>| {
@@ -408,12 +412,24 @@ fn tee_dir_saves_lzma_input() {
     };
     let (dir, names) = saved(None);
     let find = |prefix: &str| names.iter().find(|n| n.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix}* in {names:?}")).clone();
-    assert_eq!(std::fs::read(dir.join(find("0-lzma_d8m-"))).unwrap(), lzma_raw_with(&data, 3, 0, 2, true));
-    find("0-xorfile-");
-    find("1-lzma_d4m-");
-    assert_eq!(names.len(), 3, "{names:?}");
-    let o = env.run(&["replay", "-c", "codecs.toml", "-m", "lzma:d8m", &dir.join(find("0-lzma_d8m-")).to_string_lossy()]);
-    assert!(o.status.success() && text(&o).contains(&format!("md5 {:x}", md5::compute(&data))), "{}", text(&o));
+    let size_in = |name: &str| name.rsplit_once("-size").and_then(|(_, s)| s.strip_suffix(".in")).map(|s| s.parse::<usize>().unwrap());
+    let first = find("0-lzma_d8m-");
+    assert_eq!(std::fs::read(dir.join(&first)).unwrap(), lzma_raw_with(&data, 3, 0, 2, true));
+    assert_eq!(size_in(&first), Some(data.len()), "{first}");
+    assert_eq!(size_in(&find("1-lzma_d4m-")), Some(50_000), "{names:?}");
+    let middle = find("0-lzma_d2m-");
+    assert_eq!(size_in(&middle), None, "{middle}");
+    assert_eq!(names.iter().filter(|n| n.starts_with("0-xorfile-")).count(), 2, "{names:?}");
+    assert_eq!(names.len(), 5, "{names:?}");
+    // Replayed with the size its name gives, and without: the same output.
+    let md5 = format!("md5 {:x}", md5::compute(&data));
+    let path = dir.join(&first).to_string_lossy().into_owned();
+    let o = env.run(&["replay", "-c", "codecs.toml", "-m", "lzma:d8m", &path]);
+    assert!(o.status.success() && text(&o).contains(&md5), "{}", text(&o));
+    let o = env.run(&["replay", "-c", "codecs.toml", "-m", "lzma:d8m", &path, "--size", &data.len().to_string()]);
+    assert!(o.status.success() && text(&o).contains(&md5), "{}", text(&o));
+    let o = env.run(&["replay", "-c", "codecs.toml", "-m", "lzma:d2m", &dir.join(&middle).to_string_lossy()]);
+    assert!(o.status.success() && text(&o).contains(&format!("md5 {:x}", md5::compute(xor(pseudo_random(100_000, 43))))), "{}", text(&o));
     // ARC_UNPACK_TEE_ONLY applies to it as to the codecs.
     let (_, names) = saved(Some("lzma:d4m"));
     assert!(names.len() == 1 && names[0].starts_with("1-lzma_d4m-"), "{names:?}");

@@ -146,8 +146,9 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
                 let (mut w, r) = pipe(8);
                 let size = if i == 0 { final_size } else { None };
                 // ARC_UNPACK_TEE_DIR: its input is saved like a codec's (ranked like the next
-                // codec process: 0 when none decodes before it), so `replay` can time it alone.
-                let (stream, teed) = tee_stage(&label, rank, false, stream)?;
+                // codec process: 0 when none decodes before it), so `replay` can time it alone;
+                // the name also carries the size it is told, which `replay --size` needs.
+                let (stream, teed) = tee_stage(&label, rank, false, size, stream)?;
                 let native = ctx.reg.native.clone();
                 let report = label.clone();
                 ctx.reg.worker(format!("lzma ({label})"), move || {
@@ -579,23 +580,28 @@ impl Read for Tee {
 /// `ARC_UNPACK_TEE_XTOOL=<file>`: xtool's input. `ARC_UNPACK_TEE_DIR=<dir>`: every codec's
 /// input, and the built-in LZMA's, as `<dir>\<rank>-<label>-<id>.in` (rank: how many codec
 /// processes decode before it in the chain, so 0 for the first); `ARC_UNPACK_TEE_ONLY=<text>`
-/// limits that to stages whose label contains the text.
+/// limits that to stages whose label contains the text. An LZMA told its decoded size (the first
+/// method of a block's chain or of a 4x4 block's: it decodes last and stops at that size) is
+/// saved as `<rank>-<label>-<id>-size<bytes>.in`: `replay --size <bytes>` decodes it as the
+/// install did. Without `-size`, the install's LZMA read up to its end marker, as replay does.
 fn tee_if_requested(spec: &ExtSpec, input: Stream) -> Result<Stream> {
     let is_xtool = Path::new(&spec.argv[0]).file_name().is_some_and(|n| {
         let n = n.to_string_lossy().to_ascii_lowercase();
         n.starts_with("xtool") || n.starts_with("rtool")
     });
-    Ok(tee_stage(&spec.label, spec.rank, is_xtool, input)?.0)
+    Ok(tee_stage(&spec.label, spec.rank, is_xtool, None, input)?.0)
 }
 
-/// `tee_if_requested` for any stage, by its label and rank; true when it saves a copy.
-fn tee_stage(label: &str, rank: usize, is_xtool: bool, input: Stream) -> Result<(Stream, bool)> {
+/// `tee_if_requested` for any stage, by its label, rank and the decoded size it is told (only
+/// an LZMA is); true when it saves a copy.
+fn tee_stage(label: &str, rank: usize, is_xtool: bool, size: Option<u64>, input: Stream) -> Result<(Stream, bool)> {
     let path = match (std::env::var_os("ARC_UNPACK_TEE_DIR"), std::env::var_os("ARC_UNPACK_TEE_XTOOL")) {
         // `ARC_UNPACK_TEE_ONLY=<text>`: only stages whose label contains it.
         (Some(_), _) if std::env::var("ARC_UNPACK_TEE_ONLY").is_ok_and(|only| !label.contains(only.as_str())) => return Ok((input, false)),
         (Some(dir), _) => {
             let name: String = label.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-            PathBuf::from(dir).join(format!("{}-{}-{}-{}.in", rank, name, std::process::id(), unique()))
+            let size = size.map(|s| format!("-size{s}")).unwrap_or_default();
+            PathBuf::from(dir).join(format!("{}-{}-{}-{}{size}.in", rank, name, std::process::id(), unique()))
         }
         (None, Some(path)) if is_xtool => PathBuf::from(path),
         _ => return Ok((input, false)),

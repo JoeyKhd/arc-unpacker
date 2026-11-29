@@ -46,8 +46,11 @@ enum Cmd {
         /// Also write the output here
         #[arg(short, long)]
         out: Option<PathBuf>,
-        /// The decoded size, when known (the block's size in `list`). A built-in LZMA that
-        /// decodes last stops there, as in an install; without it, it reads to its end marker.
+        /// The exact number of bytes the chain decodes to, when known. A built-in LZMA that
+        /// decodes last stops there, as in an install, and the total is checked; without it, it
+        /// reads to its end marker. For a saved LZMA input: the number after `-size` in its
+        /// name (only an LZMA the install told its size has one; without it, leave this out,
+        /// as the install did).
         #[arg(long)]
         size: Option<u64>,
     },

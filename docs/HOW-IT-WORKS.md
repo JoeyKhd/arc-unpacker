@@ -144,7 +144,7 @@ arc-unpack test     *.bin -c codecs.toml     # decode and verify, write nothing
 arc-unpack extract  *.bin -c codecs.toml -o D:\Games\Title
 ```
 
-To measure a single codec: run `test` or `install` with `ARC_UNPACK_TEE_DIR=<folder>`, which saves every codec's input there, then `arc-unpack replay -c codecs.toml -m <method> <saved input>` runs that codec alone through the same engine and prints its time and the output's MD5. A saved input doesn't carry its decoded size: `--size <bytes>` (the block's size in `list`) makes a built-in LZMA that decodes last stop there, as in an install, and checks the output's size; without it, LZMA reads up to the stream's end marker. The logs show each codec's CPU time, including the programs it starts (a CLS proxy's decoder, unarc.dll's external codecs).
+To measure a single codec: run `test` or `install` with `ARC_UNPACK_TEE_DIR=<folder>`, which saves every codec's input there (and the built-in LZMA's), then `arc-unpack replay -c codecs.toml -m <method> <saved input>` runs that codec alone through the same engine and prints its time and the output's MD5. A built-in LZMA that is the first method of a block's chain (or of a 4x4 block's) is told its decoded size in an install and stops there; its saved input is named `...-size<bytes>.in`, and `--size <bytes>` (that exact number) makes replay stop there too and check the output's size. Without `--size`, LZMA reads up to the stream's end marker, as an LZMA later in a chain does in an install (its saved name has no size). The logs show each codec's CPU time, including the programs it starts (a CLS proxy's decoder, unarc.dll's external codecs).
 
 | Flag | Meaning |
 |---|---|
