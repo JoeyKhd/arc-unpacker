@@ -92,6 +92,7 @@
 | The Relic - First Guardian | 20.3 GB | 10 min 28 s | 6 min 08 s | **1.7×** | 1.0.7 |
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
+| Call of Duty - MW4 | 68.3 GB | 22 min 49 s | 13 min 54 s | **1.6×** | 1.0.7 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
 | Takeover 2 | 4.2 GB | 3 min 15 s | 1 min 59 s | **1.6×** | 1.0.7 |
 | Wicked Seed | 6.5 GB | 5 min 30 s | 3 min 27 s | **1.6×** | 1.0.6 |
@@ -120,7 +121,6 @@
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V / GTA 5 | 51.2 GB | – | – | – | |
 | Forza Horizon 6 | 81.6 GB | – | – | – | |
-| Call of Duty: Modern Warfare 4 | 56.7 GB | – | – | – | |
 | Marvel's Spider-Man 2 | 64.5 GB | – | – | – | |
 | Red Dead Redemption 2 | 68.8 GB | – | – | – | |
 | The Last of Us: Part I | 38.8 GB | – | failed | – | 1.0.6 |
@@ -210,4 +210,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 116 measured** | | **638 min 15 s** | **346 min 58 s** | **1.8×** | |
+| **All 117 measured** | | **661 min 04 s** | **360 min 53 s** | **1.8×** | |
