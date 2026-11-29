@@ -1325,9 +1325,15 @@ fn steps_list(ns: &[usize]) -> String {
     format!("step{} {list}", if ns.len() == 1 { "" } else { "s" })
 }
 
-/// `path_key`, or why the path can't be compared.
+/// `path_key`, or why the path can't be compared. Not a path with a ~ in it: it may be an 8.3
+/// short name (DATAPC~1.FOR), another name of a file another step names in full, which no
+/// comparison of names would catch.
 fn touch_key(p: &Path) -> Result<String, String> {
-    path_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))
+    let k = path_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))?;
+    if k.contains('~') {
+        return Err(format!("{} may be a short (8.3) name", p.display()));
+    }
+    Ok(k)
 }
 
 /// The command line `cmd /C <line>` runs, quotes treated as cmd.exe treats them (`cmd /?`): if
@@ -3321,6 +3327,9 @@ mod tests {
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x3.exe a.x3", dir).unwrap_err(), "x3.exe isn't known to touch only the files it is given");
         assert_eq!(steps_list(&[86]), "step 86");
         assert_eq!(steps_list(&[85, 86]), "steps 85, 86");
+        // An 8.3 name may be another name of a file another step names in full.
+        assert_eq!(touches(CMD, r" /C del DATAPC~1.FOR", dir).unwrap_err(), r"C:\ab\2-a\inner_\DATAPC~1.FOR may be a short (8.3) name");
+        assert!(touches(CMD, r" /C del x", r"C:\PROGRA~1\Game").is_err());
     }
 
     #[test]
