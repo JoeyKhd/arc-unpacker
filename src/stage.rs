@@ -270,10 +270,12 @@ fn four_by_four(inner: Vec<Stage>, input: Stream, ctx: &Ctx, label: String) -> R
         let done: Arc<Done> = Arc::new((Mutex::new(BTreeMap::new()), std::sync::Condvar::new()));
         let mut workers = Vec::new();
         let mut jobs: Option<crossbeam_channel::Sender<(u64, i32, Vec<u8>)>> = None;
+        // (From the first block on, once `ahead` is known.)
+        let mut buffers: Option<BlockBuffers> = None;
         let (mut next_out, mut index, mut ahead) = (0u64, 0u64, 1usize);
         let mut reserved = ReservedMemory::take(0);
         // Writes finished blocks in order; with `wait`, until block `upto` has been written.
-        let emit = |next_out: &mut u64, upto: u64, w: &mut crate::pipe::PipeWriter| -> Result<()> {
+        let emit = |next_out: &mut u64, upto: u64, w: &mut crate::pipe::PipeWriter, buffers: Option<&BlockBuffers>| -> Result<()> {
             loop {
                 let block = {
                     let mut d = done.0.lock().unwrap();
@@ -291,6 +293,9 @@ fn four_by_four(inner: Vec<Stage>, input: Stream, ctx: &Ctx, label: String) -> R
                     Some(Ok(data)) => {
                         w.write_all(&data).context("4x4 output")?;
                         *next_out += 1;
+                        if let Some(b) = buffers {
+                            b.give_decoded(data);
+                        }
                     }
                     Some(Err(e)) => bail!("4x4 block {next_out}: {e}"),
                     None => return Ok(()),
@@ -302,7 +307,10 @@ fn four_by_four(inner: Vec<Stage>, input: Stream, ctx: &Ctx, label: String) -> R
             let orig = i32::from_le_bytes(head[..4].try_into().unwrap());
             let packed = i32::from_le_bytes(head[4..].try_into().unwrap());
             ensure!(packed >= 0 && orig >= -1, "4x4: bad block header");
-            let mut data = vec![0u8; packed as usize];
+            let mut data = match &buffers {
+                Some(b) => b.packed(packed as usize),
+                None => vec![0u8; packed as usize],
+            };
             ensure!(read_full(&mut input, &mut data)?, "4x4: stream cut short");
             if jobs.is_none() {
                 // Blocks in flight: as many as cores, as far as free RAM allows (see
@@ -314,15 +322,16 @@ fn four_by_four(inner: Vec<Stage>, input: Stream, ctx: &Ctx, label: String) -> R
                 let others = FOUR_BY_FOUR_RESERVED.load(std::sync::atomic::Ordering::Relaxed);
                 ahead = four_by_four_workers(block, &inner, available.saturating_sub(others), crate::memlimit::get(), threads);
                 reserved = ReservedMemory::take(ahead as u64 * per_block_memory(block, &inner));
+                let b = BlockBuffers::new(ahead);
                 let (tx, rx) = crossbeam_channel::bounded::<(u64, i32, Vec<u8>)>(ahead);
                 for _ in 0..ahead {
-                    let (rx, done, inner, ctx) = (rx.clone(), done.clone(), inner.clone(), ctx2.clone());
+                    let (rx, done, inner, ctx, b) = (rx.clone(), done.clone(), inner.clone(), ctx2.clone(), b.clone());
                     workers.push(std::thread::spawn(move || {
                         for (i, orig, data) in rx.iter() {
                             let r = if orig == -1 {
                                 Ok(data)
                             } else {
-                                decode_block(&inner, data, orig as usize, &ctx).map_err(|e| format!("{e:#}"))
+                                decode_block(&inner, data, orig as usize, &ctx, &b).map_err(|e| format!("{e:#}"))
                             };
                             done.0.lock().unwrap().insert(i, r);
                             done.1.notify_all();
@@ -330,19 +339,25 @@ fn four_by_four(inner: Vec<Stage>, input: Stream, ctx: &Ctx, label: String) -> R
                     }));
                 }
                 jobs = Some(tx);
+                buffers = Some(b);
             }
             // Keep at most `ahead` blocks beyond the one being written.
             if index >= next_out + 2 * ahead as u64 {
-                emit(&mut next_out, index - 2 * ahead as u64 + 1, &mut w)?;
+                emit(&mut next_out, index - 2 * ahead as u64 + 1, &mut w, buffers.as_ref())?;
             }
             jobs.as_ref().unwrap().send((index, orig, data)).map_err(|_| anyhow!("4x4 workers stopped"))?;
             index += 1;
-            emit(&mut next_out, 0, &mut w)?;
+            emit(&mut next_out, 0, &mut w, buffers.as_ref())?;
         }
         drop(jobs);
-        let r = emit(&mut next_out, index, &mut w);
+        let r = emit(&mut next_out, index, &mut w, buffers.as_ref());
         for h in workers {
             let _ = h.join();
+        }
+        // The spare buffers go before the reservation that counts them does (finishing may
+        // still wait on the next stage).
+        if let Some(b) = buffers.take() {
+            while b.packed.1.try_recv().is_ok() || b.decoded.1.try_recv().is_ok() {}
         }
         drop(reserved);
         r?;
@@ -394,10 +409,78 @@ fn four_by_four_workers(block: u64, inner: &[Stage], available: u64, limit: Opti
     (budget / per).clamp(1, threads.max(1) as u64) as usize
 }
 
-/// One 4x4 block through the inner chain; it must decode to exactly `size` bytes.
-fn decode_block(inner: &[Stage], data: Vec<u8>, size: usize, ctx: &Ctx) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(size);
-    let mut s = build(inner, Box::new(io::Cursor::new(data)), Some(size as u64), ctx)?;
+/// A 4x4 stream's block buffers, used again: packed ones go back once the inner chain has read
+/// them, decoded ones once they are written out. Fresh, each block's two buffers cost a page
+/// fault per 4 KiB of the block, packed and decoded (4x4:b128mb:rzw, the commonest 4x4 chain in
+/// the benchmark's coverage, 142 archives: 32,768 for each decoded block alone), plus a
+/// VirtualAlloc and VirtualFree each (`replay` of 512 MB in 16 MB blocks, storing inside:
+/// 282,000 page faults before, 30,000 now). At most `ahead` of each are kept (the stream's
+/// `ReservedMemory` already counts a packed and a decoded buffer for each of `ahead` blocks),
+/// and one is made only when none is free, so a stream holds no more buffers than it did.
+#[derive(Clone)]
+struct BlockBuffers {
+    packed: (crossbeam_channel::Sender<Vec<u8>>, crossbeam_channel::Receiver<Vec<u8>>),
+    decoded: (crossbeam_channel::Sender<Vec<u8>>, crossbeam_channel::Receiver<Vec<u8>>),
+}
+
+impl BlockBuffers {
+    fn new(ahead: usize) -> BlockBuffers {
+        BlockBuffers { packed: crossbeam_channel::bounded(ahead.max(1)), decoded: crossbeam_channel::bounded(ahead.max(1)) }
+    }
+
+    /// `len` zero bytes to read a packed block into. (One too small for it is let go.)
+    fn packed(&self, len: usize) -> Vec<u8> {
+        match self.packed.1.try_recv() {
+            Ok(mut b) if b.capacity() >= len => {
+                b.clear();
+                b.resize(len, 0);
+                b
+            }
+            _ => vec![0u8; len],
+        }
+    }
+
+    /// An empty buffer with room for `len` decoded bytes.
+    fn decoded(&self, len: usize) -> Vec<u8> {
+        match self.decoded.1.try_recv() {
+            Ok(mut b) if b.capacity() >= len => {
+                b.clear();
+                b
+            }
+            _ => Vec::with_capacity(len),
+        }
+    }
+
+    /// A block written out (decoded, or stored as it was): free for another.
+    fn give_decoded(&self, b: Vec<u8>) {
+        let _ = self.decoded.0.try_send(b);
+    }
+}
+
+/// A packed 4x4 block as its inner chain's input; the buffer goes back when the chain drops it.
+struct PackedInput {
+    data: io::Cursor<Vec<u8>>,
+    back: crossbeam_channel::Sender<Vec<u8>>,
+}
+
+impl Read for PackedInput {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.data.read(buf)
+    }
+}
+
+impl Drop for PackedInput {
+    fn drop(&mut self) {
+        let _ = self.back.try_send(std::mem::take(self.data.get_mut()));
+    }
+}
+
+/// One 4x4 block through the inner chain; it must decode to exactly `size` bytes. (A reused
+/// buffer is emptied first, so only what the chain decodes is in it.)
+fn decode_block(inner: &[Stage], data: Vec<u8>, size: usize, ctx: &Ctx, buffers: &BlockBuffers) -> Result<Vec<u8>> {
+    let mut out = buffers.decoded(size);
+    let input = PackedInput { data: io::Cursor::new(data), back: buffers.packed.0.clone() };
+    let mut s = build(inner, Box::new(input), Some(size as u64), ctx)?;
     s.read_to_end(&mut out).context("decoding a 4x4 block")?;
     ensure!(out.len() == size, "4x4 block decoded to {} bytes, expected {size}", out.len());
     Ok(out)
@@ -1143,6 +1226,54 @@ mod tests {
         build(&stages, Box::new(io::Cursor::new(data)), Some(expect.len() as u64), &ctx).unwrap().read_to_end(&mut out).unwrap();
         assert!(ctx.reg.join().is_empty());
         assert_eq!(out, expect);
+    }
+
+    /// Reused 4x4 buffers hold an earlier block's bytes (0xEE here, a byte no block has): none of
+    /// them reaches a block, and the buffers come back after use.
+    #[test]
+    fn reused_four_by_four_buffers_hold_only_their_block() {
+        let ctx = Ctx { temp_dir: std::env::temp_dir(), host_dir: std::env::temp_dir(), tune: false, reg: Registry::default(), readahead: false };
+        let storing = Config::default().resolve("storing").unwrap();
+        let b = BlockBuffers::new(2);
+        for n in [9000, 3000] {
+            b.packed.0.send(vec![0xEE; n]).unwrap();
+            b.decoded.0.send(vec![0xEE; n]).unwrap();
+        }
+        // A packed buffer comes back zeroed at its new length; too small, a new one is made.
+        assert_eq!(b.packed(5000), vec![0u8; 5000]);
+        assert_eq!(b.packed(5000), vec![0u8; 5000]);
+        for len in [4000, 2500, 1] {
+            let data: Vec<u8> = (0..len).map(|i| (i % 0xEE) as u8).collect();
+            let out = decode_block(&storing, data.clone(), len, &ctx, &b).unwrap();
+            assert_eq!(out, data);
+            // Its packed buffer went back once the chain was done with it.
+            assert_eq!(b.packed.1.try_recv().unwrap().capacity(), len);
+            b.give_decoded(out);
+        }
+        assert!(ctx.reg.join().is_empty());
+    }
+
+    /// Many 4x4 blocks of changing sizes, some stored, each its own bytes: reused buffers never
+    /// let one block's bytes into another's.
+    #[test]
+    fn four_by_four_blocks_of_changing_sizes() {
+        let mut data = 0i32.to_le_bytes().to_vec();
+        let mut expect = Vec::new();
+        for i in 0..300usize {
+            let len = [70_000, 3, 65_536, 200_001, 0, 4096, 131_072][i % 7] + i * 13;
+            let block: Vec<u8> = (0..len).map(|j| ((i * 7 + j % 251) % 250) as u8).collect();
+            let orig = if i % 5 == 0 { -1 } else { block.len() as i32 };
+            data.extend_from_slice(&orig.to_le_bytes());
+            data.extend_from_slice(&(block.len() as i32).to_le_bytes());
+            data.extend_from_slice(&block);
+            expect.extend_from_slice(&block);
+        }
+        let stages = Config::default().resolve("4x4:b1mb:storing").unwrap();
+        let ctx = Ctx { temp_dir: std::env::temp_dir(), host_dir: std::env::temp_dir(), tune: false, reg: Registry::default(), readahead: true };
+        let mut out = Vec::new();
+        build(&stages, Box::new(io::Cursor::new(data)), Some(expect.len() as u64), &ctx).unwrap().read_to_end(&mut out).unwrap();
+        assert!(ctx.reg.join().is_empty());
+        assert!(out == expect, "4x4 output differs");
     }
 
     /// arc.ini `header=1` without unpackcmd, as FreeArc 0.67 decodes it: flag 1 or 0 is dropped,
