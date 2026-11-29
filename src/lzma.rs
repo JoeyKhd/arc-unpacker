@@ -1,6 +1,6 @@
 //! Built-in LZMA decoding for FreeArc's "lzma:..." method (raw LZMA1 stream, no header).
 
-use crate::method::{Method, parse_size};
+use crate::method::Method;
 use anyhow::{Context, Result};
 use std::io::{BufRead, Read, Write};
 
@@ -13,20 +13,38 @@ pub struct LzmaParams {
 }
 
 impl LzmaParams {
-    /// Reads dictionary size ("d1m" or a bare "64m") and lc/lp/pb from the method params.
-    /// Encoder-only options (mf, fb, mc, a, ...) are ignored.
+    /// Reads the dictionary size and lc/lp/pb from the method params, the way FreeArc's
+    /// parse_LZMA does (Compression/LZMA2/C_LZMA.cpp): `d<mem>` is the dictionary, `h<mem>` the
+    /// hash size; a parameter without a name is a match finder (`bt4`, `hc4`, ...), else a plain
+    /// number, which is the fast bytes (FreeArc writes its methods as `lzma:16mb:normal:bt4:32`),
+    /// else a size, which is the dictionary. Encoder-only options (a, fb, mc, mf, fast, max, ...)
+    /// are ignored. (Reading the fast bytes as the dictionary made every match past 4 KB "dist
+    /// overflow": Cricket 19's bigger archive directories.)
     pub fn from_method(m: &Method) -> Self {
         let mut p = LzmaParams { dict: 64 << 20, lc: 3, lp: 0, pb: 2 };
+        let set_dict = |p: &mut LzmaParams, v: u64| p.dict = v.clamp(4096, u32::MAX as u64) as u32;
         for param in &m.params {
             let lower = param.to_ascii_lowercase();
-            if let Some(v) = lower.strip_prefix("lc").and_then(|v| v.parse().ok()) {
+            let param = lower.strip_prefix('*').unwrap_or(&lower);
+            let int = |s: &str| (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u32>().ok()).flatten();
+            if let Some(v) = param.strip_prefix('d') {
+                if let Some(v) = freearc_mem(v) {
+                    set_dict(&mut p, v);
+                }
+            } else if param.strip_prefix('h').is_some_and(|v| freearc_mem(v).is_some()) {
+                // the hash size
+            } else if ["a", "fb", "mc", "mf"].iter().any(|k| param.starts_with(k)) {
+                // encoder-only
+            } else if let Some(v) = param.strip_prefix("lc").and_then(int) {
                 p.lc = v;
-            } else if let Some(v) = lower.strip_prefix("lp").and_then(|v| v.parse().ok()) {
+            } else if let Some(v) = param.strip_prefix("lp").and_then(int) {
                 p.lp = v;
-            } else if let Some(v) = lower.strip_prefix("pb").and_then(|v| v.parse().ok()) {
+            } else if let Some(v) = param.strip_prefix("pb").and_then(int) {
                 p.pb = v;
-            } else if let Some(v) = lower.strip_prefix('d').and_then(parse_size).or_else(|| parse_size(&lower)) {
-                p.dict = v.clamp(4096, u32::MAX as u64) as u32;
+            } else if ["fastest", "fast", "normal", "max", "ultra"].contains(&param) || MATCH_FINDERS.contains(&param) || int(param).is_some() {
+                // a preset, a match finder, or the fast bytes
+            } else if let Some(v) = freearc_mem(param) {
+                set_dict(&mut p, v);
             }
         }
         p
@@ -37,6 +55,28 @@ impl LzmaParams {
         let props = ((self.pb * 5 + self.lp) * 9 + self.lc) as u8;
         let d = self.dict.to_le_bytes();
         [props, d[0], d[1], d[2], d[3]]
+    }
+}
+
+/// FreeArc's LZMA match finders (kMatchFinderIDs).
+const MATCH_FINDERS: [&str; 5] = ["bt2", "bt3", "bt4", "hc4", "ht4"];
+
+/// A memory size as FreeArc's parseMem reads it: digits, then `b`, `k`, `m` or `g` (what follows
+/// is ignored: `16mb`), or `^` or nothing: a power of two (`d24` is 16 MB). An optional `=` first.
+fn freearc_mem(s: &str) -> Option<u64> {
+    let s = s.strip_prefix('=').unwrap_or(s);
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    if s.is_empty() {
+        return None;
+    }
+    let n: u64 = if digits == 0 { 0 } else { s[..digits].parse().ok()? };
+    match s.as_bytes().get(digits) {
+        Some(b'b') => Some(n),
+        Some(b'k') => n.checked_mul(1 << 10),
+        Some(b'm') => n.checked_mul(1 << 20),
+        Some(b'g') => n.checked_mul(1 << 30),
+        Some(b'^') | None => (n < 64).then(|| 1u64 << n),
+        _ => None,
     }
 }
 
@@ -81,6 +121,29 @@ fn decode_reference(params: &LzmaParams, input: &mut impl BufRead, output: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn params(method: &str) -> LzmaParams {
+        LzmaParams::from_method(&crate::method::parse_chain(method)[0])
+    }
+
+    #[test]
+    fn method_params_read_as_freearc_reads_them() {
+        // FreeArc's own spelling: the trailing number is the fast bytes, not the dictionary.
+        let p = params("lzma:16mb:normal:bt4:32");
+        assert_eq!((p.dict, p.lc, p.lp, p.pb), (16 << 20, 3, 0, 2));
+        let p = params("lzma:96mb:h64mb:max:bt4:128:mc16:pb0:lc8:lp0");
+        assert_eq!((p.dict, p.lc, p.lp, p.pb), (96 << 20, 8, 0, 0));
+        // FitGirl's spelling.
+        let p = params("lzma:ultra:512m:a2:mfbt4:fb1024:mc10000:lc8");
+        assert_eq!((p.dict, p.lc), (512 << 20, 8));
+        assert_eq!(params("lzma:a1:mfbt4:d32m:fb32:mc32:lc3:lp0:pb2").dict, 32 << 20);
+        // d and a bare size without a unit: a power of two. hc4 is a match finder, not a hash.
+        assert_eq!(params("lzma:d24").dict, 16 << 20);
+        assert_eq!(params("lzma:hc4:fast:24m").dict, 24 << 20);
+        assert_eq!(params("lzma:fast").dict, 64 << 20);
+        assert_eq!(freearc_mem("=8k"), Some(8192));
+        assert_eq!(freearc_mem("x"), None);
+    }
 
     #[test]
     fn matches_the_previous_decoder() {
