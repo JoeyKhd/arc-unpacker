@@ -468,6 +468,15 @@ impl Read for PackedInput {
         self.data.read(buf)
     }
 
+    // The Cursor's own: a `storing` inner chain reads the block with one read_to_end, which
+    // std's default would do in growing pieces, zero-filling each before copying into it.
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+        self.data.read_to_end(buf)
+    }
+
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.data.read_exact(buf)
+    }
 }
 
 impl Drop for PackedInput {
