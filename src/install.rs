@@ -2383,14 +2383,24 @@ impl ScriptRunner<'_> {
         let blockers: Vec<(usize, String)> = self.overlapped.iter().filter_map(|o| Some((o.n, o.touches.conflict(&touches)?))).collect();
         let ns: Vec<usize> = blockers.iter().map(|b| b.0).collect();
         let full = self.overlapped.len() >= limit;
+        // Copies of one tool may run one per CPU (32 xdelta3s, each with its 64 MB source
+        // window; builder.exe streams, 5 MB for an 805 MB file): beside others, a step starts
+        // only while RAM is free, 2 GB and an eighth of it, as early extractions use it too.
+        let roomy = || {
+            let (free, total) = crate::guard::memory();
+            free >= (2u64 << 30).max(total / 8)
+        };
+        let short = !self.overlapped.is_empty() && !roomy();
         let waited = std::time::Instant::now();
-        self.wait_overlapped(|r| r.overlapped.len() < limit && r.overlapped.iter().all(|o| !ns.contains(&o.n)))?;
+        self.wait_overlapped(|r| r.overlapped.is_empty() || (r.overlapped.len() < limit && r.overlapped.iter().all(|o| !ns.contains(&o.n)) && roomy()))?;
         let secs = waited.elapsed().as_secs_f64();
         if let Some((_, path)) = blockers.first() {
             let file = path.rsplit('\\').next().unwrap_or(path);
             events::info(self.sink, format!("step {} waited {secs:.1}s for {} ({file})", self.n, steps_list(&ns)));
         } else if full && secs >= 0.1 {
             events::info(self.sink, format!("step {} waited {secs:.1}s for a free CPU ({limit} steps running)", self.n));
+        } else if short && secs >= 0.1 {
+            events::info(self.sink, format!("step {} waited {secs:.1}s for free memory", self.n));
         }
         let child = self.spawn(program, args, dir)?;
         let cpu = crate::perf::CpuJob::track(&child);
