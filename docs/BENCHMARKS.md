@@ -74,6 +74,7 @@
 | Hozy | 5.2 GB | 2 min 31 s | 1 min 15 s | **2.0×** | 1.0.7 |
 | Resident Evil 2 | 18.5 GB | 7 min 02 s | 3 min 31 s | **2.0×** | 1.0.7 |
 | The Blood of Dawnwalker | 48.6 GB | 8 min 12 s | 4 min 11 s | **2.0×** | 1.0.7 |
+| BRAVELY DEFAULT FLYING FAIRY HD Remaster | 4.6 GB | 2 min 46 s | 1 min 27 s | **1.9×** | 1.0.10 |
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 37 s | **1.9×** | 1.0.7 |
 | Goat Simulator 3 | 5.5 GB | 3 min 18 s | 1 min 47 s | **1.9×** | 1.0.7 |
 | Need for Speed - Payback [FitGirl HV Repack] | 14.3 GB | 2 min 33 s | 1 min 22 s | **1.9×** | 1.0.7 |
@@ -166,7 +167,6 @@
 | Forza Horizon 4 | 45.3 GB | – | – | – | |
 | Mortal Kombat 1: Khaos Reigns Kollection | 93.7 GB | – | – | – | |
 | Assassin's Creed IV: Black Flag (Jackdaw Edition) | 4.9 GB | – | – | – | |
-| BRAVELY DEFAULT FLYING FAIRY HD Remaster | 3.6 GB | – | – | – | |
 | FIFA 22 | 39.0 GB | – | – | – | |
 | The Lord of the Rings: War in the North | 7.4 GB | – | – | – | |
 | Mixtape | 8.5 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 123 measured** | | **743 min 21 s** | **424 min 21 s** | **1.8×** | |
+| **All 124 measured** | | **746 min 07 s** | **425 min 48 s** | **1.8×** | |
