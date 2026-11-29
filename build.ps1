@@ -22,7 +22,8 @@ if (-not (rustup target list --installed | Select-String -SimpleMatch 'i686-pc-w
 Invoke-Cargo build --release --bin cls-host
 Invoke-Cargo build --release --target i686-pc-windows-msvc --bin cls-host --bin unarc-host
 
-$embed = Join-Path $PSScriptRoot "$td\embed"
+# (Combine, not Join-Path: CARGO_TARGET_DIR may be an absolute path.)
+$embed = [IO.Path]::Combine($PSScriptRoot, $td, 'embed')
 New-Item -ItemType Directory -Force $embed -ErrorAction Stop | Out-Null
 Copy-Item $td\release\cls-host.exe "$embed\cls-host-x64.exe" -Force -ErrorAction Stop
 Copy-Item $td\i686-pc-windows-msvc\release\cls-host.exe "$embed\cls-host-x86.exe" -Force -ErrorAction Stop
