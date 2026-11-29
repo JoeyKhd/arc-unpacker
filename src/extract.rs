@@ -1567,7 +1567,11 @@ fn write_file(job: &FileJob, overwrite: bool, checksum: Checksum, expected: Opti
     if job.size > 0 {
         file.set_len(job.size)?; // reserve space up front: fewer fragments, early "disk full"
     }
-    let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+    // Each chunk goes straight to the file: all but a file's last are CHUNK bytes, so a 1 MiB
+    // BufWriter (it writes bigger pieces through) only ever held the last piece, in a fresh
+    // 1 MiB buffer per file (VirtualAlloc, page faults, VirtualFree), for the same one write.
+    // (FS17 setup-fitgirl-03 extracted, 1,039 files: 209,000 page faults with it, 146,000 without.)
+    let mut w = &file;
     let mut h = checksum.hasher();
     let mut m = expected.map(|_| md5::Context::new());
     let mut written = 0u64;
@@ -1582,7 +1586,6 @@ fn write_file(job: &FileJob, overwrite: bool, checksum: Checksum, expected: Opti
         pool.give(chunk);
     }
     ensure!(written == job.size, "only {written} of {} bytes arrived", job.size);
-    let file = w.into_inner().map_err(|e| e.into_error())?;
     let _ = file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(job.mtime as u64));
     let crc = h.finalize();
     ensure!(!verify || crc == job.crc, "CRC mismatch (got {crc:08x}, want {:08x})", job.crc);
