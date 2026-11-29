@@ -83,6 +83,7 @@
 | Revenge of the Mage | 6.1 GB | 3 min 45 s | 1 min 57 s | **1.9×** | 1.0.7 |
 | Spider-man Remastered | 50.9 GB | 12 min 46 s | 6 min 38 s | **1.9×** | 1.0.11 |
 | Witch Cabin Cleanup | 2.4 GB | 39 s | 21 s | **1.9×** | 1.0.7 |
+| Assassins's Creed 4 - Black Flag | 9.3 GB | 9 min 48 s | 5 min 19 s | **1.8×** | 1.0.11 |
 | Car Mechanic Simulator 2021 | 10.8 GB | 7 min 40 s | 4 min 11 s | **1.8×** | 1.0.5 |
 | Fran Bow | 0.9 GB | 1 min 59 s | 1 min 06 s | **1.8×** | 1.0.7 |
 | Frontier Paladin | 8.7 GB | 5 min 15 s | 2 min 51 s | **1.8×** | 1.0.7 |
@@ -166,7 +167,6 @@
 | The Last of Us: Part II | 48.6 GB | – | – | – | |
 | Forza Horizon 4 | 45.3 GB | – | – | – | |
 | Mortal Kombat 1: Khaos Reigns Kollection | 93.7 GB | – | – | – | |
-| Assassin's Creed IV: Black Flag (Jackdaw Edition) | 4.9 GB | – | – | – | |
 | FIFA 22 | 39.0 GB | – | – | – | |
 | The Lord of the Rings: War in the North | 7.4 GB | – | – | – | |
 | Mixtape | 8.5 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 126 measured** | | **767 min 44 s** | **432 min 18 s** | **1.8×** | |
+| **All 127 measured** | | **777 min 32 s** | **437 min 38 s** | **1.8×** | |
