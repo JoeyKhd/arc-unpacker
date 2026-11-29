@@ -242,6 +242,11 @@ pub fn map_listed_tool(path: &Path) -> bool {
 /// None unless the whole map is exactly that, with plain ASCII names that aren't empty (builder
 /// opens them with the ANSI fopen, whose code page would decide other names).
 pub fn builder_map_names(map: &[u8]) -> Option<Vec<String>> {
+    Some(builder_map_entries(map)?.into_iter().map(|(name, _)| name).collect())
+}
+
+/// `builder_map_names` with each file's offset in the output (little-endian, as the u32 count).
+pub fn builder_map_entries(map: &[u8]) -> Option<Vec<(String, u64)>> {
     let count = u32::from_le_bytes(map.get(..4)?.try_into().ok()?) as usize;
     let (mut pos, mut out) = (4, Vec::new());
     for _ in 0..count {
@@ -250,11 +255,10 @@ pub fn builder_map_names(map: &[u8]) -> Option<Vec<String>> {
         if name.is_empty() || !name.is_ascii() {
             return None;
         }
-        out.push(String::from_utf8(name.to_vec()).ok()?);
-        pos += len + 1 + 8;
-        if pos > map.len() {
-            return None;
-        }
+        let at = pos + len + 1;
+        let offset = u64::from_le_bytes(map.get(at..at + 8)?.try_into().ok()?);
+        out.push((String::from_utf8(name.to_vec()).ok()?, offset));
+        pos = at + 8;
     }
     (pos == map.len()).then_some(out)
 }
@@ -1655,6 +1659,11 @@ mod tests {
             two.extend(at.to_le_bytes());
         }
         assert_eq!(builder_map_names(&two), Some(vec!["143\\FAAN_chunk\\.101.dat ".to_string(), "031\\x.dat".to_string()]));
+        // With their offsets in the output.
+        assert_eq!(builder_map_entries(quick), Some(vec![("QuickSFV.EXE".to_string(), 32)]));
+        let entries = builder_map_entries(&two).unwrap();
+        assert_eq!(entries.iter().map(|e| e.1).collect::<Vec<_>>(), [40, 900]);
+        assert_eq!(builder_map_entries(&two[..two.len() - 1]), None);
         // Anything else is no map: cut short, more than it lists, a count too high, an empty
         // or non-ASCII name.
         assert_eq!(builder_map_names(&two[..two.len() - 1]), None);

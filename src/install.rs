@@ -923,6 +923,7 @@ fn run_scripted(
         overlapped: Vec::new(),
         safe_tools: HashMap::new(),
         spinning: HashMap::new(),
+        volumes: HashMap::new(),
         unpatched: Default::default(),
     };
     let folders = Folders { app: target.clone(), tmp: tmp.clone(), src: abs(&opts.repack_dir), setup_exe: abs(setup_exe) };
@@ -1098,6 +1099,8 @@ struct ScriptRunner<'a> {
     /// Whether the disk under each volume a step ran on spins (`guard::seek_penalty`), by
     /// `guard::volume_of`'s name, asked once per volume (see `spins`).
     spinning: HashMap<String, bool>,
+    /// Each folder's volume (`guard::volume_of`), asked once per folder (see `volume`).
+    volumes: HashMap<PathBuf, Option<String>>,
     /// Game files RTPatch steps couldn't find on this PC, as they were before (see
     /// `note_unpatchable`).
     unpatched: crate::rtpatch::Unpatched,
@@ -1675,8 +1678,15 @@ fn fits(free: u64, commit: u64, total: u64, need: u64, in_flight: u64) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Disk {
     /// As much as these files hold together (a folder: the files right in it): a tool's named
-    /// files (`tool_disk`), builder.exe's listed files and X.sml, copy's sources.
+    /// files (`tool_disk`), copy's sources.
     Files(Vec<PathBuf>),
+    /// builder.exe's X: the largest offset its map gives (`end`), the biggest of the files
+    /// listed there (`last`) and X.sml (`builder_touches`). The map's files lie at their offsets
+    /// with X.sml's bytes between them (12 of Sniper Elite 3's maps rebuilt so byte for byte),
+    /// so the one at the largest offset ends last and what follows it is part of X.sml. This
+    /// reads two sizes when the step starts, not every listed file's: SE3's 403 maps list
+    /// 106,617 files, a metadata call each (10-30 us) on the thread that starts the steps.
+    Built { end: u64, last: Vec<PathBuf>, sml: PathBuf },
     /// As much as the files a `<prefix>*` wildcard may find in a folder hold (as
     /// `Touches::globs` has it: The Sims 3's `copy /b nul+037-* 037.fgp`).
     Glob(String, String),
@@ -1761,8 +1771,9 @@ fn folder_bytes(folder: &Path, keep: impl Fn(&str) -> bool) -> u64 {
 
 /// What a step may write at most (`Touches::disk`), its files looked at now; None when that
 /// isn't told. Files that aren't there count nothing (an output not made yet, or a step whose
-/// command fails without them).
-fn disk_bytes(disk: &[Disk]) -> Option<u64> {
+/// command fails without them). `volume` tells a folder's volume (`ScriptRunner::volume`, which
+/// asks each folder once) for a move.
+fn disk_bytes(disk: &[Disk], volume: &mut dyn FnMut(&Path) -> Option<String>) -> Option<u64> {
     let size = |p: &Path| match std::fs::metadata(p) {
         Ok(m) if m.is_dir() => folder_bytes(p, |_| true),
         Ok(m) => m.len(),
@@ -1771,11 +1782,17 @@ fn disk_bytes(disk: &[Disk]) -> Option<u64> {
     disk.iter().try_fold(0u64, |sum, d| {
         let bytes = match d {
             Disk::Files(files) => files.iter().fold(0u64, |a, f| a.saturating_add(size(f))),
+            Disk::Built { end, last, sml } => end.saturating_add(last.iter().map(|p| size(p)).max().unwrap_or(0)).saturating_add(size(sml)),
             Disk::Glob(folder, prefix) => folder_bytes(Path::new(folder), |name| may_match(name, prefix)),
             Disk::Hpatchz { old, diff } => hdiff_new_size(&read_head(diff, 64)).unwrap_or_else(|| size(old).saturating_add(size(diff))),
             Disk::Move { from, to } => {
-                let (a, b) = (crate::guard::volume_of(from), crate::guard::volume_of(to));
-                if a.is_some() && a == b { 0 } else { size(from) }
+                // The file stays on its folder's volume; it goes into the folder `to` names, or
+                // else into `to`'s folder.
+                let from: &Path = from;
+                let to: &Path = to;
+                let into = if to.is_dir() { to } else { to.parent().unwrap_or(to) };
+                let a = volume(from.parent().unwrap_or(from));
+                if a.is_some() && a == volume(into) { 0 } else { size(from) }
             }
             Disk::Unknown => return None,
         };
@@ -2041,7 +2058,7 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     let with = |ext: &str| PathBuf::from(format!("{}{ext}", out.display()));
     let map = with(".map");
     let bytes = std::fs::read(&map).map_err(|e| format!("reading {}: {e}", map.display()))?;
-    let names = crate::tools::builder_map_names(&bytes).ok_or_else(|| format!("{} isn't a map builder.exe reads as such", map.display()))?;
+    let entries = crate::tools::builder_map_entries(&bytes).ok_or_else(|| format!("{} isn't a map builder.exe reads as such", map.display()))?;
     // (Its program is read and settled as any tool's: see `tool_touches`. It streams, so the
     // step's floor is all it may take: `STEP_FLOOR`.)
     t.memory.push(Need::Bytes(0, Vec::new()));
@@ -2052,18 +2069,22 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     t.settled.push(touch_key(&map)?);
     t.reads.push(touch_key(&map)?);
     t.reads.push(touch_key(&with(".sml"))?);
-    // What it writes is the listed files with X.sml's bytes between them (`builder_map_names`):
-    // as much as they hold together.
-    let mut listed = vec![with(".sml")];
-    for n in names {
+    // What it writes, X, is the listed files at their offsets with X.sml's bytes between them
+    // (`tools::MAP_LISTED`), so it ends with the file at the largest offset and what of X.sml
+    // follows it: `Disk::Built`, two files' sizes, not every listed one's.
+    let end = entries.iter().map(|e| e.1).max().unwrap_or(0);
+    let mut last = Vec::new();
+    for (n, offset) in entries {
         if n.contains(['*', '?']) {
             return Err(format!("a wildcard in {}", map.display()));
         }
         let p = resolve_in(dir, &n);
         t.reads.push(touch_key(&p)?);
-        listed.push(p);
+        if offset == end {
+            last.push(p);
+        }
     }
-    t.disk.push(Disk::Files(listed));
+    t.disk.push(Disk::Built { end, last, sml: with(".sml") });
     Ok(())
 }
 
@@ -2904,9 +2925,9 @@ impl ScriptRunner<'_> {
             events::info(self.sink, format!("step {} waited {secs:.1}s for a free CPU ({limit} steps running)", self.n));
         }
         // What it may write, and where (for the disk below): told from its files now, as its
-        // memory is.
-        let volume = crate::guard::volume_of(dir);
-        let writes = disk_bytes(&touches.disk).unwrap_or(u64::MAX);
+        // memory is. (A few metadata calls; each folder's volume is asked once.)
+        let volume = self.volume(dir);
+        let writes = disk_bytes(&touches.disk, &mut |p: &Path| self.volume(p)).unwrap_or(u64::MAX);
         // On a spinning disk, one step with big files at a time (`seek_room`).
         let heavy = heavy_step(writes, || volume.as_deref().is_some_and(|v| self.spins(v)));
         let one_big = |r: &Self| seek_room(heavy, volume.as_deref(), r.overlapped.iter().map(|o| (o.volume.as_deref(), o.heavy)));
@@ -2965,16 +2986,22 @@ impl ScriptRunner<'_> {
         // spare nothing changes. Early extractions write beside the game folder meanwhile
         // (`staging_dir`, started after any step, and not short of room themselves): what they
         // may still write there counts as written, else the room this step was let in by would
-        // be theirs later. (Only asked with steps in flight: without, it starts anyway.)
-        let early = if self.overlapped.is_empty() {
+        // be theirs later. (These, and free space, are asked only with steps in flight: without,
+        // it starts anyway; the staging folder's volume only with early extractions to come.)
+        let early = if self.overlapped.is_empty() { 0 } else { self.early_bytes() };
+        let early = if early == 0 {
             0
         } else {
-            let staging = crate::guard::volume_of(&staging_dir(&self.app));
-            if staging.is_none() || volume.is_none() || staging == volume { self.early_bytes() } else { 0 }
+            let staging_folder = staging_dir(&self.app);
+            let staging = self.volume(&staging_folder);
+            if staging.is_none() || volume.is_none() || staging == volume { early } else { 0 }
         };
         let space = {
             let (dir, volume) = (dir.to_path_buf(), volume.clone());
-            move |r: &Self| disk_room(crate::guard::free_space(&dir), early, volume.as_deref(), writes, r.overlapped.iter().map(|o| (o.volume.as_deref(), o.disk)))
+            move |r: &Self| {
+                r.overlapped.is_empty()
+                    || disk_room(crate::guard::free_space(&dir), early, volume.as_deref(), writes, r.overlapped.iter().map(|o| (o.volume.as_deref(), o.disk)))
+            }
         };
         if !space(self) {
             let there = |o: &Overlapped| o.volume.is_none() || volume.is_none() || o.volume == volume;
@@ -3035,6 +3062,18 @@ impl ScriptRunner<'_> {
             sum = sum.saturating_add(early_left(p.bytes, p.handle.is_some(), written));
         }
         sum
+    }
+
+    /// The volume `folder` is on (`guard::volume_of`), asked once per folder: each call walks the
+    /// path (GetVolumePathNameW) and asks the mount manager (GetVolumeNameForVolumeMountPointW),
+    /// and the steps of a script run in a few folders, whose volumes don't change while it runs.
+    fn volume(&mut self, folder: &Path) -> Option<String> {
+        if let Some(v) = self.volumes.get(folder) {
+            return v.clone();
+        }
+        let v = crate::guard::volume_of(folder);
+        self.volumes.insert(folder.to_path_buf(), v.clone());
+        v
     }
 
     /// Whether the disk under `volume` spins (`guard::seek_penalty`), asked once per volume and
@@ -4197,7 +4236,7 @@ mod tests {
         let dir = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
         let d = dir.to_string_lossy().into_owned();
         let write = |name: &str, len: usize| std::fs::write(dir.join(name), vec![0u8; len]).unwrap();
-        let disk = |program: &str, args: &str| disk_bytes(&touches(program, args, &d).unwrap().disk);
+        let disk = |program: &str, args: &str| disk_bytes(&touches(program, args, &d).unwrap().disk, &mut |p: &Path| crate::guard::volume_of(p));
         // Batman: Arkham City's xdelta3 steps write about their source and delta (X.usm); the
         // dels after write nothing.
         write("X.mpg", 3000);
@@ -4221,18 +4260,22 @@ mod tests {
         assert_eq!(hdiff_new_size(b"HDIFF13&lzma\0\x81"), None, "cut short");
         assert_eq!(hdiff_new_size(b"HDIFF13&lzma"), None);
         assert_eq!(hdiff_new_size(b"HDIFFSF20&\0\x05"), None);
-        // builder.exe: its listed files and X.sml.
-        let mut map = 2u32.to_le_bytes().to_vec();
-        for f in ["a.dat", "b.dat"] {
+        // builder.exe: its map's largest offset, the biggest file listed there and X.sml (the
+        // files lie at their offsets with X.sml's bytes between them: here a.dat, 5 of o.sml's
+        // bytes, b.dat and its last 5, 310 bytes). An empty file at the same offset counts no
+        // more; a listed file that isn't there isn't looked at.
+        let mut map = 4u32.to_le_bytes().to_vec();
+        for (f, at) in [("a.dat", 0u64), ("gone.dat", 50), ("e.dat", 105), ("b.dat", 105)] {
             map.extend(f.as_bytes());
             map.push(0);
-            map.extend(0u64.to_le_bytes());
+            map.extend(at.to_le_bytes());
         }
         std::fs::write(dir.join("o.map"), map).unwrap();
         write("a.dat", 100);
+        write("e.dat", 0);
         write("b.dat", 200);
         write("o.sml", 10);
-        assert_eq!(disk(CMD, r" /C C:\Run\tmp\_Redist\builder.exe o&&del o.map&&del o.sml"), Some(310));
+        assert_eq!(disk(CMD, r" /C C:\Run\tmp\_Redist\builder.exe o&&del o.map&&del o.sml"), Some(105 + 200 + 10));
         // copy: its sources (a+b's parts, the files a name* wildcard finds); del, ren, rd, md and
         // a move within the volume: nothing.
         write("037-1", 1000);
@@ -4253,7 +4296,27 @@ mod tests {
         assert_eq!(tool_disk(Memory::Lzma, &words(&["e", "a.dat", "b"]), 1, &dir), Disk::Files(vec![dir.join("a.dat"), dir.join("b")]));
         assert_eq!(tool_disk(Memory::Files, &words(&["-d", "a", "b"]), 0, &dir), Disk::Unknown);
         assert_eq!(tool_disk(Memory::Files, &words(&["-12", "a", "b"]), 0, &dir), Disk::Files(vec![dir.join("a"), dir.join("b")]));
-        assert_eq!(disk_bytes(&[Disk::Files(vec![dir.join("a.dat")]), Disk::Unknown]), None);
+        assert_eq!(disk_bytes(&[Disk::Files(vec![dir.join("a.dat")]), Disk::Unknown], &mut |p: &Path| crate::guard::volume_of(p)), None);
+        // A move counts its file only to another volume, told by folder (asked of the caller,
+        // which asks each once): the file's, and the folder it goes into, `to` itself when that
+        // is a folder.
+        let mv = |from: &str, to: PathBuf| vec![Disk::Move { from: dir.join(from), to }];
+        let mut asked: Vec<PathBuf> = Vec::new();
+        let same = disk_bytes(
+            &mv("a.dat", dir.join("f.dat")),
+            &mut |p: &Path| {
+                asked.push(p.to_path_buf());
+                Some("C:".to_string())
+            },
+        );
+        assert_eq!(same, Some(0));
+        assert_eq!(asked, [dir.clone(), dir.clone()]);
+        std::fs::create_dir_all(dir.join("sub3")).unwrap();
+        let other = |p: &Path| Some((if p == dir.as_path() { "C:" } else { "D:" }).to_string());
+        assert_eq!(disk_bytes(&mv("a.dat", dir.join("sub3")), &mut |p: &Path| other(p)), Some(100));
+        assert_eq!(disk_bytes(&mv("a.dat", dir.join("sub3").join("g.dat")), &mut |p: &Path| other(p)), Some(100));
+        assert_eq!(disk_bytes(&mv("a.dat", dir.join("h.dat")), &mut |p: &Path| other(p)), Some(0));
+        assert_eq!(disk_bytes(&mv("a.dat", dir.join("h.dat")), &mut |_: &Path| None::<String>), Some(100), "volumes not told");
 
         // The gate. Batman's steps of 700 MB each on a disk with 1.5 GB to spare beyond what
         // the archives unpacked: one at a time, as before b53fdfb; with 100 GB free, all side by
