@@ -1401,6 +1401,10 @@ fn step_touches(
     if is_batch(program) {
         return Err("a batch file".into());
     }
+    // A program's runtime reads \" as a quote inside a word: its words wouldn't be these.
+    if args.contains("\\\"") {
+        return Err("a backslash before a quote".into());
+    }
     let mut t = Touches::default();
     if !program.file_name().is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe")) {
         // A program run directly, as AC4 runs its cls-pzlib.dll steps between the x.exe steps
@@ -1424,7 +1428,7 @@ fn step_touches(
         let (cmd, rest) = words.split_first().ok_or("an empty command")?;
         const BUILTINS: [&str; 10] = ["del", "erase", "move", "copy", "ren", "rename", "rd", "rmdir", "md", "mkdir"];
         if BUILTINS.contains(&cmd.to_ascii_lowercase().as_str()) {
-            file_words(&mut t, rest, dir)?;
+            builtin_touches(&mut t, &cmd.to_ascii_lowercase(), rest, dir)?;
         } else {
             tool_touches(&mut t, &resolve_in(dir, cmd), rest, dir, kind)?;
         }
@@ -1443,20 +1447,40 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
     // waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or deletes
     // the program still meets it.
     t.reads.push(touch_key(tool)?);
-    file_words(t, args.get(skip..).unwrap_or_default(), dir)
+    // Every other word that isn't a switch counts as a file it changes, as the tool sees it:
+    // the whole word (a tool doesn't split `a+b.dat`).
+    for w in args.get(skip..).unwrap_or_default() {
+        let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
+        if !switch && !w.eq_ignore_ascii_case("nul") {
+            t.writes.push(touch_key(&resolve_in(dir, w))?);
+        }
+    }
+    Ok(())
 }
 
-/// Every word that isn't a switch counts as a file or folder it changes: a folder can be named
-/// "04" (Sleeping Dogs' `rd /q /s 04`).
-fn file_words(t: &mut Touches, words: &[String], dir: &Path) -> Result<(), String> {
-    for w in words {
-        let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
-        if switch || w.eq_ignore_ascii_case("nul") {
-            continue;
+/// Adds what one of cmd's del/erase/move/copy/ren/rd/md (`cmd`, lowercase) touches. Every word
+/// that isn't a switch counts as a file or folder it changes: a folder can be named "04"
+/// (Sleeping Dogs' `rd /q /s 04`); copy's `a+b` names a, b (and a+b). Switches start with /
+/// (a word starting with - is a file to cmd). Not `del /s`, which deletes the name in every
+/// subfolder too. ren's new name is in the old one's folder.
+fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> Result<(), String> {
+    let (switches, files): (Vec<&String>, Vec<&String>) = words.iter().partition(|w| w.starts_with('/'));
+    if matches!(cmd, "del" | "erase") && switches.iter().any(|s| s.eq_ignore_ascii_case("/s")) {
+        return Err(format!("{cmd} /s reaches into every subfolder"));
+    }
+    if files.iter().any(|w| w.contains('/')) {
+        return Err(format!("{cmd} with a / inside a word (cmd may take it for a switch)"));
+    }
+    for w in &files {
+        for part in std::iter::once(w.as_str()).chain(w.split('+').filter(|p| p.len() < w.len())) {
+            if !part.is_empty() && !part.eq_ignore_ascii_case("nul") {
+                t.writes.push(touch_key(&resolve_in(dir, part))?);
+            }
         }
-        for part in w.split('+').filter(|p| !p.is_empty()) {
-            t.writes.push(touch_key(&resolve_in(dir, part))?);
-        }
+    }
+    if let (true, [old, new]) = (matches!(cmd, "ren" | "rename"), files.as_slice()) {
+        let old = resolve_in(dir, old);
+        t.writes.push(touch_key(&old.parent().unwrap_or(dir).join(new))?);
     }
     Ok(())
 }
@@ -3327,6 +3351,16 @@ mod tests {
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x3.exe a.x3", dir).unwrap_err(), "x3.exe isn't known to touch only the files it is given");
         assert_eq!(steps_list(&[86]), "step 86");
         assert_eq!(steps_list(&[85, 86]), "steps 85, 86");
+        // What cmd's builtins really touch: a word starting with - is a file to them; ren's new
+        // name is in the old one's folder; del /s reaches into subfolders.
+        assert_eq!(touches(CMD, r" /C del /f /q -x.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\-x.dat"]);
+        assert_eq!(touches(CMD, r" /C ren sub\a.dat b.dat", dir).unwrap().writes, [r"c:\ab\2-a\inner_\sub\a.dat", r"c:\ab\2-a\inner_\b.dat", r"c:\ab\2-a\inner_\sub\b.dat"]);
+        assert_eq!(touches(CMD, r" /C del /s /q a.dat", dir).unwrap_err(), "del /s reaches into every subfolder");
+        assert!(touches(CMD, r" /C del sub/a.dat", dir).is_err());
+        assert_eq!(touches(CMD, r" /C copy /b a+b c", dir).unwrap().writes, [r"c:\ab\2-a\inner_\a+b", r"c:\ab\2-a\inner_\a", r"c:\ab\2-a\inner_\b", r"c:\ab\2-a\inner_\c"]);
+        // A tool gets the whole word, and its runtime's \" isn't cmd's.
+        assert_eq!(touches(CMD, r" /C C:\Run\tmp\x.exe -d -s old+1.dat d n", dir).unwrap().writes, [r"c:\ab\2-a\inner_\old+1.dat", r"c:\ab\2-a\inner_\d", r"c:\ab\2-a\inner_\n"]);
+        assert_eq!(touches(r"C:\Run\tmp\x.exe", r#" -d -s "a\" b c"#, dir).unwrap_err(), "a backslash before a quote");
         // An 8.3 name may be another name of a file another step names in full.
         assert_eq!(touches(CMD, r" /C del DATAPC~1.FOR", dir).unwrap_err(), r"C:\ab\2-a\inner_\DATAPC~1.FOR may be a short (8.3) name");
         assert!(touches(CMD, r" /C del x", r"C:\PROGRA~1\Game").is_err());
