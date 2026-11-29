@@ -103,7 +103,6 @@
 | 771 - Smile and Work | 0.7 GB | 24 s | 17 s | **1.4×** | 1.0.7 |
 | Bloodborne | 15.1 GB | 10 min 44 s | 7 min 32 s | **1.4×** | 1.0.7 |
 | Red Dead Redemption | 6.4 GB | 5 min 18 s | 3 min 42 s | **1.4×** | 1.0.5 |
-| RimWorld | 0.5 GB | 1 min 03 s | 46 s | **1.4×** | 1.0.8-dev |
 | 007 First Light | 38.8 GB | 14 min 02 s | 10 min 50 s | **1.3×** | 1.0.7 |
 | BrokenLore - DON'T LIE | 4.7 GB | 2 min 57 s | 2 min 21 s | **1.3×** | 1.0.7 |
 | Dune - Awakening | 24.2 GB | 15 min 48 s | 12 min 25 s | **1.3×** | 1.0.7 |
@@ -113,6 +112,7 @@
 | Metal Gear Solid V - TPP | 11.6 GB | 8 min 13 s | 6 min 33 s | **1.3×** | 1.0.7 |
 | Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
+| RimWorld | 0.5 GB | 1 min 03 s | 49 s | **1.3×** | 1.0.9 |
 | Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 119 measured** | | **696 min 32 s** | **397 min 13 s** | **1.8×** | |
+| **All 119 measured** | | **696 min 32 s** | **397 min 16 s** | **1.8×** | |
