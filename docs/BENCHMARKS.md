@@ -46,6 +46,7 @@
 | Halls of Torment | 0.9 GB | 34 s | 14 s | **2.5×** | 1.0.7 |
 | Stardew Valley | 0.4 GB | 36 s | 15 s | **2.5×** | 1.0.7 |
 | Ticket to Ride | 0.7 GB | 45 s | 18 s | **2.5×** | 1.0.7 |
+| Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 5 min 23 s | **2.4×** | 1.0.10-dev |
 | Farming Simulator 22 | 20.7 GB | 8 min 40 s | 3 min 37 s | **2.4×** | 1.0.7 |
 | Mad Max | 4.0 GB | 7 min 11 s | 2 min 59 s | **2.4×** | 1.0.7 |
 | Persona 3 Reload | 12.3 GB | 3 min 38 s | 1 min 31 s | **2.4×** | 1.0.7 |
@@ -115,7 +116,6 @@
 | Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
 | RimWorld | 0.5 GB | 1 min 03 s | 49 s | **1.3×** | 1.0.9 |
-| Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
 | One More Night | 9.6 GB | 6 min 00 s | 4 min 51 s | **1.2×** | 1.0.9 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 122 measured** | | **740 min 38 s** | **430 min 30 s** | **1.7×** | |
+| **All 122 measured** | | **740 min 38 s** | **424 min 30 s** | **1.7×** | |
