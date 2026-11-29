@@ -1,0 +1,27 @@
+# Dependabot: once a month, new versions of the Rust crates and of the actions CI uses. Security
+# alerts and security fixes are turned on in the repository's settings and come in as they appear.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "⬆️"
+    groups:
+      crates:
+        update-types: [minor, patch]
+    ignore:
+      # Pinned on purpose, because installs must stay byte-identical: the LZ4 stand-in must compress
+      # exactly as FitGirl's LZ4 1.9.4 tool does (commit 3d9d276), and ISDone's 7z archives are
+      # unpacked by this exact sevenz-rust2 (commit a4cdb41). Bump them only by hand, with a
+      # byte-identical check of the repacks that use them.
+      - dependency-name: lz4-sys
+      - dependency-name: sevenz-rust2
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "⬆️"
