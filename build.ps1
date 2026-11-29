@@ -49,4 +49,11 @@ Copy-Item $td\release\arc-unpack.exe $OutDir -Force -ErrorAction Stop
 Copy-Item $td\release\arc-unpack-gui.exe $OutDir -Force -ErrorAction Stop
 Copy-Item "$embed\*.exe" $OutDir -Force -ErrorAction Stop
 Copy-Item "$embed\*.dll" $OutDir -Force -ErrorAction Stop
+
+# Nothing shipped may need the Visual C++ runtime (vcruntime140.dll), the embedded helpers included:
+# .cargo/config.toml links it statically, but only when cargo runs here and RUSTFLAGS is unset.
+foreach ($f in Get-ChildItem (Join-Path $OutDir '*') -Include *.exe, *.dll -File) {
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f.FullName))
+    if ($text.IndexOf('vcruntime140', [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$($f.Name) needs vcruntime140.dll (built without the static C runtime)" }
+}
 Write-Host "Built into $OutDir"

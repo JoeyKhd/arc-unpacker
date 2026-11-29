@@ -1,0 +1,9 @@
+# Every binary links the C runtime statically: arc-unpack, the window, the uninstaller, the tool
+# stand-in, the cls/unarc hosts (x64 and x86) and the xtool plugin. The Visual C++ runtime
+# (vcruntime140.dll) is not part of Windows, and a vcruntime140.dll in the folder a program starts
+# from (a game folder, Downloads, a repack's tools) is loaded in place of the system one: the
+# uninstaller then couldn't delete a game's own copy (Football Manager, Transport Fever 3, CoD MW4).
+# Cargo reads this file only when it runs inside this folder, and RUSTFLAGS replaces it; build.ps1
+# checks the result.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

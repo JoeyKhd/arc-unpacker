@@ -3,6 +3,15 @@ fn main() {
     // Global\ shared memory, which needs them (the original installers run elevated too).
     let windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    // Every binary links the C runtime statically (.cargo/config.toml), so none needs the Visual C++
+    // runtime. Cargo reads that file only inside this folder, and RUSTFLAGS replaces it.
+    let features = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if windows_msvc && !features.split(',').any(|f| f == "crt-static") {
+        println!(
+            "cargo:warning=this build needs vcruntime140.dll: run cargo inside the arc-unpack folder (it reads \
+             .cargo/config.toml only there), and if RUSTFLAGS is set, add -C target-feature=+crt-static to it"
+        );
+    }
     if windows_msvc {
         println!("cargo:rustc-link-arg-bin=arc-unpack-gui=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg-bin=arc-unpack-gui=/MANIFESTUAC:level='requireAdministrator' uiAccess='false'");

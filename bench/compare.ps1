@@ -383,7 +383,7 @@ $commit = $null
 try {
     $commit = (& git -C (Join-Path $PSScriptRoot '..') rev-parse --short HEAD 2>$null)
     # Only changes to what goes into the binary count.
-    if ($commit -and (& git -C (Join-Path $PSScriptRoot '..') status --porcelain --untracked-files=no -- src Cargo.toml Cargo.lock build.rs build.ps1 xtool-timer 2>$null)) { $commit += '+changes' }
+    if ($commit -and (& git -C (Join-Path $PSScriptRoot '..') status --porcelain --untracked-files=no -- src Cargo.toml Cargo.lock build.rs build.ps1 xtool-timer .cargo 2>$null)) { $commit += '+changes' }
 } catch { }
 $n = 0
 foreach ($repack in $Repacks) {
