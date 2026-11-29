@@ -137,7 +137,7 @@
 | Assassin's Creed Shadows | 77.3 GB | – | – | – | |
 | Call of Duty: Modern Warfare II | 22.5 GB | – | – | – | |
 | Cyberpunk 2077 | 49.5 GB | – | – | – | |
-| EA SPORTS FC 27 | 56.3 GB | – | – | – | |
+| EA SPORTS FC 27 | 56.3 GB | 10 min 13 s | failed | – | 1.0.11 |
 | Ghost of Tsushima DIRECTOR'S CUT | 31.2 GB | – | – | – | |
 | CONTROL Resonant | 59.8 GB | – | – | – | |
 | The Witcher 3: Wild Hunt (Remastered) | 37.3 GB | – | – | – | |
