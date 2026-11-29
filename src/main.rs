@@ -46,6 +46,10 @@ enum Cmd {
         /// Also write the output here
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// The decoded size, when known (the block's size in `list`). A built-in LZMA that
+        /// decodes last stops there, as in an install; without it, it reads to its end marker.
+        #[arg(long)]
+        size: Option<u64>,
     },
     /// Convert a FreeArc arc.ini (from the installer's tools folder) into codecs.toml.
     ImportArcini {
@@ -177,7 +181,7 @@ fn real_main() -> Result<()> {
             println!("all methods have decoders");
             Ok(())
         }
-        Cmd::Replay { config, method, input, out } => {
+        Cmd::Replay { config, method, input, out, size } => {
             use std::io::{Read, Write};
             let cfg = Config::load(&config)?;
             let stages = cfg.resolve(&method)?;
@@ -191,7 +195,9 @@ fn real_main() -> Result<()> {
             };
             let file = std::fs::File::open(&input).with_context(|| format!("open {}", input.display()))?;
             let started = Instant::now();
-            let mut output = arc_unpack::stage::build(&stages, Box::new(std::io::BufReader::with_capacity(1 << 20, file)), 0, &ctx)?;
+            // (A saved stage input doesn't carry the decoded size. It used to be passed as 0: an
+            // LZMA chain then decoded nothing and passed its size check.)
+            let mut output = arc_unpack::stage::build(&stages, Box::new(std::io::BufReader::with_capacity(1 << 20, file)), size, &ctx)?;
             let mut sink = match &out {
                 Some(p) => Some(std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(p)?)),
                 None => None,
@@ -216,12 +222,16 @@ fn real_main() -> Result<()> {
             for (label, cpu, wall) in reg.cpu_report() {
                 println!("  {label}: {:.0}s cpu / {wall:.0}s wall", cpu.unwrap_or(0.0));
             }
-            read.context("reading the decoded output")?;
+            // (The stage errors first: a failed stage is why the read failed.)
             for e in &errors {
                 eprintln!("stage error: {e:#}");
             }
+            read.context("reading the decoded output")?;
             println!("{total} bytes in {secs:.1}s, md5 {:x}", md5.finalize());
             anyhow::ensure!(errors.is_empty(), "{} stage error(s)", errors.len());
+            if let Some(want) = size {
+                anyhow::ensure!(total == want, "decoded {total} bytes, expected {want}");
+            }
             Ok(())
         }
         Cmd::ImportArcini { arc_ini, out } => {

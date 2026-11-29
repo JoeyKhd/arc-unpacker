@@ -40,6 +40,18 @@ fn lzma_raw(d: Vec<u8>) -> Vec<u8> {
     out.split_off(5) // drop props + dict size: FreeArc stores the raw stream
 }
 
+/// A raw LZMA stream at any lc/lp/pb (lzma-rs writes only lc3:lp0:pb2; FitGirl uses up to
+/// lc8:lp4:pb4), with or without the end marker FreeArc's encoder always writes
+/// (C_LZMA.cpp: writeEndMark = 1).
+fn lzma_raw_with(d: &[u8], lc: u32, lp: u32, pb: u32, end_marker: bool) -> Vec<u8> {
+    use std::io::Write;
+    let mut o = lzma_rust2::LzmaOptions::with_preset(6);
+    (o.lc, o.lp, o.pb, o.dict_size) = (lc, lp, pb, 4 << 20);
+    let mut w = lzma_rust2::LzmaWriter::new_no_header(Vec::new(), &o, end_marker).unwrap();
+    w.write_all(d).unwrap();
+    w.finish().unwrap()
+}
+
 fn pseudo_random(n: usize, seed: u32) -> Vec<u8> {
     let mut x = seed.wrapping_mul(2654435761).max(1);
     (0..n)
@@ -333,6 +345,36 @@ fn test_mode_writes_nothing() {
     assert!(o.status.success(), "{}", text(&o));
     assert!(text(&o).contains("7 files CRC OK"));
     assert!(!env.p("out").exists());
+}
+
+/// `replay` of a saved LZMA stage input (ARC_UNPACK_TEE_DIR): without --size it decodes up to
+/// the stream's end marker, with --size exactly that much, and a stream it can't finish is an
+/// error. (It used to tell the decoder the output was 0 bytes: it decoded nothing and passed.)
+#[test]
+fn replay_decodes_lzma_to_its_end() {
+    let env = Env::new();
+    let data = [b"replay me ".repeat(60_000), pseudo_random(200_000, 31)].concat();
+    std::fs::write(env.p("marked.in"), lzma_raw_with(&data, 3, 0, 2, true)).unwrap();
+    std::fs::write(env.p("unmarked.in"), lzma_raw_with(&data, 3, 0, 2, false)).unwrap();
+    let replay = |file: &str, size: Option<usize>| {
+        let size = size.map(|s| s.to_string());
+        let mut args = vec!["replay", "-c", "codecs.toml", "-m", "lzma:d8m", file];
+        if let Some(s) = &size {
+            args.extend(["--size", s.as_str()]);
+        }
+        env.run(&args)
+    };
+    let want = format!("{} bytes in", data.len());
+    let md5 = format!("md5 {:x}", md5::compute(&data));
+    for size in [None, Some(data.len())] {
+        let o = replay("marked.in", size);
+        assert!(o.status.success() && text(&o).contains(&want) && text(&o).contains(&md5), "{}", text(&o));
+    }
+    // Without an end marker only the size says where the stream ends.
+    let o = replay("unmarked.in", Some(data.len()));
+    assert!(o.status.success() && text(&o).contains(&md5), "{}", text(&o));
+    assert!(!replay("unmarked.in", None).status.success());
+    assert!(!replay("marked.in", Some(data.len() + 1)).status.success());
 }
 
 #[test]

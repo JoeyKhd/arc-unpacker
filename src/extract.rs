@@ -882,7 +882,7 @@ fn run_block(archive: &Archive, block: &DataBlock, cfg: &Config, opts: &Options,
 
     let reg = Registry::default();
     let ctx = Ctx { temp_dir: opts.temp_dir.clone(), host_dir: opts.host_dir.clone(), tune: opts.tune, reg: reg.clone(), readahead: true };
-    let output = stage::build(&stages, input, block.origsize, &ctx)?;
+    let output = stage::build(&stages, input, Some(block.origsize), &ctx)?;
     let produced = Arc::new(AtomicU64::new(0));
     let output: Stream = Box::new(CountOut { inner: output, n: produced.clone(), id, sink: sink.clone(), reported: 0 });
 

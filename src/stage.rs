@@ -132,8 +132,9 @@ pub struct Ctx {
 }
 
 /// Builds the decode pipeline. `stages` are in compression order; `final_size` is the size of
-/// the fully decoded block (known from the directory).
-pub fn build(stages: &[Stage], input: Stream, final_size: u64, ctx: &Ctx) -> Result<Stream> {
+/// the fully decoded block (known from the directory; None when it isn't known, as in `replay`
+/// of a saved stage input: a built-in LZMA that decodes last then reads up to its end marker).
+pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx) -> Result<Stream> {
     let mut stream = input;
     let mut rank = 0;
     for (i, st) in stages.iter().enumerate().rev() {
@@ -143,7 +144,7 @@ pub fn build(stages: &[Stage], input: Stream, final_size: u64, ctx: &Ctx) -> Res
             Codec::Lzma(params) => {
                 let params = *params;
                 let (mut w, r) = pipe(8);
-                let size = (i == 0).then_some(final_size);
+                let size = if i == 0 { final_size } else { None };
                 let native = ctx.reg.native.clone();
                 let report = label.clone();
                 ctx.reg.worker(format!("lzma ({label})"), move || {
@@ -351,7 +352,7 @@ fn four_by_four_workers(block: u64, inner: &[Stage], available: u64, limit: Opti
 /// One 4x4 block through the inner chain; it must decode to exactly `size` bytes.
 fn decode_block(inner: &[Stage], data: Vec<u8>, size: usize, ctx: &Ctx) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(size);
-    let mut s = build(inner, Box::new(io::Cursor::new(data)), size as u64, ctx)?;
+    let mut s = build(inner, Box::new(io::Cursor::new(data)), Some(size as u64), ctx)?;
     s.read_to_end(&mut out).context("decoding a 4x4 block")?;
     ensure!(out.len() == size, "4x4 block decoded to {} bytes, expected {size}", out.len());
     Ok(out)
@@ -1084,7 +1085,7 @@ mod tests {
         let stages = Config::default().resolve("4x4:b1mb:storing").unwrap();
         let ctx = Ctx { temp_dir: std::env::temp_dir(), host_dir: std::env::temp_dir(), tune: false, reg: Registry::default(), readahead: true };
         let mut out = Vec::new();
-        build(&stages, Box::new(io::Cursor::new(data)), expect.len() as u64, &ctx).unwrap().read_to_end(&mut out).unwrap();
+        build(&stages, Box::new(io::Cursor::new(data)), Some(expect.len() as u64), &ctx).unwrap().read_to_end(&mut out).unwrap();
         assert!(ctx.reg.join().is_empty());
         assert_eq!(out, expect);
     }
