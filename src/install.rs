@@ -658,7 +658,7 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
             .flat_map(|a| a.archive.entries.iter().filter(|e| !e.is_dir).map(|e| extract::md5_key(&e.path)))
             .collect();
         let entries: Vec<(&String, &ExpectedMd5)> = list.iter().collect();
-        let check = check_md5_list(&entries, &opts.target_dir, Some(&in_archives), &opts.cancel);
+        let check = check_md5_list(&entries, &opts.target_dir, Some(&in_archives), None, &opts.cancel);
         if check.after > 0 {
             events::info(sink, format!("{} files written by unarc.dll or an earlier run were hashed afterwards", check.after));
         }
@@ -788,7 +788,10 @@ fn install_scripted(
         match (report, damaged) {
             // The archive differs from the list, yet every installed file was verified.
             (Ok(mut r), Some(why)) if r.files_md5 > 0 && r.summary.problems.is_empty() && !r.summary.cancelled => {
-                r.summary.notes.push(format!("{why} (every installed file still matched the repack's MD5 list)"));
+                // (Files RTPatch couldn't find are explained in their own note.)
+                let explained = r.summary.notes.iter().any(|n| n.contains("left unpatched by the repack's own patch step"));
+                let or = if explained { ", or is explained above" } else { "" };
+                r.summary.notes.push(format!("{why} (every installed file still matched the repack's MD5 list{or})"));
                 r.md5_checked = md5_checked;
                 Ok(r)
             }
@@ -907,6 +910,7 @@ fn run_scripted(
             .map(|p| (p, run_dir.join(crate::tools::MAP_FILE), run_dir.join("tool-originals"))),
         overlapped: Vec::new(),
         safe_tools: HashMap::new(),
+        unpatched: Default::default(),
     };
     let folders = Folders { app: target.clone(), tmp: tmp.clone(), src: abs(&opts.repack_dir), setup_exe: abs(setup_exe) };
     let mut host = InnoHost::new(folders, inno, selected.clone(), &mut runner);
@@ -937,6 +941,7 @@ fn run_scripted(
     runner.discard_prefetches();
     let _ = std::fs::remove_dir_all(&staging);
     let mut summary = runner.summary;
+    let unpatched = runner.unpatched;
     summary.notes.extend(messages);
     if opts.cancel.load(Ordering::Relaxed) {
         summary.cancelled = true;
@@ -964,7 +969,7 @@ fn run_scripted(
             None => md5_keys_on_disk(inno, &target),
         };
         let entries: Vec<(&String, &ExpectedMd5)> = list.iter().filter(|(k, _)| wanted.as_ref().is_none_or(|w| w.contains(*k))).collect();
-        let check = check_md5_list(&entries, &target, None, &opts.cancel);
+        let check = check_md5_list(&entries, &target, None, Some(&unpatched), &opts.cancel);
         files_md5 = check.ok;
         summary.problems.extend(check.problems);
         summary.notes.extend(check.notes);
@@ -1072,6 +1077,9 @@ struct ScriptRunner<'a> {
     /// qualify, by path.
     overlapped: Vec<Overlapped>,
     safe_tools: HashMap<PathBuf, Option<usize>>,
+    /// Game files RTPatch steps couldn't find on this PC, as they were before (see
+    /// `note_unpatchable`).
+    unpatched: crate::rtpatch::Unpatched,
 }
 
 /// A tool step running beside the next steps.
@@ -1286,6 +1294,29 @@ fn cmd_words(line: &str) -> Vec<String> {
         words.push(cur);
     }
     words
+}
+
+/// The applier and patch file of a step that runs RTPatch's applier (`is_applier`, see
+/// `rtpatch`) in its folder: `x3.exe <patch>`, directly or as the first command of a `cmd /C`
+/// line (RimWorld: `cmd /C <tmp>\x3.exe rimworld.x3&&del rimworld.x3`). Only that shape: a
+/// switch or a second argument (a folder to patch) could change which files it looks for, and
+/// an earlier command could change its folder. Later commands in the chain run after it.
+fn rtpatch_step(program: &Path, args: &str, dir: &Path, is_applier: impl Fn(&Path) -> bool) -> Option<(PathBuf, PathBuf)> {
+    let words = if program.file_name().is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe")) {
+        let rest = args.trim_start();
+        let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c "))?.trim();
+        // cmd.exe drops the first and the last quote of a line that starts with one and has more
+        // than two: the words it then runs aren't these.
+        if line.starts_with('"') && line.matches('"').count() > 2 {
+            return None;
+        }
+        cmd_words(split_and_and(line)?.first()?)
+    } else {
+        std::iter::once(program.to_string_lossy().into_owned()).chain(cmd_words(args)).collect()
+    };
+    let [tool, patch] = words.as_slice() else { return None };
+    let tool = resolve_in(dir, tool);
+    (!patch.starts_with(['/', '-']) && is_applier(&tool)).then(|| (tool, resolve_in(dir, patch)))
 }
 
 /// `word` in `text` as a whole word (a file name: not part of a longer name).
@@ -1693,6 +1724,7 @@ impl ScriptRunner<'_> {
         let (now, after) = self.config_changes(program, args, dir);
         self.count_changes(now);
         self.start_prefetches();
+        self.note_unpatchable(program, args, dir);
         let mut child = self.spawn(program, args, dir)?;
         // CPU time of the program and everything it starts (cmd.exe -> run.exe -> 32 tools):
         // shows whether a step is CPU-bound, single-threaded or waiting.
@@ -1728,6 +1760,49 @@ impl ScriptRunner<'_> {
         self.report_exit(program, args, status, cpu.as_ref(), started, None);
         // Like ISDone: a program that ran counts as done; the final MD5 check catches failures.
         Ok(true)
+    }
+
+    /// Before a step that runs RTPatch's applier: the game files its patch names that it can't
+    /// find on this PC (see `rtpatch`), with their MD5s now, so that the final check can tell
+    /// them from damaged files: a file it lists is explained there only if it is still exactly
+    /// as it is now. (Steps that run beside others never run it: see `overlap_paths`.)
+    fn note_unpatchable(&mut self, program: &Path, args: &str, dir: &Path) {
+        let Some((tool, patch)) = rtpatch_step(program, args, dir, crate::rtpatch::is_applier) else { return };
+        let oem = crate::rtpatch::oem_code_page();
+        let files = match crate::rtpatch::unfound_files(&patch, dir, oem) {
+            Ok(f) => f,
+            Err(e) => {
+                events::warn(self.sink, format!("reading the names in {}: {e}", patch.display()));
+                return;
+            }
+        };
+        let mut named = Vec::new();
+        for f in files {
+            let (Ok(rel), Ok(md5)) = (f.strip_prefix(&self.app), extract::md5_of_file(&f)) else { continue };
+            let rel = rel.to_string_lossy().into_owned();
+            // (If two steps' patches name it, the first one's MD5 counts: a change in between is
+            // left a problem.)
+            self.unpatched.files.entry(extract::md5_key(&rel)).or_insert(md5);
+            named.push(rel);
+        }
+        if named.is_empty() {
+            return;
+        }
+        let name = tool.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.unpatched.oem = oem;
+        if self.unpatched.applier.is_empty() {
+            self.unpatched.applier = name.clone();
+        }
+        events::info(
+            self.sink,
+            format!(
+                "{name} (RTPatch) will leave {} files as they are, as the repack's own installer does on this PC: its patch names \
+                 them in code page {}, this PC reads them in its OEM code page {oem} ({})",
+                named.len(),
+                crate::rtpatch::PATCH_CODE_PAGE,
+                named.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
+            ),
+        );
     }
 
     /// While programs run: the tools they start (through cmd.exe or the repack's own runner)
@@ -1962,6 +2037,7 @@ impl ScriptRunner<'_> {
             let (now, after) = self.config_changes(&program, &args, &dir);
             self.count_changes(now);
             self.count_changes(after);
+            self.note_unpatchable(&program, &args, &dir);
             let child = self.spawn(&program, &args, &dir)?;
             let name = program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             self.background.push((name, child));
@@ -2379,11 +2455,13 @@ struct Md5Check {
 /// still exist; everything else (written by unarc.dll, skipped by a resumed run, or
 /// mismatched at write time and possibly replaced later) is hashed from disk now. Missing
 /// files are problems, except, with `in_archives`, those no archive here contains (optional
-/// parts not downloaded), which are only noted.
+/// parts not downloaded), which are only noted. So are mismatches `unpatched` explains: files an
+/// RTPatch step couldn't find (see `rtpatch`) that are still exactly as they were before it.
 fn check_md5_list(
     entries: &[(&String, &ExpectedMd5)],
     target: &Path,
     in_archives: Option<&HashSet<String>>,
+    unpatched: Option<&crate::rtpatch::Unpatched>,
     cancel: &AtomicBool,
 ) -> Md5Check {
     let mut check = Md5Check { ok: 0, after: 0, problems: Vec::new(), notes: Vec::new() };
@@ -2404,7 +2482,7 @@ fn check_md5_list(
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let todo_ref = &todo;
-    let mut results: Vec<(usize, Result<bool, String>)> = std::thread::scope(|s| {
+    let mut results: Vec<(usize, Result<[u8; 16], String>)> = std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 s.spawn(|| {
@@ -2416,7 +2494,7 @@ fn check_md5_list(
                             break;
                         }
                         let x = todo_ref[i].1;
-                        let r = (|| -> std::io::Result<bool> {
+                        let r = (|| -> std::io::Result<[u8; 16]> {
                             let mut f = std::fs::File::open(path_of(x))?;
                             let mut ctx = md5::Context::new();
                             loop {
@@ -2426,7 +2504,7 @@ fn check_md5_list(
                                 }
                                 ctx.consume(&buf[..n]);
                             }
-                            Ok(ctx.finalize().0 == x.md5)
+                            Ok(ctx.finalize().0)
                         })();
                         out.push((i, r.map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { String::new() } else { e.to_string() })));
                     }
@@ -2439,15 +2517,16 @@ fn check_md5_list(
     let base = todo.len();
     todo.extend(gone);
     results.extend((base..todo.len()).map(|i| (i, Err(String::new()))));
-    let (mut missing, mut absent, mut bad) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut missing, mut absent, mut bad, mut left) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (i, r) in results {
         let (key, x) = todo[i];
         match r {
-            Ok(true) => {
+            Ok(md5) if md5 == x.md5 => {
                 check.ok += 1;
                 check.after += 1;
             }
-            Ok(false) => bad.push(format!("{} (MD5 mismatch with the repack's list)", x.path)),
+            Ok(md5) if unpatched.is_some_and(|u| u.files.get(key.as_str()) == Some(&md5)) => left.push(x.path.clone()),
+            Ok(_) => bad.push(format!("{} (MD5 mismatch with the repack's list)", x.path)),
             Err(e) if e.is_empty() && in_archives.is_none_or(|a| a.contains(key.as_str())) => missing.push(x.path.clone()),
             Err(e) if e.is_empty() => absent.push(x.path.clone()),
             Err(e) => bad.push(format!("{}: {e}", x.path)),
@@ -2465,6 +2544,12 @@ fn check_md5_list(
             absent.len(),
             sample(&absent)
         ));
+    }
+    if let Some(u) = unpatched
+        && !left.is_empty()
+    {
+        left.sort();
+        check.notes.push(crate::rtpatch::note(&left, u));
     }
     check
 }
@@ -2622,7 +2707,7 @@ mod tests {
         }
         let in_archives: HashSet<String> = ["sub/a.txt", "b.txt", "gone.txt"].iter().map(|p| extract::md5_key(p)).collect();
         let entries: Vec<(&String, &ExpectedMd5)> = list.iter().collect();
-        let c = check_md5_list(&entries, &dir, Some(&in_archives), &AtomicBool::new(false));
+        let c = check_md5_list(&entries, &dir, Some(&in_archives), None, &AtomicBool::new(false));
         assert_eq!((c.ok, c.after), (1, 1));
         assert_eq!(c.problems.len(), 2, "{:?}", c.problems);
         assert!(c.problems.iter().any(|p| p.starts_with("b.txt (MD5 mismatch")));
@@ -2630,6 +2715,66 @@ mod tests {
         assert_eq!(c.notes.len(), 1);
         assert!(c.notes[0].contains("optional.txt"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn md5_check_explains_files_rtpatch_left() {
+        // RimWorld on a PC with OEM code page 437: x3.exe couldn't find the Cyrillic-named files
+        // its patch names, so they keep the bytes they had before its step.
+        let dir = tempfile::tempdir().unwrap();
+        let lang = dir.path().join("Data").join("Core").join("Languages");
+        std::fs::create_dir_all(&lang).unwrap();
+        let (ru, ua, ko) = (r"Data\Core\Languages\Russian (Русский).tar", r"Data\Core\Languages\Ukrainian (Українська).tar", r"Data\Core\Languages\Korean (한국어).tar");
+        std::fs::write(dir.path().join(ru), b"unpatched").unwrap();
+        // Changed after the step (or by it): a problem, whatever the step left.
+        std::fs::write(dir.path().join(ua), b"damaged").unwrap();
+        // Not one the step couldn't find: a problem.
+        std::fs::write(dir.path().join(ko), b"damaged").unwrap();
+        std::fs::write(dir.path().join("Version.txt"), b"1.5").unwrap();
+        let mut list = Md5List::new();
+        for (p, content) in [(ru, &b"patched"[..]), (ua, b"patched"), (ko, b"patched"), ("Version.txt", b"1.5")] {
+            list.insert(extract::md5_key(p), ExpectedMd5::new(md5::compute(content).0, p.to_string()));
+        }
+        let mut unpatched = crate::rtpatch::Unpatched { oem: 437, applier: "x3.exe".into(), ..Default::default() };
+        unpatched.files.insert(extract::md5_key(ru), md5::compute(b"unpatched").0);
+        unpatched.files.insert(extract::md5_key(ua), md5::compute(b"unpatched").0);
+        let entries: Vec<(&String, &ExpectedMd5)> = list.iter().collect();
+        let c = check_md5_list(&entries, dir.path(), None, Some(&unpatched), &AtomicBool::new(false));
+        assert_eq!(c.ok, 1);
+        assert_eq!(c.problems.len(), 2, "{:?}", c.problems);
+        assert!(c.problems.iter().any(|p| p.starts_with(&format!("{ua} (MD5 mismatch"))));
+        assert!(c.problems.iter().any(|p| p.starts_with(&format!("{ko} (MD5 mismatch"))));
+        assert_eq!(c.notes.len(), 1, "{:?}", c.notes);
+        assert!(c.notes[0].starts_with("1 file with a Cyrillic name was left unpatched by the repack's own patch step (x3.exe, RTPatch)"), "{}", c.notes[0]);
+        assert!(c.notes[0].contains("OEM code page is 437") && c.notes[0].ends_with(ru), "{}", c.notes[0]);
+        // Without the record, every mismatch is a problem.
+        let c = check_md5_list(&entries, dir.path(), None, None, &AtomicBool::new(false));
+        assert_eq!((c.problems.len(), c.notes.len()), (3, 0), "{:?}", c.problems);
+    }
+
+    #[test]
+    fn rtpatch_steps() {
+        let dir = Path::new(r"C:\Games\RimWorld");
+        let x3 = |p: &Path| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("x3.exe"));
+        let cmd = Path::new(r"C:\Windows\system32\cmd.exe");
+        let step = |program: &Path, args: &str| rtpatch_step(program, args, dir, x3);
+        // RimWorld's step 24.
+        assert_eq!(
+            step(cmd, r" /C C:\Run\tmp\x3.exe rimworld.x3&&del rimworld.x3"),
+            Some((PathBuf::from(r"C:\Run\tmp\x3.exe"), dir.join("rimworld.x3")))
+        );
+        assert_eq!(step(cmd, r#"/c "C:\Run\tmp\x3.exe" D:\p\game.x3"#), Some((PathBuf::from(r"C:\Run\tmp\x3.exe"), PathBuf::from(r"D:\p\game.x3"))));
+        // cmd.exe strips this line's first and last quote, so x3 never runs as written.
+        assert_eq!(step(cmd, r#"/c "C:\Run\tmp\x3.exe" "D:\p\game.x3""#), None);
+        assert_eq!(step(Path::new(r"C:\Run\tmp\x3.exe"), " rimworld.x3"), Some((PathBuf::from(r"C:\Run\tmp\x3.exe"), dir.join("rimworld.x3"))));
+        // Other shapes, and other programs, aren't.
+        assert_eq!(step(cmd, r"/C cd Data&&C:\Run\tmp\x3.exe rimworld.x3"), None);
+        assert_eq!(step(cmd, r"/C C:\Run\tmp\x3.exe /u rimworld.x3"), None);
+        assert_eq!(step(cmd, r"/C C:\Run\tmp\x3.exe /u"), None);
+        assert_eq!(step(cmd, r"/C C:\Run\tmp\x3.exe rimworld.x3 Data"), None);
+        assert_eq!(step(cmd, r"/C C:\Run\tmp\x3.exe rimworld.x3 & del rimworld.x3"), None);
+        assert_eq!(step(cmd, r"/C C:\Run\tmp\x5.exe a b c"), None);
+        assert_eq!(step(Path::new(r"C:\Run\tmp\x5.exe"), " rimworld.x3"), None);
     }
 
     #[test]
