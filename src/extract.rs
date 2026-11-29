@@ -140,11 +140,18 @@ impl Job {
     }
 }
 
+/// Whether a block is decoded at all. FreeArc 0.67 decodes a block only if a file it extracts
+/// from it has data (Unarc/ArcProcess.h, PROCESS::ExtractFiles: `extractUntil` stays -1
+/// otherwise); it creates the block's folders and empty files without decoding anything. So a
+/// block whose files are all empty never runs its method, even when bytes are stored for it.
+fn has_data(b: &DataBlock) -> bool {
+    b.origsize > 0
+}
+
 /// Whether `run` hands this archive to unarc.dll whole: a block uses a method arc-unpack doesn't
 /// decode itself, and the installer has unarc.dll.
 pub fn goes_to_unarc(a: &Archive, cfg: &Config) -> bool {
-    let real = |b: &&DataBlock| !(b.origsize == 0 && b.compsize == 0);
-    a.blocks.iter().filter(real).any(|b| !cfg.missing(&b.method).is_empty()) && cfg.unarc_dll().is_some_and(|p| p.is_file())
+    a.blocks.iter().filter(|b| has_data(b)).any(|b| !cfg.missing(&b.method).is_empty()) && cfg.unarc_dll().is_some_and(|p| p.is_file())
 }
 
 pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) -> Result<Summary> {
@@ -156,13 +163,22 @@ pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) ->
     // Validate everything up front: a missing codec should fail in one second, not one hour.
     let mut missing = Vec::new();
     let mut jobs = Vec::new();
+    // Blocks without data that have empty files to make (make_empty_files).
+    let mut empties = Vec::new();
     for a in &archives {
-        let real = |b: &&DataBlock| !(b.origsize == 0 && b.compsize == 0); // skip directory-only blocks
         if goes_to_unarc(a, cfg) {
             jobs.push(Job { archive: a.clone(), kind: JobKind::Unarc });
             continue;
         }
-        for (i, b) in a.blocks.iter().enumerate().filter(|(_, b)| real(b)) {
+        for (i, b) in a.blocks.iter().enumerate() {
+            if !has_data(b) {
+                // Not decoded, so its method needs no decoder. Its folders are made with all
+                // the others (create_dirs).
+                if a.entries[b.entries()].iter().any(|e| !e.is_dir) {
+                    empties.push(Job { archive: a.clone(), kind: JobKind::Block(i) });
+                }
+                continue;
+            }
             let m = cfg.missing(&b.method);
             if m.is_empty() {
                 jobs.push(Job { archive: a.clone(), kind: JobKind::Block(i) });
@@ -202,6 +218,7 @@ pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) ->
     if let Some(out) = &opts.out_dir {
         create_dirs(&archives, out, opts.overwrite, &mut summary)?;
     }
+    make_empty_files(&empties, opts, sink, &mut summary);
 
     jobs.sort_by_key(|j| std::cmp::Reverse(j.compsize()));
     sink(Event::Plan {
@@ -343,6 +360,46 @@ pub fn run(archives: Vec<Archive>, cfg: &Config, opts: &Options, sink: &Sink) ->
     summary.problems.extend(dialogs.into_inner().unwrap().into_iter().map(|m| format!("codec error dialog: {m}")));
     summary.cancelled = opts.cancel.load(Ordering::Relaxed);
     Ok(summary)
+}
+
+/// Makes the empty files of blocks without data (`has_data`), or in test mode checks their
+/// CRCs, as FreeArc does with them (it CRC-checks an empty file too). Through `split` with
+/// nothing to read, so they are written like any other file (overwrite rule, mtime, MD5 list,
+/// publish). Before any block is decoded: FreeArc makes them when it reaches their block, so a
+/// file of the same name in a later block still replaces one. Each block leaves a resume
+/// marker like a decoded one, so a resumed install doesn't empty a file a later archive wrote.
+fn make_empty_files(jobs: &[Job], opts: &Options, sink: &Sink, summary: &mut Summary) {
+    for job in jobs {
+        let JobKind::Block(i) = job.kind else { continue };
+        if opts.cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let label = job.label();
+        let marker = opts.done_dir.as_ref().map(|d| d.join(job.marker()));
+        if marker.as_ref().is_some_and(|m| m.is_file()) {
+            events::info(sink, format!("{label}: already extracted by an earlier run, skipping"));
+            summary.skipped += 1;
+            continue;
+        }
+        let b = &job.archive.blocks[i];
+        let entries = &job.archive.entries[b.entries()];
+        let files = entries.iter().filter(|e| !e.is_dir).count();
+        events::info(sink, format!("{label}: not decoded, none of its {files} file(s) has data ({})", b.method));
+        match split(Box::new(std::io::empty()), entries, b.first_entry, opts, job.archive.checksum) {
+            Ok(r) => {
+                if let Some(m) = &marker
+                    && r.problems.is_empty()
+                {
+                    let _ = std::fs::create_dir_all(m.parent().unwrap());
+                    let _ = std::fs::write(m, format!("{} files\n", r.files_ok + r.files_unverified));
+                }
+                summary.files_ok += r.files_ok;
+                summary.files_unverified += r.files_unverified;
+                summary.problems.extend(r.problems.into_iter().map(|p| format!("{label}: {p}")));
+            }
+            Err(e) => summary.problems.push(format!("{label}: {e:#}")),
+        }
+    }
 }
 
 struct Queue {

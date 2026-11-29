@@ -893,3 +893,103 @@ fn resume_skips_finished_jobs() {
     assert!(s2.problems.is_empty(), "{:?}", s2.problems);
     assert_eq!(s2.skipped, 5);
 }
+
+/// Blocks whose files are all empty, as FreeArc 0.67's unarc treats them (Unarc/ArcProcess.h,
+/// PROCESS::ExtractFiles): it creates a block's folders and empty files first, and decodes the
+/// block only if one of its files has data. So such a block's files are made, and its method
+/// never runs, whatever bytes are stored for it.
+fn empty_blocks() -> Vec<B> {
+    vec![
+        // Nothing stored for it, as FreeArc writes a block without data.
+        B { method: "storing", files: vec![file("e/first.txt", Vec::new()), dir("e/sub"), file("e/sub/second", Vec::new())], encode: |d| d },
+        // Empty files before, between and after the files with data.
+        B {
+            method: "lzma:d8m",
+            files: vec![
+                file("m/0.txt", Vec::new()),
+                file("m/1.bin", pseudo_random(50_000, 21)),
+                file("m/2.txt", Vec::new()),
+                file("m/3.bin", pseudo_random(30_000, 22)),
+                file("m/4.txt", Vec::new()),
+            ],
+            encode: lzma_raw,
+        },
+        // Bytes stored, but no file with data: not decoded (there is no decoder for magic9, and
+        // xorfail would fail).
+        B { method: "magic9:x", files: vec![file("n/never-decoded", Vec::new())], encode: |_| vec![1, 2, 3, 4] },
+        B { method: "xorfail", files: vec![dir("n/dir-only")], encode: |_| vec![5; 100] },
+    ]
+}
+
+fn check_empty_blocks_output(out: &Path) {
+    for f in ["e/first.txt", "e/sub/second", "m/0.txt", "m/2.txt", "m/4.txt", "n/never-decoded"] {
+        assert_file(out, f, b"");
+    }
+    assert_file(out, "m/1.bin", &pseudo_random(50_000, 21));
+    assert_file(out, "m/3.bin", &pseudo_random(30_000, 22));
+    assert!(out.join("e/sub").is_dir() && out.join("n/dir-only").is_dir());
+}
+
+#[test]
+fn empty_files_of_blocks_without_data_are_made_without_decoding() {
+    let env = Env::new();
+    env.write_archive("e.arc", empty_blocks(), true);
+    let o = env.run(&["extract", "e.arc", "-o", "out", "-c", "codecs.toml"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("8 files CRC OK"), "{}", text(&o));
+    check_empty_blocks_output(&env.p("out"));
+    // Made like any other file: refused when it exists, unless overwriting.
+    let o = env.run(&["extract", "e.arc", "-o", "out", "-c", "codecs.toml"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(text(&o).contains("first.txt"), "{}", text(&o));
+    let o = env.run(&["extract", "e.arc", "-o", "out", "-c", "codecs.toml", "--overwrite"]);
+    assert!(o.status.success(), "{}", text(&o));
+    check_empty_blocks_output(&env.p("out"));
+    // Test mode checks their CRCs too (FreeArc does), and writes nothing.
+    let o = env.run(&["test", "e.arc", "-c", "codecs.toml"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("8 files CRC OK"), "{}", text(&o));
+    let mut bad = file("bad-empty", Vec::new());
+    bad.bad_crc = true;
+    env.write_archive("bad.arc", vec![B { method: "storing", files: vec![bad], encode: |d| d }], true);
+    let o = env.run(&["test", "bad.arc", "-c", "codecs.toml"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("bad-empty") && text(&o).contains("CRC mismatch"), "{}", text(&o));
+}
+
+/// Resume: a block without data leaves a marker like the others, so a second run doesn't make
+/// its empty files again (a later archive may have replaced them since).
+#[test]
+fn resume_skips_finished_blocks_without_data() {
+    let env = Env::new();
+    let path = env.write_archive("r.arc", empty_blocks(), true);
+    let cfg = arc_unpack::config::Config::load(&env.p("codecs.toml")).unwrap();
+    let opts = arc_unpack::extract::Options {
+        out_dir: Some(env.p("out")),
+        jobs: 2,
+        writers: 2,
+        overwrite: false,
+        skip_missing: false,
+        tune: false,
+        temp_dir: std::env::temp_dir(),
+        host_dir: Path::new(env!("CARGO_BIN_EXE_arc-unpack")).parent().unwrap().to_path_buf(),
+        stall_timeout: 0,
+        cancel: Default::default(),
+        heavy_jobs: 1,
+        done_dir: Some(env.p("progress")),
+        md5: None,
+        md5_prefix: String::new(),
+        first_job_started: None,
+        publish: None,
+    };
+    let sink = arc_unpack::events::null_sink();
+    let s1 = arc_unpack::extract::run(vec![arc_unpack::format::Archive::open(&path).unwrap()], &cfg, &opts, &sink).unwrap();
+    assert!(s1.problems.is_empty(), "{:?}", s1.problems);
+    assert_eq!(s1.files_ok, 8);
+    check_empty_blocks_output(&env.p("out"));
+    // Blocks 0 and 2 (empty files) and 1 (data); block 3 holds only a folder.
+    assert_eq!(std::fs::read_dir(env.p("progress")).unwrap().count(), 3);
+    let s2 = arc_unpack::extract::run(vec![arc_unpack::format::Archive::open(&path).unwrap()], &cfg, &opts, &sink).unwrap();
+    assert!(s2.problems.is_empty(), "{:?}", s2.problems);
+    assert_eq!(s2.skipped, 3);
+}

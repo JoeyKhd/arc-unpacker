@@ -73,10 +73,10 @@ impl Publisher {
         let mut block_first = vec![0; archive.entries.len()];
         let n = done.len();
         for b in &archive.blocks {
+            // (A block without data isn't decoded, but its empty files are written and reported
+            // like the others: src/extract.rs, make_empty_files.)
             for i in b.entries().filter(|&i| i < n) {
                 block_first[i] = b.first_entry;
-                // Blocks with nothing to decode are skipped (src/extract.rs): no writer reports them.
-                done[i] |= b.origsize == 0 && b.compsize == 0;
             }
         }
         let mut by_key: HashMap<String, Option<usize>> = HashMap::new();
@@ -310,7 +310,7 @@ mod tests {
     fn skipped_blocks_and_duplicates_dont_hold_up_the_rest() {
         let t = tempfile::tempdir().unwrap();
         let (stage, out) = (t.path().join("stage"), t.path().join("game"));
-        // Block 0 has nothing to decode (never written); x.dat occurs twice.
+        // Block 0 holds only a folder (no file to write); x.dat occurs twice.
         let a = archive(&[("empty", true), ("x.dat", false), ("y.dat", false), ("x.dat", false)], &[(0, 1, 0), (1, 3, 9)]);
         let p = Publisher::new(&a, &stage, &out, None);
         p.arm();
@@ -325,6 +325,29 @@ mod tests {
         p.file_done(2);
         assert!(out.join("y.dat").is_file());
         assert_eq!(std::fs::read_to_string(out.join("x.dat")).unwrap(), "second");
+        p.finish().unwrap();
+    }
+
+    #[test]
+    fn empty_files_of_a_block_without_data_move_in_their_place() {
+        let t = tempfile::tempdir().unwrap();
+        let (stage, out) = (t.path().join("stage"), t.path().join("game"));
+        // Block 1 has only an empty file: not decoded, but the file is written and reported.
+        let mut a = archive(&[("a.dat", false), ("e.txt", false), ("b.dat", false)], &[(0, 1, 3), (1, 1, 0), (2, 1, 3)]);
+        a.entries[1].size = 0;
+        let p = Publisher::new(&a, &stage, &out, None);
+        p.arm();
+        write(&stage, "a.dat");
+        p.file_done(0);
+        assert!(out.join("a.dat").is_file());
+        // b.dat waits for the empty file before it.
+        write(&stage, "b.dat");
+        p.file_done(2);
+        assert!(!out.join("b.dat").exists());
+        std::fs::write(stage.join("e.txt"), "").unwrap();
+        p.file_done(1);
+        assert!(out.join("e.txt").is_file() && out.join("b.dat").is_file());
+        assert!(!stage.join("e.txt").exists());
         p.finish().unwrap();
     }
 
