@@ -53,6 +53,9 @@ More in [How it works](docs/HOW-IT-WORKS.md).
 ```powershell
 .\build.ps1              # -> dist\ : arc-unpack.exe, arc-unpack-gui.exe (self-contained)
 cargo test --release     # unit and end-to-end tests
+# The same archives through FitGirl's own unarc.dll, compared byte for byte (needs the 32-bit
+# unarc-host: cargo build --release --target i686-pc-windows-msvc --bin unarc-host)
+$env:ARC_UNPACK_TEST_UNARC_DLL = '<a repack's unarc.dll>'; cargo test --release --test synthetic unarc -- --ignored
 ```
 
 Requires Rust 1.85+ with the `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc` targets, and the MSVC build tools.

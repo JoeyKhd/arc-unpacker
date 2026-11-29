@@ -158,7 +158,9 @@ fn build_with(blocks: Vec<B>, hash: fn(&[u8]) -> u32, bogus: bool) -> Vec<u8> {
         d.extend((if f.bad_crc { c ^ 1 } else { c }).to_le_bytes());
     }
     d.extend(varint(0));
-    let dcomp = lzma_raw(d.clone());
+    // With an end marker, as FreeArc writes it: unarc.dll decodes control blocks as a stream
+    // (CompressionLibrary.cpp DecompressMem), which fails without one (C_LZMA.cpp).
+    let dcomp = lzma_raw_with(&d, 3, 0, 2, true);
     out.extend(&dcomp);
     descriptor(&mut out, 3, "lzma:mfbt4:d8m", d.len(), dcomp.len(), bogus(hash(&d)), hash);
 
@@ -463,6 +465,160 @@ fn fitgirl_checksums_are_verified() {
     assert_eq!(o.status.code(), Some(2));
     let t = text(&o);
     assert!(t.contains("bad.bin") && t.contains("CRC mismatch"), "{t}");
+}
+
+/// FreeArc's 4x4 layout (C_4x4.cpp): int32 version 0, then per block [original size int32 (-1:
+/// stored as is), packed size int32, data], each block packed on its own. Blocks of `block`
+/// bytes; those numbered in `stored` are kept as is. (FreeArc sizes its buffers from the first
+/// block, so no later block may be larger.)
+fn four_by_four(d: &[u8], block: usize, stored: &[usize], inner: fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
+    let mut out = 0i32.to_le_bytes().to_vec();
+    for (i, chunk) in d.chunks(block).enumerate() {
+        let (orig, data) = if stored.contains(&i) { (-1, chunk.to_vec()) } else { (chunk.len() as i32, inner(chunk)) };
+        out.extend(orig.to_le_bytes());
+        out.extend((data.len() as i32).to_le_bytes());
+        out.extend(data);
+    }
+    out
+}
+
+/// unarc-host for `same_output_as_fitgirls_unarc_dll`: unarc-host-x86.exe in ARC_UNPACK_HOST_DIR
+/// (where arc-unpack looks for it too), else the newest 32-bit build in this target folder.
+fn unarc_host() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("ARC_UNPACK_HOST_DIR") {
+        let p = Path::new(&dir).join("unarc-host-x86.exe");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // <target>\debug\arc-unpack.exe -> <target>\i686-pc-windows-msvc\<profile>\unarc-host.exe
+    let i686 = Path::new(env!("CARGO_BIN_EXE_arc-unpack")).parent()?.parent()?.join("i686-pc-windows-msvc");
+    ["debug", "release"]
+        .iter()
+        .map(|p| i686.join(p).join("unarc-host.exe"))
+        .filter(|p| p.is_file())
+        .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+}
+
+/// Every file and folder under `root` by relative path, with its content (None: a folder).
+fn tree(root: &Path) -> std::collections::BTreeMap<String, Option<Vec<u8>>> {
+    fn walk(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, Option<Vec<u8>>>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            if p.is_dir() {
+                out.insert(rel, None);
+                walk(root, &p, out);
+            } else {
+                out.insert(rel, Some(std::fs::read(&p).unwrap()));
+            }
+        }
+    }
+    let mut out = Default::default();
+    walk(root, root, &mut out);
+    out
+}
+
+/// The repacks' own decoder as the reference, without downloads: archives with FitGirl's CRC-32
+/// and method chains from FitGirl repacks that arc-unpack decodes itself (storing, LZMA with the
+/// repacks' parameters, 4x4:lzma; the strings are from the benchmark's coverage records) are extracted by
+/// arc-unpack and by FitGirl's unarc.dll through unarc-host, and the outputs compared byte for byte.
+/// Needs ARC_UNPACK_TEST_UNARC_DLL (a repack's unarc.dll; it is copied, not changed) and the
+/// 32-bit unarc-host (`cargo build --target i686-pc-windows-msvc --bin unarc-host`):
+///   $env:ARC_UNPACK_TEST_UNARC_DLL = '...\unarc.dll'; cargo test --test synthetic unarc -- --ignored
+#[test]
+#[ignore = "needs FitGirl's unarc.dll (ARC_UNPACK_TEST_UNARC_DLL) and the 32-bit unarc-host"]
+fn same_output_as_fitgirls_unarc_dll() {
+    let chains: [Chain; 7] = [
+        ("storing", |d| d),
+        ("lzma:512m:a2:mfbt4:d512m:fb1024:mc10000:lc8", |d| lzma_raw_with(&d, 8, 0, 2, true)),
+        ("lzma:ultra:512m:a2:mfbt4:fb1024:mc10000:lc8:lp4:pb4", |d| lzma_raw_with(&d, 8, 4, 4, true)),
+        ("lzma:ultra:512m:a2:mfbt4:fb1024:mc10000:lc8:lp3:pb3", |d| lzma_raw_with(&d, 8, 3, 3, true)),
+        ("lzma:512m:a1:mfbt4:fb273:mc10000:lc8:lp2:pb3", |d| lzma_raw_with(&d, 8, 2, 3, true)),
+        // A bare number is the fast bytes, not the dictionary (Cricket 19).
+        ("lzma:d512m:a2:bt4:1024:mc1000000000:lc8", |d| lzma_raw_with(&d, 8, 0, 2, true)),
+        // FitGirl's 4x4:b256mb:lzma:... with 1 MiB blocks, as FreeArc writes them (b-sized, the
+        // last shorter); the third stored, as FreeArc stores a block it can't shrink. (Blocks
+        // smaller than the method's b, which FreeArc never writes, crash unarc.dll: 0xc0000374
+        // with b256mb and 1 MiB blocks, 2026-11-29.)
+        ("4x4:b1mb:lzma:ultra:128m:a2:mfbt4:fb1024:mc100000:lc8", |d| four_by_four(&d, 1 << 20, &[2], |b| lzma_raw_with(b, 8, 0, 2, true))),
+    ];
+    if let Some(failed) = differences_from_unarc_dll(&chains) {
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+}
+
+/// A block's method chain and how its data is packed for it.
+type Chain = (&'static str, fn(Vec<u8>) -> Vec<u8>);
+
+/// `same_output_as_fitgirls_unarc_dll` for these chains: what differs (None: skipped).
+fn differences_from_unarc_dll(chains: &[Chain]) -> Option<Vec<String>> {
+    let Some(dll) = std::env::var_os("ARC_UNPACK_TEST_UNARC_DLL").map(PathBuf::from) else {
+        eprintln!("SKIP: set ARC_UNPACK_TEST_UNARC_DLL to a FitGirl repack's unarc.dll");
+        return None;
+    };
+    assert!(dll.is_file(), "ARC_UNPACK_TEST_UNARC_DLL: no file {}", dll.display());
+    let host = unarc_host().expect("no 32-bit unarc-host: cargo build --target i686-pc-windows-msvc --bin unarc-host");
+    let env = Env::new();
+    // unarc.dll alone in a folder: unarc-host also loads the CLS proxies next to it.
+    let unarc_dir = env.p("unarc");
+    std::fs::create_dir_all(&unarc_dir).unwrap();
+    std::fs::copy(&dll, unarc_dir.join("unarc.dll")).unwrap();
+
+    // Text with long-range repeats, incompressible runs, an empty file and an empty folder.
+    let files = || {
+        let mut text = Vec::new();
+        for i in 0..40_000u32 {
+            text.extend(format!("line {} of the synthetic install, {}\n", i % 977, i % 13).as_bytes());
+        }
+        let mixed: Vec<u8> = (0..6u32).flat_map(|i| [pseudo_random(150_000, 70 + i % 2), b"0123456789abcdef".repeat(4000)].concat()).collect();
+        vec![
+            dir("emptydir"),
+            file("data/text.txt", text),
+            file("data/random.bin", pseudo_random(700_000, 61)),
+            file("data/zero.dat", Vec::new()),
+            file("data/mixed.bin", mixed),
+            file("top.txt", b"top level\n".to_vec()),
+        ]
+    };
+    let mut failed = Vec::new();
+    for (i, &(method, encode)) in chains.iter().enumerate() {
+        let name = format!("c{i}.arc");
+        let arc = env.write_fitgirl_archive(&name, vec![B { method, files: files(), encode }]);
+        let (native, theirs, work) = (env.p(&format!("native{i}")), env.p(&format!("unarc{i}")), env.p(&format!("work{i}")));
+        std::fs::create_dir_all(&work).unwrap();
+        let o = env.run(&["extract", &name, "-o", &native.to_string_lossy()]);
+        assert!(o.status.success(), "{method}: arc-unpack failed: {}", text(&o));
+        // As arc-unpack runs it (extract.rs run_unarc).
+        let o = Command::new(&host)
+            .current_dir(&unarc_dir)
+            .arg(unarc_dir.join("unarc.dll"))
+            .arg("x")
+            .arg(&arc)
+            .arg("-o+")
+            .arg(format!("-dp{}", theirs.display()))
+            .arg(format!("-w{}", work.display()))
+            .output()
+            .unwrap();
+        if !o.status.success() || String::from_utf8_lossy(&o.stderr).contains("unarc error") {
+            failed.push(format!("{method}: unarc.dll failed ({}): {}", o.status, text(&o).trim()));
+            continue;
+        }
+        let (ours, reference) = (tree(&native), tree(&theirs));
+        let names = |t: &std::collections::BTreeMap<String, Option<Vec<u8>>>| t.keys().cloned().collect::<Vec<_>>();
+        if names(&ours) != names(&reference) {
+            failed.push(format!("{method}: different files: arc-unpack {:?}, unarc.dll {:?}", names(&ours), names(&reference)));
+            continue;
+        }
+        for (path, data) in &ours {
+            if *data != reference[path] {
+                let len = |d: &Option<Vec<u8>>| d.as_ref().map_or(0, Vec::len);
+                failed.push(format!("{method}: {path} differs ({} bytes from arc-unpack, {} from unarc.dll)", len(data), len(&reference[path])));
+            }
+        }
+        eprintln!("{method}: {} files and folders, the same from both", ours.len());
+    }
+    Some(failed)
 }
 
 #[test]
