@@ -108,6 +108,7 @@
 | Dune - Awakening | 24.2 GB | 15 min 48 s | 12 min 25 s | **1.3×** | 1.0.7 |
 | ENTITY - THE BLACK DAY | 30.8 GB | 17 min 00 s | 13 min 03 s | **1.3×** | 1.0.7 |
 | Euro Truck Simulator 2 | 18.2 GB | 11 min 20 s | 8 min 48 s | **1.3×** | 1.0.7 |
+| Grand Theft Auto V Legacy | 57.7 GB | 31 min 44 s | 24 min 28 s | **1.3×** | 1.0.9 |
 | GTA Trilogy - Definitive Edition | 24.5 GB | 9 min 48 s | 7 min 35 s | **1.3×** | 1.0.7 |
 | Metal Gear Solid V - TPP | 11.6 GB | 8 min 13 s | 6 min 33 s | **1.3×** | 1.0.7 |
 | Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
@@ -121,7 +122,6 @@
 | Need for Speed Heat | 19.7 GB | 15 min 54 s | 13 min 52 s | **1.1×** | 1.0.7 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| Grand Theft Auto V / GTA 5 | 51.2 GB | – | – | – | |
 | Forza Horizon 6 | 81.6 GB | – | – | – | |
 | Marvel's Spider-Man 2 | 64.5 GB | – | – | – | |
 | Red Dead Redemption 2 | 68.8 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 119 measured** | | **696 min 32 s** | **397 min 19 s** | **1.8×** | |
+| **All 120 measured** | | **728 min 16 s** | **421 min 48 s** | **1.7×** | |
