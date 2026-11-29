@@ -1478,8 +1478,10 @@ fn touch_key(p: &Path) -> Result<String, String> {
 /// that starts with a quote loses that quote and the last one, and keeps any text after the
 /// last. AC4's `cmd /C "del /f /q DataPC_extra_chr.forge"` runs `del /f /q
 /// DataPC_extra_chr.forge` (before, its one quoted word was no builtin, so the step waited for
-/// every step in flight). Err when the quotes stay (cmd runs the whole quoted text as one
-/// program), and for a quote after more than one space (a case `cmd /?` doesn't cover).
+/// every step in flight). When the quotes stay, the line is as it is: its first word is then the
+/// quoted program, as `cmd_words` reads it (`"C:\Users\John Smith\...\x.exe" -d -s a b c`; a
+/// program named `del /f /q X` is no tool known here). Err for a quote after more than one
+/// space (a case `cmd /?` doesn't cover).
 fn cmd_quoted_line(line: &str, names_program: &dyn Fn(&str) -> bool) -> Result<String, String> {
     if line.starts_with(char::is_whitespace) && line.trim_start().starts_with('"') {
         return Err("a quoted cmd line after more than one space".into());
@@ -1492,7 +1494,7 @@ fn cmd_quoted_line(line: &str, names_program: &dyn Fn(&str) -> bool) -> Result<S
         && inner.contains(char::is_whitespace)
         && names_program(inner)
     {
-        return Err(format!("cmd runs \"{inner}\" as one program"));
+        return Ok(line.trim_end().to_string());
     }
     let out = match rest.rfind('"') {
         Some(i) => format!("{}{}", &rest[..i], &rest[i + 1..]),
@@ -3506,11 +3508,11 @@ mod tests {
     }
 
     /// The tool kinds of the overlap tests: nz.exe (raw2hif, one mode word) and x.exe (xdelta3)
-    /// in `C:\Run\tmp`.
+    /// in `C:\Run\tmp` (x.exe also in a {tmp} with a space), and builder.exe.
     fn test_kind(tool: &Path) -> Option<ToolKind> {
         match tool.to_string_lossy().to_ascii_lowercase().as_str() {
             r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1)),
-            r"c:\run\tmp\x.exe" => Some(ToolKind::Named(0)),
+            r"c:\run\tmp\x.exe" | r"c:\users\john smith\run\tmp\x.exe" => Some(ToolKind::Named(0)),
             r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
             _ => None,
         }
@@ -3583,9 +3585,10 @@ mod tests {
         // AC4: two quotes, no special characters, whitespace inside, and no program by that
         // name: cmd strips them.
         assert_eq!(line(r#""del /f /q DataPC_extra_chr.forge""#, &none).unwrap(), "del /f /q DataPC_extra_chr.forge");
-        // ... but were there a program called that, cmd would run it: the quotes stay.
-        assert_eq!(line(r#""del /f /q X.forge""#, &all).unwrap_err(), r#"cmd runs "del /f /q X.forge" as one program"#);
-        assert_eq!(line(r#""C:\My Tools\x5.exe""#, &all).unwrap_err(), r#"cmd runs "C:\My Tools\x5.exe" as one program"#);
+        // ... but were there a program called that, cmd would run it: the quotes stay, and the
+        // line is as it is.
+        assert_eq!(line(r#""del /f /q X.forge""#, &all).unwrap(), r#""del /f /q X.forge""#);
+        assert_eq!(line(r#""C:\My Tools\x5.exe" a b c "#, &all).unwrap(), r#""C:\My Tools\x5.exe" a b c"#);
         assert_eq!(line(r#""C:\My Tools\x5.exe""#, &none).unwrap(), r"C:\My Tools\x5.exe");
         // Any of the other conditions failing strips them, program or not: a special
         // character between them (Sims 3), no whitespace between them, more than two quotes.
@@ -3607,8 +3610,16 @@ mod tests {
         assert_eq!(del, Touches { writes: vec![r"c:\ab\2-a\datapc_caribbeansea.forge".into()], ..Default::default() });
         let x = touches(CMD, r" /C C:\Run\tmp\x.exe -v -f -d -s DataPC_extra_chr.forge2 DataPC_extra_chr.forge.x DataPC_extra_chr.forge", dir).unwrap();
         assert_eq!(del.conflict(&x), None);
+        // A program named "del /f /q X.forge" is no tool known here.
         let quoted_program = step_touches(Path::new(CMD), r#" /C "del /f /q X.forge""#, Path::new(dir), &mut test_kind, &|_| true);
-        assert!(quoted_program.is_err());
+        assert!(quoted_program.unwrap_err().ends_with("X.forge isn't known to touch only the files it is given"));
+        // A tool in a folder with a space, quoted ({tmp} of a user named so): cmd keeps the
+        // quotes and runs it with its words, which run beside others as unquoted ones do.
+        let spaced = r#" /C "C:\Users\John Smith\run\tmp\x.exe" -d -s a b c"#;
+        let t = step_touches(Path::new(CMD), spaced, Path::new(dir), &mut test_kind, &|p| p == r"C:\Users\John Smith\run\tmp\x.exe").unwrap();
+        assert_eq!((t.reads, t.writes), (vec![r"c:\users\john smith\run\tmp\x.exe".to_string()], vec![r"c:\ab\2-a\a".to_string(), r"c:\ab\2-a\b".into(), r"c:\ab\2-a\c".into()]));
+        // (With no program there, cmd strips them, and runs C:\Users\John.)
+        assert!(step_touches(Path::new(CMD), spaced, Path::new(dir), &mut test_kind, &|_| false).is_err());
     }
 
     #[test]
