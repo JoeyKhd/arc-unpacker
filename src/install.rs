@@ -1273,7 +1273,8 @@ fn resolve_in(dir: &Path, word: &str) -> PathBuf {
 /// A path for comparing: absolute, `.`/`..` resolved, lowercase, no trailing separator, and no
 /// trailing spaces or dots in a name: Windows drops them from the last (SE3's builder maps name
 /// `143\FAAN_chunk\.101.dat ` for `.101.dat`), and dropping them everywhere can only make more
-/// paths compare equal.
+/// paths compare equal. Lowercase after uppercase: NTFS compares names in capitals, where ſ is
+/// S (lowercase alone would keep ſ and s apart).
 fn path_key(p: &Path) -> Option<String> {
     let mut out = PathBuf::new();
     for c in p.components() {
@@ -1295,7 +1296,7 @@ fn path_key(p: &Path) -> Option<String> {
             c => out.push(c),
         }
     }
-    Some(out.to_string_lossy().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_string())
+    Some(out.to_string_lossy().to_uppercase().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_string())
 }
 
 /// Whether two `path_key`s meet: the same file, or one inside the other's folder.
@@ -3443,6 +3444,7 @@ mod tests {
         assert_eq!(split_and_and("a & b"), None, "a lone & is not a chain");
         assert_eq!(split_and_and("a&&"), None);
         assert_eq!(path_key(Path::new(r"C:\Games\X\..\Y\File.TXT\")).as_deref(), Some(r"c:\games\y\file.txt"));
+        assert_eq!(path_key(Path::new(r"C:\ſ.dat")), path_key(Path::new(r"C:\S.DAT")), "one name to NTFS");
         let a = r"c:\g\inner_";
         assert!(meets(a, r"c:\g\inner_\00000137.raw"), "a file inside a folder another step removes");
         assert!(meets(r"c:\g\inner_\00000137.raw", a));
