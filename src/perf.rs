@@ -40,6 +40,8 @@ mod imp {
     }
 
     /// Applies the pipeline policy to one codec process: `rank` 0 is the first decode stage.
+    // (`h` is a process handle, only passed on to Win32: never dereferenced.)
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn apply_rank(h: HANDLE, rank: usize) {
         use windows_sys::Win32::System::Threading::{
             BELOW_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, SetPriorityClass,
