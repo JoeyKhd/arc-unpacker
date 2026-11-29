@@ -1091,13 +1091,16 @@ struct ScriptRunner<'a> {
     /// list of stand-ins and where the originals go. None: disabled or not found.
     standins: Option<(PathBuf, PathBuf, PathBuf)>,
     /// Tool steps running beside the next steps (see `step_touches`), and which programs
-    /// qualify, by path.
+    /// qualify, by path, size and time.
     overlapped: Vec<Overlapped>,
-    safe_tools: HashMap<PathBuf, Option<ToolKind>>,
+    safe_tools: HashMap<ToolFile, Option<ToolKind>>,
     /// Game files RTPatch steps couldn't find on this PC, as they were before (see
     /// `note_unpatchable`).
     unpatched: crate::rtpatch::Unpatched,
 }
+
+/// A program file as told apart for `ScriptRunner::safe_tools`: its path, size and time.
+type ToolFile = (PathBuf, (u64, Option<std::time::SystemTime>));
 
 /// A tool step running beside the next steps.
 struct Overlapped {
@@ -1420,6 +1423,21 @@ enum ToolKind {
 fn steps_list(ns: &[usize]) -> String {
     let list = ns.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
     format!("step{} {list}", if ns.len() == 1 { "" } else { "s" })
+}
+
+/// A file's size and time, to tell whether it is still the same file.
+fn file_stamp(p: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()))
+}
+
+/// How the program at `tool` touches files, if it is one we know (see `ToolKind`).
+/// `stand_in`: arc-unpack's tool program and its list of stand-ins (`tools::substitute`): a path
+/// listed there counts as a stand-in only while its file is still a copy of that program (same
+/// size and time): an archive may have put another program there since.
+fn tool_kind(tool: &Path, stand_in: Option<(&Path, &Path)>) -> Option<ToolKind> {
+    let map = stand_in.filter(|(program, _)| file_stamp(program).is_some() && file_stamp(program) == file_stamp(tool)).map(|s| s.1);
+    let named = crate::tools::named_files_tool(tool, map).map(ToolKind::Named);
+    named.or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
 }
 
 /// `path_key`, or why the path can't be compared. Not a path with a ~ in it: it may be an 8.3
@@ -2335,18 +2353,18 @@ impl ScriptRunner<'_> {
         if !now.is_empty() || !after.is_empty() {
             return Err("it may change a codec config".into());
         }
-        let map = self.standins.as_ref().map(|s| s.1.clone());
+        let stand_in = self.standins.as_ref().map(|s| (s.0.clone(), s.1.clone()));
         let in_flight = &self.overlapped;
         let known = &mut self.safe_tools;
-        let kind = |tool: &Path| {
-            let named = crate::tools::named_files_tool(tool, map.as_deref()).map(ToolKind::Named);
-            named.or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
-        };
+        // Told once per file, not per path: an archive may put another program where a tool was.
         let t = step_touches(
             program,
             args,
             dir,
-            &mut |tool: &Path| *known.entry(tool.to_path_buf()).or_insert_with(|| kind(tool)),
+            &mut |tool: &Path| match file_stamp(tool) {
+                Some(s) => *known.entry((tool.to_path_buf(), s)).or_insert_with(|| tool_kind(tool, stand_in.as_ref().map(|(p, m)| (p.as_path(), m.as_path())))),
+                None => None,
+            },
             &|text: &str| cmd_may_find(text, dir, &|k: &str| in_flight.iter().any(|o| o.touches.may_change(k))),
         )?;
         if let Some(o) = self.overlapped.iter().find(|o| t.settled.iter().any(|s| o.touches.may_change(s))) {
@@ -3554,6 +3572,22 @@ mod tests {
         }
         assert_eq!(step(r" /C del sub\037-*").globs, [(r"c:\ab\9-a\temp2\sub".to_string(), "037-".to_string())]);
         assert!(may_match("037-1", "037-") && may_match("0 3 7 - 1", "037-") && may_match("é", "037-") && !may_match("037", "037-"));
+    }
+
+    #[test]
+    fn stand_ins_count_while_they_are_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, tool, map) = (dir.path().join("arc-unpack-tool.exe"), dir.path().join("xx.exe"), dir.path().join("tool-standins.txt"));
+        std::fs::write(&program, b"MZ stand-in").unwrap();
+        std::fs::copy(&program, &tool).unwrap();
+        std::fs::write(&map, format!("{}\txor\t{}\n", tool.display(), dir.path().join("orig").display())).unwrap();
+        let with = Some((program.as_path(), map.as_path()));
+        assert_eq!(tool_kind(&tool, with), Some(ToolKind::Named(0)), "Xor 0.2's stand-in");
+        assert_eq!(tool_kind(&tool, None), None);
+        // Another program put where the stand-in was is told by itself.
+        std::fs::write(&tool, b"MZ another tool").unwrap();
+        assert_eq!(tool_kind(&tool, with), None);
+        assert_eq!(tool_kind(&dir.path().join("gone.exe"), with), None);
     }
 
     #[test]
