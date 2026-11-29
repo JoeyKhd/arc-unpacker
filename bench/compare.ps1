@@ -3,6 +3,7 @@
 #
 #   .\bench\compare.ps1 -Repacks 'D:\Downloads\Game A [FitGirl Repack]','D:\Downloads\Game B [FitGirl Repack]'
 #   .\bench\compare.ps1 -Repacks ... -SkipOriginal -Runs 3      # a new arc-unpack version only
+#   .\bench\compare.ps1 -Repacks ... -StopFile C:\x\stop        # stops at once when C:\x\stop appears
 #   python bench\ledger.py add bench\results\*.json             # then add the runs to the ledger
 #
 # For each repack, one at a time:
@@ -21,7 +22,8 @@ param(
     [string]$Work = 'C:\ab',
     [string]$Out = (Join-Path $PSScriptRoot 'results'),
     [switch]$SkipOriginal,
-    [int]$Runs = 1
+    [int]$Runs = 1,
+    [string]$StopFile
 )
 $ErrorActionPreference = 'Continue'
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -100,6 +102,45 @@ function Stop-Tree([int]$rootPid) {
     foreach ($p in $tree) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
+# -StopFile (the benchmark loop's "stop" file): once it exists nothing more starts, and a running
+# step (the original installer, an arc-unpack run) is stopped within about 2 s, cleaned up as after
+# a hung step, and its game gets no result. Before, a stop only took effect between batches: on
+# 2026-11-29 (batch 73) EA SPORTS FC 27's arc-unpack run was killed by hand, this script went on to
+# Ghost of Tsushima's installer, and the killed run was published as "arc-unpack failed (exit 1)".
+# An original installer that ends before QuickSFV checks it, or an arc-unpack run that fails, while
+# the file exists counts as stopped too: it was most likely killed by hand just before the file was
+# made, as that run was, or between two 2 s looks. With -StopFile the script exits 3 when it was
+# stopped and 0 otherwise, so bench-batch.ps1 can tell even if the file is gone again by then.
+# Without -StopFile nothing here changes.
+function Test-Stop { [bool]($StopFile -and (Test-Path -LiteralPath $StopFile)) }
+
+# Stops a step's process tree for the stop file, then waits (up to 30 s) until none of it runs, so
+# the cleanup after it can delete what it wrote.
+function Stop-ForStopFile([int]$rootPid) {
+    $ids = @(Get-Tree $rootPid | ForEach-Object { [int]$_.ProcessId })
+    Stop-Tree $rootPid
+    $w = [Diagnostics.Stopwatch]::StartNew()
+    while ($ids.Count -and $w.Elapsed.TotalSeconds -lt 30 -and @(Get-Process -Id $ids -ErrorAction SilentlyContinue).Count) { Start-Sleep -Milliseconds 250 }
+}
+
+# arc-unpack's cache folder (as install::default_cache_dir finds it) and what its tmp holds.
+function Get-ArcCache { if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'arc-unpack' } else { Join-Path ([IO.Path]::GetTempPath()) 'arc-unpack' } }
+function Get-ArcTempEntries { , @(Get-ChildItem -LiteralPath (Join-Path (Get-ArcCache) 'tmp') -Force -ErrorAction SilentlyContinue | ForEach-Object FullName) }
+
+# What a stopped arc-unpack run leaves in arc-unpack's cache folder (the EA SPORTS FC 27 run killed
+# by hand left 39 tool folders, 2.1 GB, in tmp): its work files in tmp (whatever wasn't there before
+# the run), and under the install folder's key (the first 12 hex digits of the SHA-1 of its lowercase
+# path, as arc-unpack names them) the installer's temporary files (run\<key>), the resume markers
+# (progress\<key>: a later install into the same folder would skip the archives they name) and the
+# folder's snapshot for the uninstaller (uninstall\<key>.before).
+function Remove-ArcLeftovers($target, $tmpBefore) {
+    $cache = Get-ArcCache
+    Get-ChildItem -LiteralPath (Join-Path $cache 'tmp') -Force -ErrorAction SilentlyContinue | Where-Object { $tmpBefore -notcontains $_.FullName } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    $sha = [Security.Cryptography.SHA1]::Create()
+    $key = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($target.ToLowerInvariant())) | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 12)
+    foreach ($p in "run\$key", "progress\$key", "uninstall\$key.before") { Remove-Item -LiteralPath (Join-Path $cache $p) -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # The repack's installer: setup.exe, or (older repacks) setup-multi6.exe and the like.
 function Get-SetupExe($repack) {
     $plain = Join-Path $repack 'setup.exe'
@@ -123,7 +164,12 @@ function Read-Shared($path) {
     } catch { return $null }
 }
 
-function Clear-Cache { $r = [AbHelp]::Purge(); Start-Sleep -Seconds 20; $r }
+function Clear-Cache {
+    $r = [AbHelp]::Purge()
+    # (With -StopFile the 20 s wait ends early when the file appears.)
+    if ($StopFile) { for ($i = 0; $i -lt 10 -and -not (Test-Stop); $i++) { Start-Sleep -Seconds 2 } } else { Start-Sleep -Seconds 20 }
+    $r
+}
 
 function Get-ShortcutSnapshot {
     $items = @()
@@ -170,8 +216,14 @@ function Invoke-Original($tag, $repack, $target, $parts) {
     $setup = [Diagnostics.Process]::Start($psi)
     $tInstall = $null; $tVerify = $null
     $nextSample = 0; $nextLog = 0; $nextTree = 15; $treeCpu = -1; $treeSince = 0; $qCpu = -1; $qSince = 0
+    $nextStop = 0
     while ($true) {
         $t = $sw.Elapsed.TotalSeconds
+        # (Also while QuickSFV runs: it is killed by name below.)
+        if ($StopFile -and $t -ge $nextStop) {
+            $nextStop = $t + 2
+            if (Test-Stop) { $r.stopped = $true; if (-not $tInstall) { $tInstall = $t }; Stop-ForStopFile $setup.Id; break }
+        }
         if ($t -ge $nextSample) { Add-Content $samples (Get-Sample $t); $nextSample = $t + 5 }
         $q = @(Get-Process -Name QuickSFV -ErrorAction SilentlyContinue)
         if (-not $tInstall) {
@@ -285,8 +337,13 @@ function Invoke-Arc($tag, $repack, $target, $parts) {
     # Hung: the tree read and wrote under 4 MB in 15 min (arc-unpack's own check, 10 min by
     # default, normally stops a stuck step first and says which). Or 2 h in all.
     $seen = @{}; $nextIo = 30; $ioSince = 0; $ioSum = 0
+    $nextStop = 0
     while (-not $p.WaitForExit(500)) {
         $t = $sw.Elapsed.TotalSeconds
+        if ($StopFile -and $t -ge $nextStop) {
+            $nextStop = $t + 2
+            if (Test-Stop) { Stop-ForStopFile $p.Id; return [ordered]@{ stopped = $true; total_s = [math]::Round($sw.Elapsed.TotalSeconds, 1) } }
+        }
         if ($t -ge $next) { Add-Content $samples (Get-Sample $t); $next = $t + 5 }
         if ($t -ge $nextIo) {
             $nextIo = $t + 30
@@ -386,7 +443,9 @@ try {
     if ($commit -and (& git -C (Join-Path $PSScriptRoot '..') status --porcelain --untracked-files=no -- src Cargo.toml Cargo.lock build.rs build.ps1 xtool-timer .cargo 2>$null)) { $commit += '+changes' }
 } catch { }
 $n = 0
-foreach ($repack in $Repacks) {
+$stopped = $false
+:games foreach ($repack in $Repacks) {
+    if (Test-Stop) { Write-Host "stopped by the stop file before $(Split-Path $repack -Leaf)"; $stopped = $true; break games }
     $repack = (Resolve-Path -LiteralPath $repack).Path
     $n++
     $folder = Split-Path $repack -Leaf
@@ -412,29 +471,51 @@ foreach ($repack in $Repacks) {
             conditions = [ordered]@{ cache_flushed = $true; qbittorrent_running = [bool](Get-Process qbittorrent -ErrorAction SilentlyContinue) }
         }
         if (-not $SkipOriginal -and $run -eq 1) {
+            if (Test-Stop) { Write-Host "stopped by the stop file before the original installer of $name"; $stopped = $true; break games }
             Write-Host "$name : original installer"
             Copy-Item -LiteralPath $hosts (Join-Path $Out "$tag-hosts.backup") -Force
             $hostsHash = (Get-FileHash -LiteralPath $hosts).Hash
             $snapshot = Get-ShortcutSnapshot
             $tempBefore = @(Get-ChildItem $env:TEMP -Directory -Filter 'is-*.tmp' -ErrorAction SilentlyContinue | ForEach-Object FullName)
             [void](Clear-Cache)
+            if (Test-Stop) { Write-Host "  stopped by the stop file before the original installer of $name started"; $stopped = $true; break games }
             $res.original = Invoke-Original $tag $repack $targetO $useParts
             if ((Get-FileHash -LiteralPath $hosts).Hash -ne $hostsHash) { Copy-Item -LiteralPath (Join-Path $Out "$tag-hosts.backup") $hosts -Force; $res.original.note += '; it changed the hosts file (restored)' }
-            try { [void][AbHelp]::Manifest($targetO, $origManifest) } catch { $res.original.manifest_error = $_.Exception.Message }
-            $tot = Get-ManifestTotals $origManifest
-            $res.original.files = $tot.files; $res.original.bytes = $tot.bytes
+            # (Ended before QuickSFV checked it, with the stop file there: likely killed by hand.)
+            $origCut = $StopFile -and -not $res.original.stopped -and $null -eq $res.original.verify_s -and (Test-Stop)
+            if ($origCut) { $res.original.stopped = $true }
+            # (A stopped install is no fingerprint of the original: the one kept from an earlier run stays.)
+            if (-not $res.original.stopped) {
+                try { [void][AbHelp]::Manifest($targetO, $origManifest) } catch { $res.original.manifest_error = $_.Exception.Message }
+                $tot = Get-ManifestTotals $origManifest
+                $res.original.files = $tot.files; $res.original.bytes = $tot.bytes
+            }
             $res.original.cleanup = Remove-Original $targetO $snapshot
             Get-ChildItem $env:TEMP -Directory -Filter 'is-*.tmp' -ErrorAction SilentlyContinue | Where-Object { $tempBefore -notcontains $_.FullName } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            if ($res.original.stopped) {
+                $how = if ($origCut) { "the original installer of $name ended ($($res.original.note)) while the stop file was there" } else { "stopped by the stop file during the original installer of $name" }
+                Write-Host "  $how, after $($res.original.install_s) s; cleaned up ($($res.original.cleanup)), no result written"
+                $stopped = $true; break games
+            }
             Write-Host ("  {0} s (install {1} s, check {2} s)" -f $res.original.total_s, $res.original.install_s, $res.original.verify_s)
         }
+        if (Test-Stop) { Write-Host "stopped by the stop file before the arc-unpack run of $name (run $run of $Runs)"; $stopped = $true; break games }
         Write-Host "$name : arc-unpack $version (run $run of $Runs)"
         [void](Clear-Cache)
+        if (Test-Stop) { Write-Host "  stopped by the stop file before the arc-unpack run of $name (run $run of $Runs) started"; $stopped = $true; break games }
+        $arcTemp = if ($StopFile) { Get-ArcTempEntries }
         $res.arc_unpack = Invoke-Arc $tag $repack $targetA $useParts
-        $arcManifest = Join-Path $Out "$tag-arc.tsv"
-        try { [void][AbHelp]::Manifest($targetA, $arcManifest) } catch { $res.arc_unpack.manifest_error = $_.Exception.Message }
-        $tot = Get-ManifestTotals $arcManifest
-        $res.arc_unpack.files = $tot.files; $res.arc_unpack.bytes = $tot.bytes
-        $res.compare = Compare-Manifests $origManifest $arcManifest $targetA
+        # (Failed with the stop file there: likely killed by hand. Looked at again before the result
+        # is written, since the file may be made during the fingerprint or the uninstall.)
+        $arcCut = $StopFile -and -not $res.arc_unpack.stopped -and $res.arc_unpack.exit -ne 0 -and (Test-Stop)
+        $arcStopped = [bool]$res.arc_unpack.stopped -or $arcCut
+        if (-not $arcStopped) {
+            $arcManifest = Join-Path $Out "$tag-arc.tsv"
+            try { [void][AbHelp]::Manifest($targetA, $arcManifest) } catch { $res.arc_unpack.manifest_error = $_.Exception.Message }
+            $tot = Get-ManifestTotals $arcManifest
+            $res.arc_unpack.files = $tot.files; $res.arc_unpack.bytes = $tot.bytes
+            $res.compare = Compare-Manifests $origManifest $arcManifest $targetA
+        }
         # Clean up with arc-unpack's own uninstaller (which tests it), then delete what's left.
         $un = Join-Path $targetA 'uninstall.exe'
         if (Test-Path -LiteralPath $un) {
@@ -447,6 +528,13 @@ foreach ($repack in $Repacks) {
         }
         Remove-Item -LiteralPath $targetA -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath "$targetA.arc-unpack-staging" -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $arcStopped -and $StopFile -and $res.arc_unpack.exit -ne 0 -and (Test-Stop)) { $arcCut = $true; $arcStopped = $true }
+        if ($arcStopped) {
+            Remove-ArcLeftovers $targetA $arcTemp
+            $how = if ($arcCut) { "the arc-unpack run of $name (run $run of $Runs) ended (exit $($res.arc_unpack.exit)) while the stop file was there" } else { "stopped by the stop file during the arc-unpack run of $name (run $run of $Runs)" }
+            Write-Host "  $how, after $($res.arc_unpack.total_s) s; cleaned up ($($res.arc_unpack.uninstall)), no result written"
+            $stopped = $true; break games
+        }
         $res | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Out "result-$tag.json") -Encoding UTF8
         $same = if ($res.compare) { if ($res.compare.differ + $res.compare.only_original + $res.compare.only_arc_unpack -eq 0) { 'same files as the original' } else { 'FILES DIFFER from the original' } } else { 'no original fingerprint to compare with' }
         if ($res.compare -and $res.compare.install_folder_only -gt 0) { $same += " ($($res.compare.install_folder_only) differ only by the install folder's name, which the script writes into them)" }
@@ -455,3 +543,5 @@ foreach ($repack in $Repacks) {
 }
 if ((Test-Path $Work) -and -not (Get-ChildItem $Work -Force)) { Remove-Item $Work -Force }
 Write-Host "Results in $Out. Add them to the ledger: python bench\ledger.py add `"$Out\result-*.json`""
+# (An explicit exit 0 too: without it the caller would see the last arc-unpack or git exit code.)
+if ($StopFile) { if ($stopped) { exit 3 }; exit 0 }
