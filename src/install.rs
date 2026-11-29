@@ -1331,51 +1331,75 @@ fn touch_key(p: &Path) -> Result<String, String> {
 }
 
 /// The files and folders a waiting Exec step touches, if it may run beside the next steps:
-/// `cmd /C` with a chain of `&&` commands, each one a tool that touches only the files its
-/// command line names (`kind`) or a plain del/move/copy/ren/rd/md, with no wildcards,
-/// redirection, pipes or variables. Err says why not. ISExec and Exec report success once a
-/// program has run, whatever its exit code (arc-unpack's Exec gives ResultCode 0), so the
-/// script can't tell whether it waited: running such steps side by side only changes when they
-/// finish. FS17 runs 217 raw2hif steps in a row, one core each.
+/// a tool that touches only the files its command line names (`kind`), run directly or by
+/// `cmd /C` with a chain of `&&` commands, each one such a tool or a plain
+/// del/move/copy/ren/rd/md, with no wildcards, redirection, pipes or variables. Err says why
+/// not. ISExec and Exec report success once a program has run, whatever its exit code
+/// (arc-unpack's Exec gives ResultCode 0), so the script can't tell whether it waited: running
+/// such steps side by side only changes when they finish. FS17 runs 217 raw2hif steps in a
+/// row, one core each.
 fn step_touches(program: &Path, args: &str, dir: &Path, kind: &mut dyn FnMut(&Path) -> Option<ToolKind>) -> Result<Touches, String> {
-    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let unknown = |p: &Path| format!("{} isn't known to touch only the files it is given", name(p));
-    if !name(program).eq_ignore_ascii_case("cmd.exe") {
-        return Err(unknown(program));
+    const SPECIAL: [char; 10] = ['|', '<', '>', '%', '^', '(', ')', '*', '?', '!'];
+    if is_batch(program) {
+        return Err("a batch file".into());
+    }
+    let mut t = Touches::default();
+    if !program.file_name().is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe")) {
+        // A program run directly, as AC4 runs its cls-pzlib.dll steps between the x.exe steps
+        // it runs through cmd: the same rules as for a tool in a cmd line (its own runtime
+        // splits the command line, the same way for these words). Before, any such step waited
+        // for every step in flight (AC4's x.exe step 86, 5.8 s, before step 87 could start).
+        if args.contains(SPECIAL) {
+            return Err("its command line has |<>%^()*?! in it".into());
+        }
+        tool_touches(&mut t, program, &cmd_words(args), dir, kind)?;
+        return Ok(t);
     }
     let rest = args.trim_start();
     let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c ")).ok_or("cmd without /C")?.trim();
-    if line.is_empty() || line.contains(['|', '<', '>', '%', '^', '(', ')', '*', '?', '!']) {
+    if line.is_empty() || line.contains(SPECIAL) {
         return Err("a cmd line with |<>%^()*?! in it".into());
     }
-    let mut t = Touches::default();
     for seg in split_and_and(line).ok_or("a cmd line with a lone &")? {
         let words = cmd_words(seg);
         let (cmd, rest) = words.split_first().ok_or("an empty command")?;
         const BUILTINS: [&str; 10] = ["del", "erase", "move", "copy", "ren", "rename", "rd", "rmdir", "md", "mkdir"];
-        let mut skip = 0;
-        if !BUILTINS.contains(&cmd.to_ascii_lowercase().as_str()) {
-            let tool = resolve_in(dir, cmd);
-            let Some(ToolKind::Named(k)) = kind(&tool) else { return Err(unknown(&tool)) };
-            skip = k;
-            // Its program is only read: steps of the same tool run at once (FS17's nz.exe step
-            // 124 waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or
-            // deletes the program still meets it.
-            t.reads.push(touch_key(&tool)?);
-        }
-        // Every other word that isn't a switch counts as a file or folder: a folder can be
-        // named "04" (Sleeping Dogs' `rd /q /s 04`).
-        for w in rest.iter().skip(skip) {
-            let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
-            if switch || w.eq_ignore_ascii_case("nul") {
-                continue;
-            }
-            for part in w.split('+').filter(|p| !p.is_empty()) {
-                t.writes.push(touch_key(&resolve_in(dir, part))?);
-            }
+        if BUILTINS.contains(&cmd.to_ascii_lowercase().as_str()) {
+            file_words(&mut t, rest, dir)?;
+        } else {
+            tool_touches(&mut t, &resolve_in(dir, cmd), rest, dir, kind)?;
         }
     }
     Ok(t)
+}
+
+/// Adds what a tool (`kind`) touches with these arguments, or says why it can't run beside
+/// others.
+fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind: &mut dyn FnMut(&Path) -> Option<ToolKind>) -> Result<(), String> {
+    let Some(ToolKind::Named(skip)) = kind(tool) else {
+        let name = tool.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return Err(format!("{name} isn't known to touch only the files it is given"));
+    };
+    // Its program is only read: steps of the same tool run at once (FS17's nz.exe step 124
+    // waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or deletes
+    // the program still meets it.
+    t.reads.push(touch_key(tool)?);
+    file_words(t, args.get(skip..).unwrap_or_default(), dir)
+}
+
+/// Every word that isn't a switch counts as a file or folder it changes: a folder can be named
+/// "04" (Sleeping Dogs' `rd /q /s 04`).
+fn file_words(t: &mut Touches, words: &[String], dir: &Path) -> Result<(), String> {
+    for w in words {
+        let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
+        if switch || w.eq_ignore_ascii_case("nul") {
+            continue;
+        }
+        for part in w.split('+').filter(|p| !p.is_empty()) {
+            t.writes.push(touch_key(&resolve_in(dir, part))?);
+        }
+    }
+    Ok(())
 }
 
 /// The words of a command line, quotes removed ("a b" c -> [a b, c]).
@@ -3189,5 +3213,29 @@ mod tests {
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x3.exe a.x3", dir).unwrap_err(), "x3.exe isn't known to touch only the files it is given");
         assert_eq!(steps_list(&[86]), "step 86");
         assert_eq!(steps_list(&[85, 86]), "steps 85, 86");
+    }
+
+    #[test]
+    fn direct_tool_steps_run_beside_others() {
+        // AC4's shapes: x.exe through cmd, then a program run directly. A direct step of a tool
+        // known to touch only its named files runs beside the others like the cmd form.
+        let dir = r"C:\ab\2-a";
+        let cmd = touches(CMD, r" /C C:\Run\tmp\x.exe -v -f -d -s DataPC_extra_chr.forge2 DataPC_extra_chr.forge.x DataPC_extra_chr.forge&&del DataPC_extra_chr.forge.x&&del DataPC_extra_chr.forge2", dir).unwrap();
+        let direct = touches(r"C:\Run\tmp\x.exe", r" -f -d -s DataPC_CaribbeanSea.forge2 DataPC_CaribbeanSea.forge.x DataPC_CaribbeanSea.forge", dir).unwrap();
+        assert_eq!(direct.reads, [r"c:\run\tmp\x.exe"]);
+        assert_eq!(direct.writes, [r"c:\ab\2-a\datapc_caribbeansea.forge2", r"c:\ab\2-a\datapc_caribbeansea.forge.x", r"c:\ab\2-a\datapc_caribbeansea.forge"]);
+        assert_eq!(cmd.conflict(&direct), None);
+        let same = touches(r"C:\Run\tmp\x.exe", r" -f -d -s DataPC_extra_chr.forge2 a.x b", dir).unwrap();
+        assert_eq!(cmd.conflict(&same).as_deref(), Some(r"c:\ab\2-a\datapc_extra_chr.forge2"));
+        // Mode words are no files (nz.exe's d9), whichever way it runs.
+        assert_eq!(touches(r"C:\Run\tmp\nz.exe", " d9 a.unp a.hif9 a.raw", dir).unwrap().writes.len(), 3);
+        // A program that isn't known stays alone: AC4's cls-pzlib.dll, a batch file, anything
+        // whose own runtime might expand a wildcard.
+        assert_eq!(
+            touches(r"C:\ab\2-a\cls-pzlib.dll", " DataPC_CaribbeanSea.forge DataPC_CaribbeanSea.forge2", dir).unwrap_err(),
+            "cls-pzlib.dll isn't known to touch only the files it is given"
+        );
+        assert_eq!(touches(r"C:\Run\tmp\work\build01.bat", "", dir).unwrap_err(), "a batch file");
+        assert!(touches(r"C:\Run\tmp\x.exe", " -f -d -s *.forge2 a.x b", dir).is_err());
     }
 }
