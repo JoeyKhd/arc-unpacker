@@ -39,7 +39,7 @@ sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["ppm
 # The previous decoder of FreeArc's lzma method (FS17 setup-fitgirl-03, 809 MB at lc8:lp3:pb3, in
 # 10 s), kept to check the LZMA SDK's against, and its encoder (turned on by sevenz-rust2's
 # "compress") to make test streams with any lc/lp/pb.
-lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "optimization"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization"] }
 
 # The GUI requests admin rights via its manifest; a test harness built from it could not start.
 [[bin]]
