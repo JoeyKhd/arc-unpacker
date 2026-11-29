@@ -138,9 +138,11 @@ const KNOWN: &[(u64, &str, Role)] = &[
 /// - LZMA SDK 15.12 and 19.00 lzma.exe (LzmaAlone, open source; Kerbal Space Program's and
 ///   RimWorld's fgpack.exe / fgpack2.exe; CreateFileW is their only file import, their events
 ///   and semaphores are unnamed): `lzma e -d19 ... in out`.
-/// (FitGirl's own installers run many copies of the lzma tools, of xdelta3 3.0.11 and of FS22's
-/// fgpack at once: their run.exe lists, one line per file, N at a time: 0 = one per CPU for
-/// Kerbal Space Program and RimWorld, 4 for FS22.)
+///
+/// FitGirl's own installers run many copies of the lzma tools, of xdelta3 3.0.11 and of FS22's
+/// fgpack at once: their run.exe lists, one line per file, N at a time (0 = one per CPU for
+/// Kerbal Space Program and RimWorld, 4 for FS22).
+///
 /// (size, SHA-256, how many leading arguments are mode words, not files)
 const OVERLAP_SAFE: &[(u64, &str, usize)] = &[
     (74240, "c6ae9b328578ee6b43021b6ec90fbaf152c7cdba0085fda72ab51b9259a5b361", 1),
