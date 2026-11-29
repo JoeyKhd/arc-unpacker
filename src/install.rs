@@ -3904,7 +3904,9 @@ mod tests {
         assert_eq!(step(r" /C copy ..\parts\037-7 x").writes, [r"c:\ab\9-a\parts\037-7", r"c:\ab\9-a\temp2\x"]);
         // A folder copied so puts all its files here; a + of its own leaves the destination
         // to cmd; a name with no name part.
-        let tmp = tempfile::tempdir().unwrap();
+        // Not in %TEMP%: on GitHub's runners that is C:\Users\RUNNER~1\..., a short (8.3) name,
+        // which runs alone for that reason before the folder is looked at.
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let folder = format!(r#" /C copy "{}""#, tmp.path().display());
         assert!(touches(CMD, &folder, dir).unwrap_err().contains("copies a folder's files"));
         for line in [r" /C copy a + b", r" /C copy a+ b", r" /C copy ..", r" /C move C:\"] {
