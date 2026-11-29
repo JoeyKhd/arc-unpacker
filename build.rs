@@ -26,6 +26,20 @@ fn main() {
             "cargo:rustc-link-arg-bin=arc-unpack-uninstall=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
         );
     }
+    // FreeArc's lzma method is decoded by the LZMA SDK's own decoder (third_party/lzma-sdk-25.01,
+    // through src/lzma_sdk.c). The x64 Windows build takes its assembly decode loop
+    // (LzmaDecOpt.asm, assembled by ml64); every other target, such as the i686 cls-host and
+    // unarc-host builds of this same library, its C loop. The static C runtime follows
+    // crt-static, like the Rust code.
+    let sdk = "third_party/lzma-sdk-25.01";
+    let mut lzma = cc::Build::new();
+    lzma.file("src/lzma_sdk.c").include(format!("{sdk}/C")).warnings(false);
+    if std::env::var("TARGET").as_deref() == Ok("x86_64-pc-windows-msvc") {
+        lzma.define("Z7_LZMA_DEC_OPT", None).file(format!("{sdk}/Asm/x86/LzmaDecOpt.asm")).include(format!("{sdk}/Asm/x86"));
+    }
+    lzma.compile("arcu_lzma_sdk");
+    println!("cargo:rerun-if-changed=src/lzma_sdk.c");
+    println!("cargo:rerun-if-changed={sdk}");
     // The icon of both programs (assets/icon.ico, made from docs/logo.svg).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile_for("assets/app.rc", ["arc-unpack", "arc-unpack-gui", "arc-unpack-uninstall"], embed_resource::NONE).manifest_optional().expect("compile assets/app.rc");

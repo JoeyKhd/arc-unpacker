@@ -1,8 +1,10 @@
 //! Built-in LZMA decoding for FreeArc's "lzma:..." method (raw LZMA1 stream, no header).
 
 use crate::method::Method;
-use anyhow::{Context, Result};
-use std::io::{BufRead, Read, Write};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use std::io::{BufRead, Write};
+#[cfg(test)]
+use std::io::Read;
 
 #[derive(Debug, Clone, Copy)]
 pub struct LzmaParams {
@@ -84,7 +86,7 @@ impl LzmaParams {
                     }
                 }
             }
-            anyhow::ensure!(optional || !(error || bad_match_finder), "lzma: FreeArc rejects the method parameter '{full}' (in '{}')", m.full());
+            ensure!(optional || !(error || bad_match_finder), "lzma: FreeArc rejects the method parameter '{full}' (in '{}')", m.full());
         }
         Ok(p)
     }
@@ -138,9 +140,177 @@ fn parse_mem(s: &str, error: &mut bool) -> u64 {
     }
 }
 
-/// Decodes a raw LZMA1 stream. With `unpacked = None` the stream must carry an end marker.
-/// (lzma-rust2: FS17 setup-fitgirl-03, 809 MB at lc8:lp3:pb3, in 10 s instead of lzma-rs's 15 s.)
+/// How much one decoder call puts out at most: it goes on to `output` straight from the window.
+const CHUNK: usize = 1 << 20;
+
+/// Decodes a raw LZMA1 stream with the LZMA SDK's decoder (third_party/lzma-sdk-25.01: LzmaDec.c,
+/// and on x64 Windows its assembly loop, LzmaDecOpt.asm), streaming from `input` to `output`.
+///
+/// With `unpacked = Some(n)` it stops after exactly n bytes and doesn't look at what follows (an
+/// end marker, as FreeArc always writes one, or more input). An end marker before n bytes, input
+/// that runs out first, or a match that goes on past n is an error. With `unpacked = None` the
+/// stream must end with an end marker, and input after it isn't read. These are the rules of
+/// lzma-rust2, the decoder before (the tests check one against the other).
 pub fn decode(params: &LzmaParams, input: &mut impl BufRead, output: &mut impl Write, unpacked: Option<u64>) -> Result<()> {
+    // The window holds the dictionary, or all of the output when that is known to be less (so a
+    // 512 MB dictionary on a small block takes what the block needs), the size lzma-rust2's window
+    // grew to. It is allocated once, uninitialized: Windows commits it up front but gives it
+    // memory only as the decoder writes to it.
+    let dict = u64::from(params.dict);
+    let window = unpacked.map_or(dict, |n| n.min(dict)).max(4096);
+    let mut dec = SdkDecoder::new(params, usize::try_from(window).context("lzma: the dictionary doesn't fit in memory")?)?;
+    let mut total = 0u64;
+    loop {
+        if dec.pos() == dec.len {
+            dec.rewind();
+        }
+        let pos = dec.pos();
+        let mut room = (dec.len - pos).min(CHUNK);
+        if let Some(n) = unpacked {
+            room = room.min(usize::try_from(n - total).unwrap_or(usize::MAX));
+        }
+        let buf = loop {
+            match input.fill_buf() {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                r => break r.context("lzma decode failed")?,
+            }
+        };
+        let at_end = buf.is_empty();
+        let (used, status) = dec.decode(pos + room, buf).with_context(|| format!("lzma decode failed after {total} bytes"))?;
+        input.consume(used);
+        let out = dec.written_since(pos);
+        output.write_all(out)?;
+        let produced = out.len();
+        total += produced as u64;
+        match (status, unpacked) {
+            (sdk::FINISHED_WITH_MARK, None) => return Ok(()),
+            (sdk::FINISHED_WITH_MARK, Some(n)) => bail!("lzma decode failed: the stream ends after {total} of {n} bytes"),
+            (sdk::NEEDS_MORE_INPUT, _) => ensure!(!at_end, "lzma decode failed: the input ends after {total} bytes"),
+            (_, Some(n)) if total == n => {
+                ensure!(!dec.in_match(), "lzma decode failed: the stream goes on past {n} bytes");
+                return Ok(());
+            }
+            // (The SDK always gets on with room in the window, but never loop on nothing.)
+            _ => ensure!(used > 0 || produced > 0, "lzma decode failed: no progress after {total} bytes"),
+        }
+    }
+}
+
+/// The C side: src/lzma_sdk.c, over the LZMA SDK's LzmaDec.c (built by build.rs).
+mod sdk {
+    use std::ffi::c_int;
+
+    /// The SDK's CLzmaDec, only ever behind a pointer.
+    #[repr(C)]
+    pub struct State {
+        _opaque: [u8; 0],
+    }
+
+    // SRes (7zTypes.h).
+    pub const SZ_OK: c_int = 0;
+    pub const SZ_ERROR_DATA: c_int = 1;
+    pub const SZ_ERROR_MEM: c_int = 2;
+    pub const SZ_ERROR_UNSUPPORTED: c_int = 4;
+    // ELzmaStatus (LzmaDec.h).
+    pub const FINISHED_WITH_MARK: c_int = 1;
+    pub const NEEDS_MORE_INPUT: c_int = 3;
+
+    unsafe extern "C" {
+        pub fn arcu_lzma_new(props: *const u8, dic: *mut u8, dic_size: usize, res: *mut c_int) -> *mut State;
+        pub fn arcu_lzma_decode(p: *mut State, dic_limit: usize, src: *const u8, src_len: *mut usize, status: *mut c_int) -> c_int;
+        pub fn arcu_lzma_pos(p: *const State) -> usize;
+        pub fn arcu_lzma_rewind(p: *mut State);
+        pub fn arcu_lzma_in_match(p: *const State) -> c_int;
+        pub fn arcu_lzma_free(p: *mut State);
+    }
+
+    pub fn describe(res: c_int) -> String {
+        match res {
+            SZ_ERROR_DATA => "corrupt data".into(),
+            SZ_ERROR_MEM => "out of memory".into(),
+            SZ_ERROR_UNSUPPORTED => "unsupported properties".into(),
+            r => format!("LZMA SDK error {r}"),
+        }
+    }
+}
+
+/// One stream's SDK decoder and the window it decodes into.
+struct SdkDecoder {
+    state: std::ptr::NonNull<sdk::State>,
+    /// Owns the window. It stays empty (capacity only): the decoder writes through `base`, and
+    /// only bytes it has written are read back (`written_since`).
+    _window: Vec<u8>,
+    base: *mut u8,
+    /// The window's size.
+    len: usize,
+}
+
+impl SdkDecoder {
+    fn new(p: &LzmaParams, len: usize) -> Result<Self> {
+        ensure!(p.lc <= 8 && p.lp <= 4 && p.pb <= 4, "lzma: lc{}:lp{}:pb{} is not LZMA (lc 0-8, lp 0-4, pb 0-4)", p.lc, p.lp, p.pb);
+        let d = p.dict.to_le_bytes();
+        let props = [((p.pb * 5 + p.lp) * 9 + p.lc) as u8, d[0], d[1], d[2], d[3]];
+        let mut window = Vec::new();
+        window.try_reserve_exact(len).map_err(|_| anyhow!("lzma: no memory for a {} MB dictionary", len >> 20))?;
+        let base = window.as_mut_ptr();
+        let mut res = sdk::SZ_OK;
+        // SAFETY: `props` is the 5 bytes the SDK reads; `base` is `len` writable bytes, owned by
+        // `window`, which lives (and doesn't move its buffer) as long as the state.
+        let state = unsafe { sdk::arcu_lzma_new(props.as_ptr(), base, len, &mut res) };
+        let state = std::ptr::NonNull::new(state).ok_or_else(|| anyhow!("lzma: the decoder can't start: {}", sdk::describe(res)))?;
+        Ok(SdkDecoder { state, _window: window, base, len })
+    }
+
+    /// Where the next decoded byte goes in the window. Every byte below it has been written.
+    fn pos(&self) -> usize {
+        // SAFETY: a live state from arcu_lzma_new.
+        unsafe { sdk::arcu_lzma_pos(self.state.as_ptr()) }
+    }
+
+    /// Starts the window over (it is full: the history wraps around).
+    fn rewind(&mut self) {
+        // SAFETY: as in `pos`.
+        unsafe { sdk::arcu_lzma_rewind(self.state.as_ptr()) }
+    }
+
+    /// Decodes up to window position `limit` (from `pos()`, at most the window's end) from `src`.
+    /// Returns the input bytes used and the ELzmaStatus.
+    fn decode(&mut self, limit: usize, src: &[u8]) -> Result<(usize, std::ffi::c_int)> {
+        assert!(self.pos() <= limit && limit <= self.len);
+        let (mut used, mut status) = (src.len(), 0);
+        // SAFETY: the SDK reads at most `used` bytes of `src` and writes the window only below
+        // `limit`, which is inside it.
+        let res = unsafe { sdk::arcu_lzma_decode(self.state.as_ptr(), limit, src.as_ptr(), &mut used, &mut status) };
+        ensure!(res == sdk::SZ_OK, "{}", sdk::describe(res));
+        Ok((used, status))
+    }
+
+    /// The window from `from` to the current position.
+    fn written_since(&self, from: usize) -> &[u8] {
+        let to = self.pos();
+        assert!(from <= to && to <= self.len);
+        // SAFETY: every byte below `pos()` has been written by the decoder, and the window lives
+        // as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.base.add(from), to - from) }
+    }
+
+    /// Whether the output stopped inside a match.
+    fn in_match(&self) -> bool {
+        // SAFETY: as in `pos`.
+        unsafe { sdk::arcu_lzma_in_match(self.state.as_ptr()) != 0 }
+    }
+}
+
+impl Drop for SdkDecoder {
+    fn drop(&mut self) {
+        // SAFETY: the state came from arcu_lzma_new and is freed once; it doesn't free the window.
+        unsafe { sdk::arcu_lzma_free(self.state.as_ptr()) }
+    }
+}
+
+/// The previous decoder (lzma-rust2), kept to check the SDK's against.
+#[cfg(test)]
+fn decode_rust2(params: &LzmaParams, input: &mut impl BufRead, output: &mut impl Write, unpacked: Option<u64>) -> Result<()> {
     let mut r = lzma_rust2::LzmaReader::new(input, unpacked.unwrap_or(u64::MAX), params.lc, params.lp, params.pb, params.dict, None)
         .map_err(|e| anyhow::anyhow!("lzma: {e}"))?;
     let mut buf = vec![0u8; 1 << 20];
@@ -161,7 +331,7 @@ pub fn decode(params: &LzmaParams, input: &mut impl BufRead, output: &mut impl W
     Ok(())
 }
 
-/// The previous decoder (lzma-rs), kept to check the new one against.
+/// The decoder before lzma-rust2 (lzma-rs), kept to check against too.
 #[cfg(test)]
 fn decode_reference(params: &LzmaParams, input: &mut impl BufRead, output: &mut impl Write, unpacked: Option<u64>) -> Result<()> {
     let header = params.header();
@@ -327,8 +497,82 @@ mod tests {
         }
     }
 
+    /// Decodes `raw` with the SDK's decoder and with lzma-rust2: both fail, or both give the same
+    /// bytes (returned).
+    fn both(p: &LzmaParams, raw: &[u8], unpacked: Option<u64>) -> Option<Vec<u8>> {
+        let (mut sdk, mut rust2) = (Vec::new(), Vec::new());
+        let a = decode(p, &mut &raw[..], &mut sdk, unpacked);
+        let b = decode_rust2(p, &mut &raw[..], &mut rust2, unpacked);
+        assert_eq!(a.is_ok(), b.is_ok(), "{p:?}, size {unpacked:?}: the SDK says {a:?}, lzma-rust2 {b:?}");
+        a.is_ok().then(|| {
+            assert!(sdk == rust2, "{p:?}, size {unpacked:?}: different bytes");
+            sdk
+        })
+    }
+
     #[test]
-    fn matches_the_previous_decoder() {
+    fn sdk_decoder_matches_lzma_rust2() {
+        let mut x = 0x5eedu64;
+        let mut next = |m: u64| {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 33) % m
+        };
+        // FitGirl's lc/lp/pb, LZMA's default, the extremes, then random ones.
+        let mut combos = vec![(8, 4, 4), (8, 3, 3), (8, 2, 3), (8, 3, 4), (3, 0, 2), (0, 0, 0), (8, 4, 0), (0, 4, 4)];
+        for _ in 0..8 {
+            combos.push((next(9) as u32, next(5) as u32, next(5) as u32));
+        }
+        for (i, &(lc, lp, pb)) in combos.iter().enumerate() {
+            // A few MB for the first three, small for the rest; the dictionary always smaller than
+            // the data, so the window wraps.
+            let big = i < 3;
+            let len = if big { (2 << 20) + next(1 << 20) as usize } else { 20_000 + next(60_000) as usize };
+            let p = LzmaParams { dict: if big { 1 << 20 } else { 4096 << next(3) }, lc, lp, pb };
+            let data = mixed(len, i as u64);
+            let n = len as u64;
+            let plain = encode(&data, &p, false);
+            let marked = encode(&data, &p, true);
+            // A known size, without an end marker and with one; an unknown size with one.
+            assert!(both(&p, &plain, Some(n)).unwrap() == data);
+            assert!(both(&p, &marked, Some(n)).unwrap() == data);
+            assert!(both(&p, &marked, None).unwrap() == data);
+            // From a reader that hands over 7 bytes at a time (symbols split between reads).
+            let mut out = Vec::new();
+            decode(&p, &mut std::io::BufReader::with_capacity(7, &marked[..]), &mut out, None).unwrap();
+            assert!(out == data);
+            let mut out = Vec::new();
+            decode(&p, &mut std::io::BufReader::with_capacity(7, &plain[..]), &mut out, Some(n)).unwrap();
+            assert!(out == data);
+            // Input after the stream is left alone.
+            let tail = b"more input after the stream";
+            assert!(both(&p, &[&marked[..], tail].concat(), None).unwrap() == data);
+            assert!(both(&p, &[&plain[..], tail].concat(), Some(n)).unwrap() == data);
+            // A size past the end marker, input cut short, and no end marker without a size: errors.
+            assert!(both(&p, &marked, Some(n + 1)).is_none());
+            assert!(both(&p, &marked[..marked.len() / 2], Some(n)).is_none());
+            assert!(both(&p, &marked[..marked.len() / 2], None).is_none());
+            assert!(both(&p, &marked[..marked.len() - 1], None).is_none());
+            assert!(both(&p, &plain, None).is_none());
+            // A known size short of the data: its first bytes, or an error when that size ends
+            // inside a match.
+            for _ in 0..20 {
+                let m = next(n + 1);
+                if let Some(out) = both(&p, &marked, Some(m)) {
+                    assert!(out == data[..m as usize]);
+                }
+            }
+            // Zero bytes still need the 5 range coder bytes.
+            assert!(both(&p, &marked, Some(0)).unwrap().is_empty());
+            assert!(both(&p, &marked[..3], Some(0)).is_none());
+        }
+        // An empty stream: just the end marker.
+        let p = LzmaParams { dict: 1 << 16, lc: 8, lp: 4, pb: 4 };
+        assert!(both(&p, &encode(&[], &p, true), None).unwrap().is_empty());
+        assert!(both(&p, &[], None).is_none());
+    }
+
+    #[test]
+    fn matches_lzma_rs() {
         // Mixed data, compressed by lzma-rs (lc3 lp0 pb2, 13-byte .lzma header in front).
         let data = mixed(3 << 20, 7);
         let mut packed = Vec::new();
