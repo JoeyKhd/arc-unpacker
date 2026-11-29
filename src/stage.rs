@@ -141,6 +141,7 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
         let label = st.method.full();
         stream = match &st.codec {
             Codec::Storing => stream,
+            Codec::FlagOnly => Box::new(FlagOnly { input: stream, label, flag_read: false }),
             Codec::Lzma(params) => {
                 let params = *params;
                 let (mut w, r) = pipe(8);
@@ -211,6 +212,41 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
         };
     }
     Ok(stream)
+}
+
+/// An arc.ini method with `header` on and no unpackcmd (FreeArc 0.67 C_External.cpp DeCompress
+/// with an empty command): the stage's flag byte is read and dropped, and the rest is copied
+/// through as it is, whether the flag says 1 or 0. A first byte other than 0 or 1 (archives from
+/// FreeArc versions that wrote no flag) is data and stays. FreeArc fails on a stage with nothing
+/// after its first byte (its temp file is never made; it can't write such a stage either), and
+/// so does this.
+struct FlagOnly {
+    input: Stream,
+    label: String,
+    flag_read: bool,
+}
+
+impl Read for FlagOnly {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if !self.flag_read {
+            let mut head = [0u8; 2];
+            let mut got = 0;
+            while got < head.len() {
+                match self.input.read(&mut head[got..])? {
+                    0 => break,
+                    n => got += n,
+                }
+            }
+            if got < head.len() {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, format!("{}: no data after the stage's flag byte", self.label)));
+            }
+            let keep = if head[0] <= 1 { head[1..].to_vec() } else { head.to_vec() };
+            let rest = std::mem::replace(&mut self.input, Box::new(io::empty()));
+            self.input = Box::new(io::Cursor::new(keep).chain(rest));
+            self.flag_read = true;
+        }
+        self.input.read(buf)
+    }
 }
 
 /// FreeArc's 4x4 (C_4x4.cpp): an int32 version (0), then blocks of [original size int32 (-1 =
@@ -1107,6 +1143,29 @@ mod tests {
         build(&stages, Box::new(io::Cursor::new(data)), Some(expect.len() as u64), &ctx).unwrap().read_to_end(&mut out).unwrap();
         assert!(ctx.reg.join().is_empty());
         assert_eq!(out, expect);
+    }
+
+    /// arc.ini `header=1` without unpackcmd, as FreeArc 0.67 decodes it: flag 1 or 0 is dropped,
+    /// any other first byte is data, and a stage with nothing after its first byte fails.
+    #[test]
+    fn flag_only_stage_drops_the_flag_byte() {
+        let cfg: Config = toml::from_str("[methods.woohoo]\ncmd = ''").unwrap();
+        let stages = cfg.resolve("woohoo").unwrap();
+        let ctx = Ctx { temp_dir: std::env::temp_dir(), host_dir: std::env::temp_dir(), tune: false, reg: Registry::default(), readahead: false };
+        let decode = |input: Vec<u8>| {
+            let mut out = Vec::new();
+            build(&stages, Box::new(io::Cursor::new(input)), None, &ctx).unwrap().read_to_end(&mut out).map(|_| out)
+        };
+        let data: Vec<u8> = (0..300_000usize).map(|i| (i * 31) as u8).collect();
+        assert_eq!(decode([vec![1], data.clone()].concat()).unwrap(), data);
+        assert_eq!(decode([vec![0], data.clone()].concat()).unwrap(), data);
+        assert_eq!(decode(vec![1, 9]).unwrap(), vec![9]);
+        // Archives from FreeArc versions without the flag: the first byte stays.
+        assert_eq!(decode([vec![7], data.clone()].concat()).unwrap(), [vec![7], data.clone()].concat());
+        for nothing_after in [vec![], vec![1], vec![0], vec![7]] {
+            assert!(decode(nothing_after.clone()).is_err(), "{nothing_after:?}");
+        }
+        assert!(ctx.reg.join().is_empty());
     }
 
     #[test]

@@ -36,6 +36,8 @@ pub struct MethodSpec {
     ///   {params}  params joined with ':' ("m3yf")
     ///   {codec_dir}
     /// With no params, {options}/{X option Y} become `default`.
+    /// Empty (`cmd = ''`): an arc.ini section without unpackcmd. FreeArc runs nothing then and
+    /// passes the data through, dropping the stage's flag byte first when `header` is on.
     pub cmd: Option<String>,
     /// A FreeArc CLS codec DLL, run through cls-host-x86.exe / cls-host-x64.exe.
     pub cls: Option<PathBuf>,
@@ -67,6 +69,9 @@ fn yes() -> bool {
 #[derive(Debug, Clone)]
 pub enum Codec {
     Storing,
+    /// An arc.ini method with `header` on and no unpackcmd: the stage's flag byte is dropped and
+    /// the rest passes through unchanged (see `stage::FlagOnly`).
+    FlagOnly,
     Lzma(LzmaParams),
     External(External),
     Cls { dll: PathBuf, method: String, performance_cores: bool },
@@ -170,6 +175,15 @@ impl Config {
                 return Ok(());
             }
             let codec = match (&spec.cmd, &spec.cls) {
+                // FreeArc (C_External.cpp DeCompress): with an empty command the flag byte, when
+                // the section has one, is still read, and the data is copied through.
+                (Some(cmd), None) if cmd.trim().is_empty() => {
+                    if spec.header {
+                        Codec::FlagOnly
+                    } else {
+                        Codec::Storing
+                    }
+                }
                 (Some(cmd), None) => Codec::External(external(cmd, spec, &m, &dir)?),
                 (None, Some(dll)) => {
                     let dll = if dll.is_relative() { dir.join(dll) } else { dll.clone() };
@@ -347,6 +361,15 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// An arc.ini section without unpackcmd: only the flag byte (with `header`) is handled.
+    #[test]
+    fn empty_cmd_passes_data_through() {
+        let cfg: Config = toml::from_str("[methods.flagged]\ncmd = ''\n[methods.plain]\ncmd = ' '\nheader = false").unwrap();
+        assert!(matches!(cfg.resolve("flagged").unwrap()[0].codec, Codec::FlagOnly));
+        assert!(matches!(cfg.resolve("plain:x").unwrap()[0].codec, Codec::Storing));
+        assert!(cfg.missing("flagged+plain").is_empty());
     }
 
     #[test]

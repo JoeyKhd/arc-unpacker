@@ -435,6 +435,28 @@ fn tee_dir_saves_lzma_input() {
     assert!(names.len() == 1 && names[0].starts_with("1-lzma_d4m-"), "{names:?}");
 }
 
+/// An arc.ini method with header=1 and no unpackcmd (codecs.toml `cmd = ''`): as in FreeArc 0.67,
+/// its flag byte is dropped and the rest is copied through, alone or inside a chain.
+#[test]
+fn flag_only_method_drops_its_flag_byte() {
+    let env = Env::new();
+    let cfg = std::fs::read_to_string(env.p("codecs.toml")).unwrap() + "\n[methods.buffered]\ncmd = ''\n";
+    std::fs::write(env.p("codecs.toml"), cfg).unwrap();
+    env.write_archive(
+        "flag.arc",
+        vec![
+            B { method: "buffered", files: vec![file("f/one.bin", pseudo_random(200_000, 5))], encode: |d| [vec![1], d].concat() },
+            B { method: "lzma:d8m+buffered", files: vec![file("f/two.txt", b"two ".repeat(50_000))], encode: |d| [vec![1], lzma_raw(d)].concat() },
+        ],
+        true,
+    );
+    let o = env.run(&["extract", "flag.arc", "-o", "out"]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("2 files CRC OK"), "{}", text(&o));
+    assert_file(&env.p("out"), "f/one.bin", &pseudo_random(200_000, 5));
+    assert_file(&env.p("out"), "f/two.txt", &b"two ".repeat(50_000));
+}
+
 #[test]
 fn crc_mismatch_is_reported() {
     let env = Env::new();

@@ -6,6 +6,8 @@
 //!   - "{compressor}" is replaced by the method name;
 //!   - " <stdin>" / " <stdout>" switch that side to a pipe, otherwise the literal file names
 //!     `packedfile` (input) / `datafile` (output) are used inside a temp folder;
+//!   - `header` (default 1) means a flag byte starts the stage's data, read whatever the
+//!     command; with no unpackcmd the rest is then copied through (header=0: all of it);
 //!   - a `cls-<name>.dll` next to arc.ini takes precedence over arc.ini's section for <name>.
 
 use anyhow::Result;
@@ -127,11 +129,15 @@ pub fn to_toml(arc_ini: &Path) -> Result<String> {
         }
         writeln!(t, "\n[methods.{}]", toml_str(&s.name))?;
         if s.unpackcmd.trim().is_empty() {
-            writeln!(t, "# arc.ini has no unpackcmd: FreeArc passes the data through unchanged")?;
             if s.header {
-                writeln!(t, "# NOTE: header=1 with no command is not handled exactly (flag byte is kept)")?;
+                // FreeArc 0.67 (C_External.cpp DeCompress) reads the flag byte whenever `header`
+                // is on, whatever the command; with no command it copies the rest through.
+                writeln!(t, "# arc.ini has no unpackcmd: FreeArc drops the stage's flag byte and passes the rest through")?;
+                writeln!(t, "cmd = ''")?;
+            } else {
+                writeln!(t, "# arc.ini has no unpackcmd: FreeArc passes the data through unchanged")?;
+                writeln!(t, "alias = 'storing'")?;
             }
-            writeln!(t, "alias = 'storing'")?;
             continue;
         }
         writeln!(t, "# unpackcmd = {}", s.unpackcmd)?;
@@ -220,6 +226,89 @@ mod tests {
             crate::config::Codec::External(e) => assert!(e.datafile.is_none() && !e.output_file),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// Sections as FitGirl's arc.ini has them (hs2-codecs/arc.ini, 2026-11): the codecs.toml they
+    /// give is exactly what it was before header=1 sections without unpackcmd were handled
+    /// (captured from that code). header=0 sections without unpackcmd (msc, woohoo) stay storing.
+    #[test]
+    fn real_sections_convert_as_before() {
+        const INI: &str = "[External compressor:msc]\r\nheader = 0\r\npackcmd   = msc c -v {options} $$arcdatafile$$.tmp $$arcpackedfile$$.tmp\r\n\r\n[External compressor:woohoo4,woohoo,woohoohoo]\r\nheader = 0\r\nsolid = 0\r\n\r\n[External compressor:reflate]\r\nunpackcmd = reflate.exe d -t75p - -o - <stdin> <stdout>\r\n\r\n[External compressor:xt3ue4,xt3ue5]\r\nheader    = 0\r\nunpackcmd = xtool.exe decode -t1 - - <stdin> <stdout>\r\n\r\n[External compressor:nco, ncc]\r\nheader = 0\r\nsolid = 0\r\npackcmd   = nz.exe a -nm {options} $$arcpackedfile$$.nz $$arcdatafile$$.tmp\r\nunpackcmd = nz.exe x $$arcpackedfile$$.nz\r\ndatafile   = $$arcdatafile$$.tmp\r\npackedfile = $$arcpackedfile$$.nz\r\n\r\n[External compressor:uharcx]\r\nmem = 58\r\ndefault = x\r\nunpackcmd = uharc x $$arcpackedfile$$.tmp $$arcdatafile$$.tmp\r\n";
+        const TOML: &str = "
+[methods.'msc']
+# arc.ini has no unpackcmd: FreeArc passes the data through unchanged
+alias = 'storing'
+
+[methods.'woohoo4']
+# arc.ini has no unpackcmd: FreeArc passes the data through unchanged
+alias = 'storing'
+
+[methods.'woohoo']
+# arc.ini has no unpackcmd: FreeArc passes the data through unchanged
+alias = 'storing'
+
+[methods.'woohoohoo']
+# arc.ini has no unpackcmd: FreeArc passes the data through unchanged
+alias = 'storing'
+
+[methods.'reflate']
+# unpackcmd = reflate.exe d -t75p - -o - <stdin> <stdout>
+cmd = 'reflate.exe d -t75p - -o -'
+
+[methods.'xt3ue4']
+# unpackcmd = xtool.exe decode -t1 - - <stdin> <stdout>
+cmd = 'xtool.exe decode -t1 - -'
+header = false
+
+[methods.'xt3ue5']
+# unpackcmd = xtool.exe decode -t1 - - <stdin> <stdout>
+cmd = 'xtool.exe decode -t1 - -'
+header = false
+
+[methods.'nco']
+# unpackcmd = nz.exe x $$arcpackedfile$$.nz
+cmd = 'nz.exe x {input}.nz'
+datafile = '$$arcdatafile$$.tmp'
+header = false
+
+[methods.'ncc']
+# unpackcmd = nz.exe x $$arcpackedfile$$.nz
+cmd = 'nz.exe x {input}.nz'
+datafile = '$$arcdatafile$$.tmp'
+header = false
+
+[methods.'uharcx']
+# unpackcmd = uharc x $$arcpackedfile$$.tmp $$arcdatafile$$.tmp
+cmd = 'uharc x {input} {output}'
+default = 'x'
+";
+        let dir = tempfile::tempdir().unwrap();
+        let ini = dir.path().join("arc.ini");
+        std::fs::write(&ini, INI).unwrap();
+        let toml_text = to_toml(&ini).unwrap();
+        let (_, methods) = toml_text.split_once("\ncodec_dir = ").and_then(|(_, rest)| rest.split_once('\n')).unwrap();
+        assert_eq!(methods.replace("\r\n", "\n"), TOML.replace("\r\n", "\n"));
+        let cfg: crate::config::Config = toml::from_str(&toml_text).unwrap();
+        for m in ["msc:x", "woohoo"] {
+            assert!(matches!(cfg.resolve(m).unwrap()[0].codec, crate::config::Codec::Storing), "{m}");
+        }
+    }
+
+    /// header=1 (or no header line) and no unpackcmd: FreeArc 0.67 still reads the flag byte
+    /// (C_External.cpp DeCompress) and copies the rest through; the byte isn't kept.
+    #[test]
+    fn header_without_unpackcmd_drops_the_flag_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let ini = dir.path().join("arc.ini");
+        std::fs::write(&ini, "[External compressor:buf1]\r\nsolid = 0\r\n\r\n[External compressor:buf2]\r\nheader = 1\r\npackcmd = x c $$arcdatafile$$.tmp $$arcpackedfile$$.tmp\r\n\r\n[External compressor:tempfile]\r\nheader=0\r\n").unwrap();
+        let toml_text = to_toml(&ini).unwrap();
+        assert!(!toml_text.contains("NOTE"), "{toml_text}");
+        assert!(toml_text.contains("[methods.'buf1']\n# arc.ini has no unpackcmd: FreeArc drops the stage's flag byte and passes the rest through\ncmd = ''\n"), "{toml_text}");
+        let cfg: crate::config::Config = toml::from_str(&toml_text).unwrap();
+        for m in ["buf1", "buf2:opt"] {
+            assert!(matches!(cfg.resolve(m).unwrap()[0].codec, crate::config::Codec::FlagOnly), "{m}");
+        }
+        assert!(matches!(cfg.resolve("tempfile").unwrap()[0].codec, crate::config::Codec::Storing));
     }
 
     #[test]
