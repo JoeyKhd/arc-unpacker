@@ -446,9 +446,17 @@ pub fn run(
                 std::thread::Builder::new()
                     .name(format!("{label2} chunk {chunk} tail"))
                     .spawn(move || {
-                        if let Err(e) = stdin.write_all(&tail) {
-                            coord3.fail(format!("writing to xtool: {e}"));
-                            abort3();
+                        match stdin.write_all(&tail) {
+                            Ok(()) => {}
+                            // xtool died or stopped reading: `collect` reports the exit status
+                            // and what it said, which a pipe error here would hide (a clean
+                            // exit with input left over comes out short of the chunk's known
+                            // size, which `collect` reports too), as in `run_old`.
+                            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {}
+                            Err(e) => {
+                                coord3.fail(format!("writing to xtool: {e}"));
+                                abort3();
+                            }
                         }
                         // Dropping stdin closes it: xtool sees the end of its input.
                     })
