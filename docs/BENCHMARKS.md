@@ -94,12 +94,12 @@
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
 | Call of Duty - MW4 | 68.3 GB | 22 min 49 s | 13 min 54 s | **1.6×** | 1.0.7 |
+| Cricket 19 | 12.3 GB | 27 min 13 s | 17 min 31 s | **1.6×** | 1.0.11-dev |
 | GTA IV - Complete Edition | 14.6 GB | 6 min 22 s | 3 min 52 s | **1.6×** | 1.0.9 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 42 s | **1.6×** | 1.0.9 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
 | Takeover 2 | 4.2 GB | 3 min 15 s | 1 min 59 s | **1.6×** | 1.0.7 |
 | Wicked Seed | 6.5 GB | 5 min 30 s | 3 min 27 s | **1.6×** | 1.0.6 |
-| Cricket 19 | 12.3 GB | 27 min 13 s | 18 min 34 s | **1.5×** | 1.0.5 |
 | Kerbal Space Program | 1.5 GB | 3 min 23 s | 2 min 18 s | **1.5×** | 1.0.5 |
 | Motorcycle Ride - Infinity | 3.0 GB | 1 min 45 s | 1 min 09 s | **1.5×** | 1.0.7 |
 | The Sims 3 | 16.5 GB | 15 min 42 s | 10 min 38 s | **1.5×** | 1.0.5 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 123 measured** | | **743 min 21 s** | **425 min 24 s** | **1.7×** | |
+| **All 123 measured** | | **743 min 21 s** | **424 min 21 s** | **1.8×** | |
