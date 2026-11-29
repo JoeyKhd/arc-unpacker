@@ -1498,10 +1498,11 @@ fn cmd_may_find(text: &str, dir: &Path, in_flight_may_change: &dyn Fn(&str) -> b
 }
 
 /// The files and folders a waiting Exec step touches, if it may run beside the next steps:
-/// a tool that touches only the files its command line names (`kind`), run directly or by
-/// `cmd /C` with a chain of `&&` commands, each one such a tool or a plain
-/// del/move/copy/ren/rd/md, with no wildcards, redirection, pipes or variables. Err says why
-/// not. ISExec and Exec report success once a program has run, whatever its exit code
+/// a tool whose files its command line tells (`kind`: named on it, or builder.exe's map), run
+/// directly or by `cmd /C` with a chain of `&&` commands, each one such a tool or a plain
+/// del/move/copy/ren/rd/md, with no redirection, pipes or variables, and wildcards only as
+/// `builtin_touches` takes them. Err says why not. ISExec and Exec report success once a
+/// program has run, whatever its exit code
 /// (arc-unpack's Exec gives ResultCode 0), so the script can't tell whether it waited: running
 /// such steps side by side only changes when they finish. FS17 runs 217 raw2hif steps in a
 /// row, one core each.
