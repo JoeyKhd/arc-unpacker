@@ -88,6 +88,15 @@ impl Role {
         matches!(self, Role::DelzoRestore | Role::FgpackSegLzma) as usize
     }
 
+    /// What a step running it may take in memory (see `Memory`). The fgpack and delzo stand-ins
+    /// run a copy of the original per CPU on pieces, which nothing here bounds.
+    pub fn memory(self) -> Memory {
+        match self {
+            Role::Xor | Role::Lz4Cli194 | Role::X2n => Memory::Files,
+            _ => Memory::Unknown,
+        }
+    }
+
     /// The original must stay in its own folder (renamed): FreeArc's console unarc finds arc.ini
     /// and its cls-*.dll codecs next to itself (UnarcDllExample its stdin.dll too).
     pub fn keeps_its_folder(self) -> bool {
@@ -143,32 +152,63 @@ const KNOWN: &[(u64, &str, Role)] = &[
 /// fgpack at once: their run.exe lists, one line per file, N at a time (0 = one per CPU for
 /// Kerbal Space Program and RimWorld, 4 for FS22).
 ///
-/// (size, SHA-256, how many leading arguments are mode words, not files)
-const OVERLAP_SAFE: &[(u64, &str, usize)] = &[
-    (74240, "c6ae9b328578ee6b43021b6ec90fbaf152c7cdba0085fda72ab51b9259a5b361", 1),
-    (159232, "342b579afeff5651e9c0c57a6d2e785f119655f170d106dd01dfb97162efe385", 0),
-    (145408, "0eb2633f7414b79a39cc93bd9f36fa286a17905492235fe72a882d916b3fa30d", 0),
-    (317952, "09763ca90c09a5f815a94527399b1f2a88685e9de462e2ff1bc5648d320e707a", 0),
-    (548804, "9bf8d067de9448e521afe1f8108caa0f85b4b7c7933641efd44bc43533920565", 0),
-    (331264, "d1f00ff506d77a3f219c497e444306f7949c0a9b9e029f15bb862aa521fd26f8", 0),
-    (1153277, "98d7c11a27dc7b0da976d5b01374e0359d92b2d3b5439c5d26bad70ec618d811", 0),
-    (24576, "eb9a914ff781bc2f088e70d1b99faca73d98a96325a4a154cf52b3b52a4f860a", 0),
-    (97280, "5c7ecad4da5b60aca44594b29e8b6529dec2489d5e05e1a5f59af345b9b43045", 1),
-    (108544, "a95222984f60e3f5bea4099cab85868946523391b0e50d7f6dcc5e866d0b0dbd", 1),
+/// (size, SHA-256, how many leading arguments are mode words, not files, what it may take in
+/// memory)
+const OVERLAP_SAFE: &[(u64, &str, usize, Memory)] = &[
+    (74240, "c6ae9b328578ee6b43021b6ec90fbaf152c7cdba0085fda72ab51b9259a5b361", 1, Memory::Files),
+    (159232, "342b579afeff5651e9c0c57a6d2e785f119655f170d106dd01dfb97162efe385", 0, Memory::Hpatchz),
+    (145408, "0eb2633f7414b79a39cc93bd9f36fa286a17905492235fe72a882d916b3fa30d", 0, Memory::Hpatchz),
+    (317952, "09763ca90c09a5f815a94527399b1f2a88685e9de462e2ff1bc5648d320e707a", 0, Memory::Xdelta3),
+    (548804, "9bf8d067de9448e521afe1f8108caa0f85b4b7c7933641efd44bc43533920565", 0, Memory::Xdelta3),
+    (331264, "d1f00ff506d77a3f219c497e444306f7949c0a9b9e029f15bb862aa521fd26f8", 0, Memory::Files),
+    (1153277, "98d7c11a27dc7b0da976d5b01374e0359d92b2d3b5439c5d26bad70ec618d811", 0, Memory::Files),
+    (24576, "eb9a914ff781bc2f088e70d1b99faca73d98a96325a4a154cf52b3b52a4f860a", 0, Memory::Files),
+    (97280, "5c7ecad4da5b60aca44594b29e8b6529dec2489d5e05e1a5f59af345b9b43045", 1, Memory::Lzma),
+    (108544, "a95222984f60e3f5bea4099cab85868946523391b0e50d7f6dcc5e866d0b0dbd", 1, Memory::Lzma),
 ];
+
+/// What a step running a tool of `OVERLAP_SAFE` (or a stand-in) may take in memory, read from its
+/// command line (install.rs, `tool_need`): copies of one tool may run one per CPU, so a step
+/// starts beside others only while what they all may take is free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Memory {
+    /// hpatchz 2.5.3. Its help: `-s-cacheSize` "requires (cacheSize + 4 * decompress stream
+    /// size) + O(1) bytes of memory ... DEFAULT 128m", and `-m` the old file's size instead of
+    /// the cache. A diff that isn't compressed (`HDIFF13&` and an empty compressor name, as Far
+    /// Cry 3's cze.fgpack.x5) needs no decompressor.
+    Hpatchz,
+    /// xdelta3 3.0.x: its source window, `-B` (XD3_DEFAULT_SRCWINSZ=67108864, as the 3.0.11
+    /// build's `x config` prints; 3.0.8's crashes there, and its sources say 1 << 26 too), and
+    /// its target window with the sections read for it, each 16 MiB at most
+    /// (XD3_HARDMAXWINSIZE=16777216).
+    Xdelta3,
+    /// LzmaAlone 15.12 and 19.00: `e` about 11.5 times its dictionary (`-d{N}`, "[12, 30] :
+    /// default = 24 (16 MiB)", its help); `d` takes the dictionary its file's header names.
+    Lzma,
+    /// No memory option (raw2hif, fsb, FS22's fgpack, the xor, lz4 and x2n stand-ins): it may
+    /// hold the files it is given whole, and its output as big again.
+    Files,
+    /// Not told by its command line.
+    Unknown,
+}
 
 /// If `path` is a tool in `OVERLAP_SAFE` or a stand-in listed in `map`: how many leading
 /// arguments are not file names (raw2hif's `d9`, lzma's `e`). None for any other program.
 pub fn named_files_tool(path: &Path, map: Option<&Path>) -> Option<usize> {
+    overlap_tool(path, map).map(|t| t.0)
+}
+
+/// `named_files_tool`, and what the tool may take in memory.
+pub fn overlap_tool(path: &Path, map: Option<&Path>) -> Option<(usize, Memory)> {
     if let Some(e) = map.and_then(|m| lookup(m, path)) {
-        return e.role.touches_only_named_files().then_some(e.role.mode_words());
+        return e.role.touches_only_named_files().then_some((e.role.mode_words(), e.role.memory()));
     }
     let meta = std::fs::metadata(path).ok()?;
     if !OVERLAP_SAFE.iter().any(|k| k.0 == meta.len()) {
         return None;
     }
     let d = crate::extract::hex(&sha256_file(path).ok()?);
-    OVERLAP_SAFE.iter().find(|k| k.0 == meta.len() && k.1 == d).map(|k| k.2)
+    OVERLAP_SAFE.iter().find(|k| k.0 == meta.len() && k.1 == d).map(|k| (k.2, k.3))
 }
 
 /// FitGirl's builder.exe (150,404 B, the same file in every repack's `_Redist` and in Sniper

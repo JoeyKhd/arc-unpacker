@@ -425,6 +425,15 @@ mod imp {
         if unsafe { GlobalMemoryStatusEx(&mut m) } != 0 { (m.ullAvailPhys, m.ullTotalPhys) } else { (0, 0) }
     }
 
+    /// Physical memory (available, total) and how much more this process may commit, in bytes
+    /// (all 0 if unknown).
+    pub fn memory_and_commit() -> (u64, u64, u64) {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut m) } != 0 { (m.ullAvailPhys, m.ullTotalPhys, m.ullAvailPageFile) } else { (0, 0, 0) }
+    }
+
     /// Takes a free slot among `limit` without waiting, or None if all are busy. The first slot
     /// is always available to take; the others only while plenty of RAM is free (at least a
     /// quarter of it, and 8 GB), so a second heavy job runs only when it fits.
@@ -622,6 +631,9 @@ mod imp {
     }
     pub fn memory() -> (u64, u64) {
         (0, 0)
+    }
+    pub fn memory_and_commit() -> (u64, u64, u64) {
+        (0, 0, 0)
     }
     pub struct InitLock;
     impl InitLock {

@@ -1112,6 +1112,8 @@ struct Overlapped {
     started: std::time::Instant,
     /// The files and folders it touches (see `step_touches`).
     touches: Touches,
+    /// What it may take in memory (`step_need`; u64::MAX if that isn't told).
+    need: u64,
 }
 
 /// How long programs the script started without waiting may run on after the script ended.
@@ -1320,6 +1322,8 @@ struct Touches {
     /// every file in the folder whose name may match, now or once another step made it. Files
     /// it changes (del) or reads (copy).
     globs: Vec<(String, String)>,
+    /// What its tools may take in memory, one by one (see `step_need`).
+    memory: Vec<Need>,
 }
 
 impl Touches {
@@ -1425,8 +1429,8 @@ fn glob_of(dir: &Path, word: &str) -> Result<(String, String), String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolKind {
     /// Only the files its command line names, after this many leading mode words (raw2hif's
-    /// `d9`; see `tools::named_files_tool`).
-    Named(usize),
+    /// `d9`; see `tools::named_files_tool`), and what it may take in memory.
+    Named(usize, crate::tools::Memory),
     /// FitGirl's builder.exe (`tools::map_listed_tool`): `builder X` writes X from X.map, X.sml
     /// and the files X.map lists.
     MapListed,
@@ -1449,8 +1453,137 @@ fn file_stamp(p: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
 /// size and time): an archive may have put another program there since.
 fn tool_kind(tool: &Path, stand_in: Option<(&Path, &Path)>) -> Option<ToolKind> {
     let map = stand_in.filter(|(program, _)| file_stamp(program).is_some() && file_stamp(program) == file_stamp(tool)).map(|s| s.1);
-    let named = crate::tools::named_files_tool(tool, map).map(ToolKind::Named);
+    let named = crate::tools::overlap_tool(tool, map).map(|(skip, memory)| ToolKind::Named(skip, memory));
     named.or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
+}
+
+const MIB: u64 = 1 << 20;
+/// What any step beside others may take besides its tools' own needs: cmd.exe, the program
+/// itself, its buffers (builder.exe streams: 5 MB at most on SE3's 805 MB job).
+const STEP_FLOOR: u64 = 64 * MIB;
+/// A tool with no memory option, besides its files (`Need::Bytes`).
+const TOOL_FLOOR: u64 = 256 * MIB;
+
+/// What one tool of a step may take in memory at most (see `ScriptRunner::start_overlapped`),
+/// from its command line (`tools::Memory`); the files it names are looked at when the step
+/// starts, once no step in flight touches them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Need {
+    /// This many bytes, and twice the size of each of these files (a tool that may hold the
+    /// files it is given whole, and its output as big again).
+    Bytes(u64, Vec<PathBuf>),
+    /// hpatchz: its cache, or with -m the old file's size (`old`), if its diff isn't compressed;
+    /// what a compressed one's decompressors take isn't told here.
+    Hpatchz { cache: u64, old: Option<PathBuf>, diff: PathBuf },
+    /// Not told: the step starts only with no step in flight, and none starts beside it.
+    Unknown,
+}
+
+/// `Need` of a tool (`memory`) run with `args`, after `skip` mode words, in `dir`. Anything
+/// its command line leaves unclear is `Need::Unknown`.
+fn tool_need(memory: crate::tools::Memory, args: &[String], skip: usize, dir: &Path) -> Need {
+    use crate::tools::Memory;
+    let files = || args.get(skip..).unwrap_or_default().iter().filter(|w| !w.starts_with('-') && !w.eq_ignore_ascii_case("nul"));
+    match memory {
+        Memory::Files => Need::Bytes(TOOL_FLOOR, files().map(|w| resolve_in(dir, w)).collect()),
+        Memory::Hpatchz => {
+            // hpatchz's sizes: digits and k, m or g (KiB, MiB, GiB).
+            let size = |s: &str| {
+                let (n, unit) = match s.char_indices().last()? {
+                    (i, 'k' | 'K') => (&s[..i], 10),
+                    (i, 'm' | 'M') => (&s[..i], 20),
+                    (i, 'g' | 'G') => (&s[..i], 30),
+                    _ => (s, 0),
+                };
+                n.parse::<u64>().ok()?.checked_mul(1 << unit)
+            };
+            let (mut cache, mut whole) = (128 * MIB, false);
+            for w in args.iter().filter(|w| w.starts_with('-')) {
+                match w.as_str() {
+                    "-m" => whole = true,
+                    "-s" => {}
+                    _ => match w.strip_prefix("-s-").and_then(size) {
+                        Some(n) => cache = n,
+                        None => return Need::Unknown,
+                    },
+                }
+            }
+            let [old, diff, _] = files().collect::<Vec<_>>()[..] else { return Need::Unknown };
+            let old = resolve_in(dir, old);
+            if whole {
+                Need::Hpatchz { cache: 0, old: Some(old), diff: resolve_in(dir, diff) }
+            } else {
+                Need::Hpatchz { cache, old: None, diff: resolve_in(dir, diff) }
+            }
+        }
+        Memory::Xdelta3 => {
+            let mut window = 64 * MIB;
+            let mut words = args.iter();
+            while let Some(w) = words.next() {
+                match w.as_str() {
+                    "-d" | "-f" | "-s" | "-v" | "-q" => {}
+                    "-B" => match words.next().and_then(|n| n.parse().ok()) {
+                        Some(n) => window = n,
+                        None => return Need::Unknown,
+                    },
+                    _ if w.starts_with("-B") => match w[2..].parse() {
+                        Ok(n) => window = n,
+                        Err(_) => return Need::Unknown,
+                    },
+                    _ if w.starts_with('-') => return Need::Unknown,
+                    _ => {}
+                }
+            }
+            Need::Bytes(window.saturating_add(4 * 16 * MIB), Vec::new())
+        }
+        Memory::Lzma => {
+            if args.first().map(String::as_str) != Some("e") {
+                return Need::Unknown;
+            }
+            let mut dict = 1u64 << 24;
+            for w in args.iter().filter_map(|w| w.strip_prefix("-d")) {
+                match w.parse::<u32>() {
+                    Ok(n @ 12..=30) => dict = 1 << n,
+                    _ => return Need::Unknown,
+                }
+            }
+            Need::Bytes(12 * dict, Vec::new())
+        }
+        Memory::Unknown => Need::Unknown,
+    }
+}
+
+/// What a `Need` comes to in bytes, its files looked at now; None when not told.
+fn need_bytes(need: &Need) -> Option<u64> {
+    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+    match need {
+        Need::Bytes(n, files) => Some(files.iter().fold(*n, |a, f| a.saturating_add(size(f).saturating_mul(2)))),
+        Need::Hpatchz { cache, old, diff } => {
+            let mut head = [0u8; 9];
+            let plain = std::fs::File::open(diff).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"HDIFF13&\0";
+            plain.then(|| cache.saturating_add(old.as_deref().map_or(0, size)))
+        }
+        Need::Unknown => None,
+    }
+}
+
+/// What a step may take in memory at most: `STEP_FLOOR` and the most any of its tools may (a
+/// chain's commands run one after another). None when that isn't told.
+fn step_need(needs: &[Need]) -> Option<u64> {
+    needs.iter().try_fold(0, |most, n| need_bytes(n).map(|b| b.max(most))).map(|b| b.saturating_add(STEP_FLOOR))
+}
+
+/// Whether a step that may take `need` bytes may start beside steps in flight that may take
+/// `in_flight` together, with `free` bytes of RAM free, `commit` more that Windows can commit,
+/// of `total` RAM: only while, once all of them took that, 2 GB and an eighth of RAM stay free
+/// in both (early extractions use it too). Short of RAM they page; short of commit one fails
+/// to allocate (hpatchz stops with "insufficient memory", and its && chain leaves the old
+/// file). What steps in flight took already counts twice: free memory can't tell what a step
+/// just started has yet to take. Beast of Reincarnation's 12 `x5.exe -s-2g` steps (2 GB caches)
+/// would all start within a second else: about 24 GB with 19.7 GB free.
+fn fits(free: u64, commit: u64, total: u64, need: u64, in_flight: u64) -> bool {
+    let want = (2u64 << 30).max(total / 8).saturating_add(need).saturating_add(in_flight);
+    free >= want && commit >= want
 }
 
 /// `classify(tool)`, told once per file, not per path (`ToolFile`: path, size and time): an
@@ -1593,11 +1726,12 @@ fn step_touches(
 /// others.
 fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind: &mut dyn FnMut(&Path) -> Option<ToolKind>) -> Result<(), String> {
     let name = tool.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let skip = match kind(tool) {
-        Some(ToolKind::Named(skip)) => skip,
+    let (skip, memory) = match kind(tool) {
+        Some(ToolKind::Named(skip, memory)) => (skip, memory),
         Some(ToolKind::MapListed) => return builder_touches(t, tool, args, dir),
         None => return Err(format!("{name} isn't known to touch only the files it is given")),
     };
+    t.memory.push(tool_need(memory, args, skip, dir));
     // Its program is only read: steps of the same tool run at once (FS17's nz.exe step 124
     // waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or deletes
     // the program still meets it. It is settled too: it was told by its file just now, so a
@@ -1637,7 +1771,9 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     let map = with(".map");
     let bytes = std::fs::read(&map).map_err(|e| format!("reading {}: {e}", map.display()))?;
     let names = crate::tools::builder_map_names(&bytes).ok_or_else(|| format!("{} isn't a map builder.exe reads as such", map.display()))?;
-    // (Its program is read and settled as any tool's: see `tool_touches`.)
+    // (Its program is read and settled as any tool's: see `tool_touches`. It streams, so the
+    // step's floor is all it may take: `STEP_FLOOR`.)
+    t.memory.push(Need::Bytes(0, Vec::new()));
     let key = touch_key(tool)?;
     t.reads.push(key.clone());
     t.settled.push(key);
@@ -2443,7 +2579,8 @@ impl ScriptRunner<'_> {
     }
 
     /// Starts a step that runs beside the next ones, once no step in flight changes what it
-    /// touches or touches what it changes, and fewer than one per CPU are running.
+    /// touches or touches what it changes, fewer than one per CPU are running, and what it and
+    /// they may take in memory is free (`fits`).
     fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
         let limit = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         // The steps in flight it meets, worked out once (a builder.exe step reads a thousand
@@ -2452,24 +2589,42 @@ impl ScriptRunner<'_> {
         let blockers: Vec<(usize, String)> = self.overlapped.iter().filter_map(|o| Some((o.n, o.touches.conflict(&touches)?))).collect();
         let ns: Vec<usize> = blockers.iter().map(|b| b.0).collect();
         let full = self.overlapped.len() >= limit;
-        // Copies of one tool may run one per CPU (32 xdelta3s, each with its 64 MB source
-        // window; builder.exe streams, 5 MB for an 805 MB file): beside others, a step starts
-        // only while RAM is free, 2 GB and an eighth of it, as early extractions use it too.
-        let roomy = || {
-            let (free, total) = crate::guard::memory();
-            free >= (2u64 << 30).max(total / 8)
-        };
-        let short = !self.overlapped.is_empty() && !roomy();
         let waited = std::time::Instant::now();
-        self.wait_overlapped(|r| r.overlapped.is_empty() || (r.overlapped.len() < limit && r.overlapped.iter().all(|o| !ns.contains(&o.n)) && roomy()))?;
+        self.wait_overlapped(|r| r.overlapped.is_empty() || (r.overlapped.len() < limit && r.overlapped.iter().all(|o| !ns.contains(&o.n))))?;
         let secs = waited.elapsed().as_secs_f64();
         if let Some((_, path)) = blockers.first() {
             let file = path.rsplit('\\').next().unwrap_or(path);
             events::info(self.sink, format!("step {} waited {secs:.1}s for {} ({file})", self.n, steps_list(&ns)));
         } else if full && secs >= 0.1 {
             events::info(self.sink, format!("step {} waited {secs:.1}s for a free CPU ({limit} steps running)", self.n));
-        } else if short && secs >= 0.1 {
-            events::info(self.sink, format!("step {} waited {secs:.1}s for free memory", self.n));
+        }
+        // Then memory: copies of one tool may run one per CPU (12 x5.exe -s-2g in a row), so
+        // a step starts beside others only while what they all may take is free. Told from
+        // its files now, which no step in flight touches any more.
+        let need = step_need(&touches.memory);
+        let mine = need.unwrap_or(u64::MAX);
+        let room = move |r: &Self| {
+            let in_flight = r.overlapped.iter().fold(0u64, |a, o| a.saturating_add(o.need));
+            let (free, total, commit) = crate::guard::memory_and_commit();
+            r.overlapped.is_empty() || fits(free, commit, total, mine, in_flight)
+        };
+        if !room(self) {
+            let ns: Vec<usize> = self.overlapped.iter().map(|o| o.n).collect();
+            let theirs = self.overlapped.iter().fold(0u64, |a, o| a.saturating_add(o.need));
+            let mb = |b: u64| if b == u64::MAX { "an amount not told".to_string() } else { format!("{} MB", b >> 20) };
+            let waited = std::time::Instant::now();
+            self.wait_overlapped(room)?;
+            events::info(
+                self.sink,
+                format!(
+                    "step {} waited {:.1}s for free memory (it may take {}, {} may take {})",
+                    self.n,
+                    waited.elapsed().as_secs_f64(),
+                    mb(mine),
+                    steps_list(&ns),
+                    mb(theirs)
+                ),
+            );
         }
         let child = self.spawn(program, args, dir)?;
         let cpu = crate::perf::CpuJob::track(&child);
@@ -2481,6 +2636,7 @@ impl ScriptRunner<'_> {
             cpu,
             started: std::time::Instant::now(),
             touches,
+            need: mine,
         });
         Ok(())
     }
@@ -3172,6 +3328,7 @@ fn install_setup_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::Memory;
 
     #[test]
     fn md5_list_parsing() {
@@ -3519,15 +3676,82 @@ mod tests {
         assert!(!meets(a, r"c:\g\inner_2") && !meets(a, r"c:\g\inner"));
     }
 
-    /// The tool kinds of the overlap tests: nz.exe (raw2hif, one mode word) and x.exe (xdelta3)
-    /// in `C:\Run\tmp` (x.exe also in a {tmp} with a space), and builder.exe.
+    /// The tool kinds of the overlap tests: nz.exe (raw2hif, one mode word), x.exe (xdelta3)
+    /// and x5.exe (hpatchz) in `C:\Run\tmp` (x.exe also in a {tmp} with a space), and
+    /// builder.exe.
     fn test_kind(tool: &Path) -> Option<ToolKind> {
         match tool.to_string_lossy().to_ascii_lowercase().as_str() {
-            r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1)),
-            r"c:\run\tmp\x.exe" | r"c:\users\john smith\run\tmp\x.exe" => Some(ToolKind::Named(0)),
+            r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1, Memory::Files)),
+            r"c:\run\tmp\x.exe" | r"c:\users\john smith\run\tmp\x.exe" => Some(ToolKind::Named(0, Memory::Xdelta3)),
+            r"c:\run\tmp\x5.exe" => Some(ToolKind::Named(0, Memory::Hpatchz)),
             r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
             _ => None,
         }
+    }
+
+    #[test]
+    fn steps_beside_others_fit_in_memory() {
+        const GIB: u64 = 1 << 30;
+        let tmp = tempfile::tempdir().unwrap();
+        let long = std::fs::canonicalize(tmp.path()).unwrap();
+        let dir = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
+        let d = dir.to_string_lossy().into_owned();
+        // Beast of Reincarnation's x5 steps: a 2 GB cache each, the diffs not compressed (as
+        // Far Cry 3's cze.fgpack.x5 starts).
+        std::fs::write(dir.join("p1.ucas.x5"), b"HDIFF13&\0\x81\xda\xd1\x88\x5e").unwrap();
+        let beast = touches(CMD, r" /C C:\Run\tmp\x5.exe -s-2g p1.ucas p1.ucas.x5 p1.ucas_&&del p1.ucas p1.ucas.x5&&move p1.ucas_ p1.ucas", &d).unwrap();
+        assert_eq!(beast.memory, [Need::Hpatchz { cache: 2 * GIB, old: None, diff: dir.join("p1.ucas.x5") }]);
+        assert_eq!(step_need(&beast.memory), Some(2 * GIB + STEP_FLOOR));
+        // 128m without -s-N; -m loads the old file whole; a compressed diff, or none, isn't told.
+        std::fs::write(dir.join("old"), vec![0u8; 3000]).unwrap();
+        let x5 = |args: &str| step_need(&touches(r"C:\Run\tmp\x5.exe", args, &d).unwrap().memory);
+        assert_eq!(x5(" old p1.ucas.x5 new"), Some(128 * MIB + STEP_FLOOR));
+        assert_eq!(x5(" -s-256m old p1.ucas.x5 new"), Some(256 * MIB + STEP_FLOOR));
+        assert_eq!(x5(" -s-512k old p1.ucas.x5 new"), Some(512 * 1024 + STEP_FLOOR));
+        assert_eq!(x5(" -m old p1.ucas.x5 new"), Some(3000 + STEP_FLOOR));
+        std::fs::write(dir.join("z.x5"), b"HDIFF13&lzma\0").unwrap();
+        for args in [" old z.x5 new", " old none.x5 new", " -s-1x old p1.ucas.x5 new", " -o old p1.ucas.x5 new", " old p1.ucas.x5"] {
+            assert_eq!(x5(args), None, "{args}");
+        }
+        // xdelta3: its source window (-B, 64 MiB by default) and 4 × 16 MiB for its target
+        // window; an encode or another switch isn't told.
+        let x = |args: &str| step_need(&touches(r"C:\Run\tmp\x.exe", args, &d).unwrap().memory);
+        assert_eq!(x(" -v -f -d -s src delta out"), Some(128 * MIB + STEP_FLOOR));
+        assert_eq!(x(" -f -d -B 1048576 -s src delta out"), Some(MIB + 64 * MIB + STEP_FLOOR));
+        assert_eq!(x(" -f -d -B2097152 -s src delta out"), Some(2 * MIB + 64 * MIB + STEP_FLOOR));
+        assert_eq!(x(" -e -s src new delta"), None);
+        assert_eq!(x(" -f -d -B 64m -s src delta out"), None);
+        // A tool with no memory option: its floor and twice its files that are there.
+        std::fs::write(dir.join("a.unp"), vec![0u8; 1000]).unwrap();
+        let nz = touches(CMD, r" /C C:\Run\tmp\nz.exe d9 a.unp a.hif9 a.raw&&del a.unp", &d).unwrap();
+        assert_eq!(step_need(&nz.memory), Some(TOOL_FLOOR + 2000 + STEP_FLOOR));
+        // LzmaAlone: e with its dictionary; d isn't told.
+        assert_eq!(tool_need(Memory::Lzma, &["e".into(), "-d19".into(), "a".into(), "b".into()], 1, &dir), Need::Bytes(12 << 19, vec![]));
+        assert_eq!(tool_need(Memory::Lzma, &["e".into(), "a".into(), "b".into()], 1, &dir), Need::Bytes(12 << 24, vec![]));
+        assert_eq!(tool_need(Memory::Lzma, &["d".into(), "a".into(), "b".into()], 1, &dir), Need::Unknown);
+        assert_eq!(tool_need(Memory::Lzma, &["e".into(), "-d31".into(), "a".into(), "b".into()], 1, &dir), Need::Unknown);
+        // A chain takes the most of its tools; builtins and builder.exe only the floor.
+        assert_eq!(step_need(&[Need::Bytes(5, vec![]), Need::Bytes(9, vec![])]), Some(9 + STEP_FLOOR));
+        assert_eq!(step_need(&[Need::Bytes(5, vec![]), Need::Unknown]), None);
+        assert_eq!(step_need(&touches(CMD, " /C del a.unp", &d).unwrap().memory), Some(STEP_FLOOR));
+
+        // This PC (31.8 GB, 19.7 GB free): of Beast's 12 steps, the first starts alone and six
+        // more beside it, whatever they took so far; then they would leave the reserve free.
+        let (total, free, commit, each) = (31_800 * MIB, 19_700 * MIB, 40 * GIB, 2 * GIB + STEP_FLOOR);
+        let running = (0..12u64).take_while(|&k| k == 0 || fits(free, commit, total, each, k * each)).count();
+        assert_eq!(running, 7);
+        // Once they took it, what they took counts twice: four then keep a fifth waiting.
+        assert!(fits(free - 3 * each, commit, total, each, 3 * each));
+        assert!(!fits(free - 4 * each, commit, total, each, 4 * each));
+        // A 16 GB PC with 8 GB free: two at once. Short of commit (a small page file): none
+        // beside. Not told: none beside, and none beside it.
+        let running = (0..12u64).take_while(|&k| k == 0 || fits(8 * GIB, commit, 16 * GIB, each, k * each)).count();
+        assert_eq!(running, 2);
+        assert!(!fits(free, 3 * GIB, total, each, each));
+        assert!(!fits(free, commit, total, u64::MAX, each) && !fits(free, commit, total, each, u64::MAX));
+        // FS17's 217 nz.exe steps (small files): one per CPU.
+        let nz_each = TOOL_FLOOR + STEP_FLOOR + 2 * 20 * MIB;
+        assert!(fits(free, commit, total, nz_each, 31 * nz_each));
     }
 
     #[test]
@@ -3708,7 +3932,7 @@ mod tests {
         std::fs::copy(&program, &tool).unwrap();
         std::fs::write(&map, format!("{}\txor\t{}\n", tool.display(), dir.path().join("orig").display())).unwrap();
         let with = Some((program.as_path(), map.as_path()));
-        assert_eq!(tool_kind(&tool, with), Some(ToolKind::Named(0)), "Xor 0.2's stand-in");
+        assert_eq!(tool_kind(&tool, with), Some(ToolKind::Named(0, Memory::Files)), "Xor 0.2's stand-in");
         assert_eq!(tool_kind(&tool, None), None);
         // Another program put where the stand-in was is told by itself.
         std::fs::write(&tool, b"MZ another tool").unwrap();
@@ -3725,13 +3949,13 @@ mod tests {
         let kind = |known: &mut HashMap<ToolFile, Option<ToolKind>>| {
             kind_once(known, &tool, |_| {
                 told.set(told.get() + 1);
-                Some(ToolKind::Named(0))
+                Some(ToolKind::Named(0, Memory::Files))
             })
         };
-        assert_eq!((kind(&mut known), kind(&mut known), told.get()), (Some(ToolKind::Named(0)), Some(ToolKind::Named(0)), 1));
+        assert_eq!((kind(&mut known), kind(&mut known), told.get()), (Some(ToolKind::Named(0, Memory::Files)), Some(ToolKind::Named(0, Memory::Files)), 1));
         // Another program put at the same path (an archive unpacking over it) is told again.
         std::fs::write(&tool, b"MZ another program").unwrap();
-        assert_eq!((kind(&mut known), told.get()), (Some(ToolKind::Named(0)), 2));
+        assert_eq!((kind(&mut known), told.get()), (Some(ToolKind::Named(0, Memory::Files)), 2));
         // Nothing there: no tool, and nothing told.
         std::fs::remove_file(&tool).unwrap();
         assert_eq!((kind(&mut known), told.get()), (None, 2));
