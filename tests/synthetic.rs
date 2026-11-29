@@ -452,9 +452,15 @@ fn missing_decoder_fails_fast_and_skip_missing_works() {
 fn build_cls_dll(target: &str) -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/cls-xortest");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    // Built where it's looked for below (not in an inherited CARGO_TARGET_DIR), and with the
+    // dynamic C runtime like the codec DLLs repacks ship (an empty CARGO_ENCODED_RUSTFLAGS
+    // replaces .cargo/config.toml's static one): the static hosts are tested against that mix.
     let ok = Command::new(cargo)
         .args(["build", "--release", "--target", target, "--manifest-path"])
         .arg(root.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(root.join("target"))
+        .env("CARGO_ENCODED_RUSTFLAGS", "")
         .status()
         .ok()?
         .success();
