@@ -92,6 +92,7 @@
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
 | Call of Duty - MW4 | 68.3 GB | 22 min 49 s | 13 min 54 s | **1.6×** | 1.0.7 |
+| GTA IV - Complete Edition | 14.6 GB | 6 min 22 s | 3 min 52 s | **1.6×** | 1.0.9 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 42 s | **1.6×** | 1.0.9 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
 | Takeover 2 | 4.2 GB | 3 min 15 s | 1 min 59 s | **1.6×** | 1.0.7 |
@@ -132,7 +133,6 @@
 | Cyberpunk 2077 | 49.5 GB | – | – | – | |
 | EA SPORTS FC 27 | 56.3 GB | – | – | – | |
 | Marvel's Spider-Man Remastered | 37.6 GB | – | – | – | |
-| GTA 4 / Grand Theft Auto IV | 13.2 GB | – | – | – | |
 | Mortal Shell II | 52.3 GB | – | – | – | |
 | Ghost of Tsushima DIRECTOR'S CUT | 31.2 GB | – | – | – | |
 | CONTROL Resonant | 59.8 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 121 measured** | | **734 min 16 s** | **426 min 38 s** | **1.7×** | |
+| **All 122 measured** | | **740 min 38 s** | **430 min 30 s** | **1.7×** | |
