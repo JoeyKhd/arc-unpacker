@@ -1114,6 +1114,10 @@ struct Overlapped {
     touches: Touches,
     /// What it may take in memory (`step_need`; u64::MAX if that isn't told).
     need: u64,
+    /// What it may write (`disk_bytes`; u64::MAX if that isn't told), and on which volume: its
+    /// working folder's (`guard::volume_of`; None if that isn't told).
+    disk: u64,
+    volume: Option<String>,
 }
 
 /// How long programs the script started without waiting may run on after the script ended.
@@ -1324,6 +1328,8 @@ struct Touches {
     globs: Vec<(String, String)>,
     /// What its tools may take in memory, one by one (see `step_need`).
     memory: Vec<Need>,
+    /// What its commands may write, together (see `disk_bytes`).
+    disk: Vec<Disk>,
 }
 
 impl Touches {
@@ -1586,6 +1592,146 @@ fn fits(free: u64, commit: u64, total: u64, need: u64, in_flight: u64) -> bool {
     free >= want && commit >= want
 }
 
+/// What one command of a step may write at most (see `ScriptRunner::start_overlapped`), from its
+/// command line; its files are looked at when the step starts, once no step in flight touches
+/// them (`disk_bytes`). A chain's commands add up: what one writes is still there while the next
+/// runs (Batman: Arkham City's `x.exe -f -d -s X.mpg X.usm.x X.usm&&del X.mpg&&del X.usm.x`
+/// holds X.usm beside its inputs until the dels).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Disk {
+    /// As much as these files hold together (a folder: the files right in it): a tool's named
+    /// files (`tool_disk`), builder.exe's listed files and X.sml, copy's sources.
+    Files(Vec<PathBuf>),
+    /// As much as the files a `<prefix>*` wildcard may find in a folder hold (as
+    /// `Touches::globs` has it: The Sims 3's `copy /b nul+037-* 037.fgp`).
+    Glob(String, String),
+    /// hpatchz's new file: the size its diff's header gives (`hdiff_new_size`), else the old
+    /// file's and the diff's together.
+    Hpatchz { old: PathBuf, diff: PathBuf },
+    /// move: nothing within one volume (a rename), the file's size to another.
+    Move { from: PathBuf, to: PathBuf },
+    /// Not told: the step starts only with no step in flight on its volume, and none starts
+    /// beside it there. (Mostly tools whose memory isn't told either, which run alone anyway; the
+    /// rest, a tool switch that may make its output bigger or a move of other than one or two
+    /// names, is in none of the bench logs' steps.)
+    Unknown,
+}
+
+/// `Disk` of a tool (`memory` tells which kind it is) run with `args`, after `skip` mode words,
+/// in `dir`: the files it names, as they are when it starts. Each one's output is no bigger than
+/// its inputs together, or about as big: xdelta3's (`-d -s source delta out`) is its source's
+/// bytes with the delta's changes (Batman: Arkham City's X.usm from X.mpg and X.usm.x); raw2hif's
+/// .raw is the deflated form of its .unp; fsb, FS22's fgpack and the xor stand-in write as much
+/// as they read; lz4 -12 and LzmaAlone's e compress (data that doesn't compress grows by well
+/// under 1%, which `DISK_SPARE` holds); x2n patches its target in place. An output that is there
+/// already (-f) counts too: more, never less. hpatchz's new file is told by its diff
+/// (`Disk::Hpatchz`). Anything else (another shape, LzmaAlone's d, a switch such as lz4's -d
+/// that may make the output bigger than its input) is `Disk::Unknown`.
+fn tool_disk(memory: crate::tools::Memory, args: &[String], skip: usize, dir: &Path) -> Disk {
+    use crate::tools::Memory;
+    let words = args.get(skip..).unwrap_or_default();
+    let files: Vec<PathBuf> = words.iter().filter(|w| !w.starts_with('-') && !w.eq_ignore_ascii_case("nul")).map(|w| resolve_in(dir, w)).collect();
+    match memory {
+        Memory::Hpatchz => match files.as_slice() {
+            [old, diff, _] => Disk::Hpatchz { old: old.clone(), diff: diff.clone() },
+            _ => Disk::Unknown,
+        },
+        Memory::Xdelta3 => Disk::Files(files),
+        Memory::Lzma if args.first().map(String::as_str) == Some("e") => Disk::Files(files),
+        // (Only a compression level such as lz4's -12 is known to keep the output small.)
+        Memory::Files if words.iter().filter_map(|w| w.strip_prefix('-')).all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) => {
+            Disk::Files(files)
+        }
+        _ => Disk::Unknown,
+    }
+}
+
+/// The first `n` bytes of a file (fewer if it is shorter or can't be read).
+fn read_head(p: &Path, n: u64) -> Vec<u8> {
+    let mut head = Vec::new();
+    if let Ok(f) = std::fs::File::open(p) {
+        let _ = f.take(n).read_to_end(&mut head);
+    }
+    head
+}
+
+/// The new file's size an hpatchz diff's first bytes give: `HDIFF13&`, its compressor's name and
+/// a NUL (the header itself isn't compressed), then newDataSize as HDiffPatch packs a number
+/// (patch.c, `read_diffz_head` and `hpatch_unpackUIntWithTag`: 7 bits a byte, the most
+/// significant first, the top bit set on every byte but the last). None for anything else.
+fn hdiff_new_size(head: &[u8]) -> Option<u64> {
+    let rest = head.strip_prefix(b"HDIFF13&")?;
+    let end = rest.iter().position(|&b| b == 0)?;
+    let mut n = 0u64;
+    for &b in rest.get(end + 1..)?.iter().take(10) {
+        n = n.checked_mul(128)? | u64::from(b & 0x7f);
+        if (b & 0x80) == 0 {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// The bytes of the files right in `folder` whose names (lowercase, as `path_key` has them)
+/// `keep` takes.
+fn folder_bytes(folder: &Path, keep: impl Fn(&str) -> bool) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| keep(e.file_name().to_string_lossy().to_uppercase().to_lowercase().as_str()))
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .fold(0u64, |a, m| a.saturating_add(m.len()))
+}
+
+/// What a step may write at most (`Touches::disk`), its files looked at now; None when that
+/// isn't told. Files that aren't there count nothing (an output not made yet, or a step whose
+/// command fails without them).
+fn disk_bytes(disk: &[Disk]) -> Option<u64> {
+    let size = |p: &Path| match std::fs::metadata(p) {
+        Ok(m) if m.is_dir() => folder_bytes(p, |_| true),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    };
+    disk.iter().try_fold(0u64, |sum, d| {
+        let bytes = match d {
+            Disk::Files(files) => files.iter().fold(0u64, |a, f| a.saturating_add(size(f))),
+            Disk::Glob(folder, prefix) => folder_bytes(Path::new(folder), |name| may_match(name, prefix)),
+            Disk::Hpatchz { old, diff } => hdiff_new_size(&read_head(diff, 64)).unwrap_or_else(|| size(old).saturating_add(size(diff))),
+            Disk::Move { from, to } => {
+                let (a, b) = (crate::guard::volume_of(from), crate::guard::volume_of(to));
+                if a.is_some() && a == b { 0 } else { size(from) }
+            }
+            Disk::Unknown => return None,
+        };
+        Some(sum.saturating_add(bytes))
+    })
+}
+
+/// What steps beside others leave free on their volume: what the preflight keeps beside what the
+/// archives unpack to (`need` + 1 GiB).
+const DISK_SPARE: u64 = 1 << 30;
+
+/// Whether a step that may write `own` bytes (`disk_bytes`; u64::MAX if not told) on `volume`
+/// may start beside the steps in flight (`in_flight`: each one's volume and what it may write),
+/// with `free` bytes free there: only while, once all of them wrote that, `DISK_SPARE` stays
+/// free. What steps in flight wrote already counts twice (free space can't tell what a step just
+/// started has yet to write), as in `fits`. Steps on other volumes don't count; one whose volume
+/// isn't told counts on every volume. With none in flight on its volume, or free space not told,
+/// it starts as before, so this never waits for ever.
+fn disk_room<'a>(free: Option<u64>, volume: Option<&str>, own: u64, in_flight: impl IntoIterator<Item = (Option<&'a str>, u64)>) -> bool {
+    let mut theirs: Option<u64> = None;
+    for (v, bytes) in in_flight {
+        if v.is_none() || volume.is_none() || v == volume {
+            theirs = Some(theirs.unwrap_or(0).saturating_add(bytes));
+        }
+    }
+    match (free, theirs) {
+        (Some(free), Some(theirs)) => free >= DISK_SPARE.saturating_add(own).saturating_add(theirs),
+        _ => true,
+    }
+}
+
 /// `classify(tool)`, told once per file, not per path (`ToolFile`: path, size and time): an
 /// archive may put another program where a tool was. None for a file that isn't there.
 fn kind_once(known: &mut HashMap<ToolFile, Option<ToolKind>>, tool: &Path, classify: impl FnOnce(&Path) -> Option<ToolKind>) -> Option<ToolKind> {
@@ -1732,6 +1878,7 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
         None => return Err(format!("{name} isn't known to touch only the files it is given")),
     };
     t.memory.push(tool_need(memory, args, skip, dir));
+    t.disk.push(tool_disk(memory, args, skip, dir));
     // Its program is only read: steps of the same tool run at once (FS17's nz.exe step 124
     // waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or deletes
     // the program still meets it. It is settled too: it was told by its file just now, so a
@@ -1781,12 +1928,18 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     t.settled.push(touch_key(&map)?);
     t.reads.push(touch_key(&map)?);
     t.reads.push(touch_key(&with(".sml"))?);
+    // What it writes is the listed files with X.sml's bytes between them (`builder_map_names`):
+    // as much as they hold together.
+    let mut listed = vec![with(".sml")];
     for n in names {
         if n.contains(['*', '?']) {
             return Err(format!("a wildcard in {}", map.display()));
         }
-        t.reads.push(touch_key(&resolve_in(dir, &n))?);
+        let p = resolve_in(dir, &n);
+        t.reads.push(touch_key(&p)?);
+        listed.push(p);
     }
+    t.disk.push(Disk::Files(listed));
     Ok(())
 }
 
@@ -1861,6 +2014,29 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
             let name = Path::new(part).file_name().ok_or_else(|| format!("{cmd} {word} (no name to put here)"))?;
             t.writes.push(touch_key(&dir.join(name))?);
         }
+    }
+    // What it may write (`Disk`): copy as much as its sources hold (every name but the last, or
+    // its one name; a+b's parts; the files a name* wildcard finds), move a file to another
+    // volume, del, ren, rd and md nothing.
+    if cmd == "copy" {
+        let sources = &files[..if files.len() == 1 { 1 } else { files.len().saturating_sub(1) }];
+        let mut paths = Vec::new();
+        for part in sources.iter().flat_map(|w| w.split('+')).filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("nul")) {
+            if part.contains(['*', '?']) {
+                let (folder, prefix) = glob_of(dir, part)?;
+                t.disk.push(Disk::Glob(folder, prefix));
+            } else {
+                paths.push(resolve_in(dir, part));
+            }
+        }
+        t.disk.push(Disk::Files(paths));
+    }
+    if cmd == "move" {
+        t.disk.push(match files.as_slice() {
+            [from] => Disk::Move { from: resolve_in(dir, from), to: dir.to_path_buf() },
+            [from, to] => Disk::Move { from: resolve_in(dir, from), to: resolve_in(dir, to) },
+            _ => Disk::Unknown,
+        });
     }
     Ok(())
 }
@@ -2579,8 +2755,9 @@ impl ScriptRunner<'_> {
     }
 
     /// Starts a step that runs beside the next ones, once no step in flight changes what it
-    /// touches or touches what it changes, fewer than one per CPU are running, and what it and
-    /// they may take in memory is free (`fits`).
+    /// touches or touches what it changes, fewer than one per CPU are running, what it and they
+    /// may take in memory is free (`fits`), and what they may write fits on its disk
+    /// (`disk_room`).
     fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
         let limit = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         // The steps in flight it meets, worked out once (a builder.exe step reads a thousand
@@ -2598,6 +2775,10 @@ impl ScriptRunner<'_> {
         } else if full && secs >= 0.1 {
             events::info(self.sink, format!("step {} waited {secs:.1}s for a free CPU ({limit} steps running)", self.n));
         }
+        // What it may write, and where (for the disk below): told from its files now, as its
+        // memory is.
+        let volume = crate::guard::volume_of(dir);
+        let writes = disk_bytes(&touches.disk).unwrap_or(u64::MAX);
         // Then memory: copies of one tool may run one per CPU (12 x5.exe -s-2g in a row), so
         // a step starts beside others only while what they all may take is free. Told from
         // its files now, which no step in flight touches any more.
@@ -2626,6 +2807,42 @@ impl ScriptRunner<'_> {
                 ),
             );
         }
+        // Then disk space: steps that ran one after another may now run side by side, so what
+        // they write is on the disk at once. Batman: Arkham City's 41 `x.exe -f -d -s
+        // "MoviesStereo\X.mpg" "MoviesStereo\X.usm.x" "MoviesStereo\X.usm"&&del ..&&del ..`
+        // steps (3-43) ran one at a time until b53fdfb (they shared x.exe: one partly written
+        // .usm of 0.72 GB at most), and one per CPU since (32 on this PC: about 4.6 GB of
+        // partly written .usm files at the peak), while the preflight keeps only 1 GiB spare
+        // beyond what the archives unpack to. On a disk with 1.5 GB to spare, which the original
+        // installer and one step at a time fill fine, xdelta3 would fail mid-file, its && chain
+        // stop, and the .usm stay cut. So a step starts beside others only while what it and
+        // the steps in flight on its volume may write leaves `DISK_SPARE` free. With room to
+        // spare nothing changes.
+        let space = {
+            let (dir, volume) = (dir.to_path_buf(), volume.clone());
+            move |r: &Self| disk_room(crate::guard::free_space(&dir), volume.as_deref(), writes, r.overlapped.iter().map(|o| (o.volume.as_deref(), o.disk)))
+        };
+        if !space(self) {
+            let there = |o: &Overlapped| o.volume.is_none() || volume.is_none() || o.volume == volume;
+            let ns: Vec<usize> = self.overlapped.iter().filter(|&o| there(o)).map(|o| o.n).collect();
+            let theirs = self.overlapped.iter().filter(|&o| there(o)).fold(0u64, |a, o| a.saturating_add(o.disk));
+            let free = crate::guard::free_space(dir).unwrap_or(0);
+            let mb = |b: u64| if b == u64::MAX { "an amount not told".to_string() } else { format!("{} MB", b >> 20) };
+            let waited = std::time::Instant::now();
+            self.wait_overlapped(&space)?;
+            events::info(
+                self.sink,
+                format!(
+                    "step {} waited {:.1}s for free disk space (it may write {}, {} may write {}, {} free)",
+                    self.n,
+                    waited.elapsed().as_secs_f64(),
+                    mb(writes),
+                    steps_list(&ns),
+                    mb(theirs),
+                    mb(free)
+                ),
+            );
+        }
         let child = self.spawn(program, args, dir)?;
         let cpu = crate::perf::CpuJob::track(&child);
         self.overlapped.push(Overlapped {
@@ -2637,6 +2854,8 @@ impl ScriptRunner<'_> {
             started: std::time::Instant::now(),
             touches,
             need: mine,
+            disk: writes,
+            volume,
         });
         Ok(())
     }
@@ -3752,6 +3971,96 @@ mod tests {
         // FS17's 217 nz.exe steps (small files): one per CPU.
         let nz_each = TOOL_FLOOR + STEP_FLOOR + 2 * 20 * MIB;
         assert!(fits(free, commit, total, nz_each, 31 * nz_each));
+    }
+
+    #[test]
+    fn steps_beside_others_fit_on_the_disk() {
+        const GIB: u64 = 1 << 30;
+        let tmp = tempfile::tempdir().unwrap();
+        let long = std::fs::canonicalize(tmp.path()).unwrap();
+        let dir = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
+        let d = dir.to_string_lossy().into_owned();
+        let write = |name: &str, len: usize| std::fs::write(dir.join(name), vec![0u8; len]).unwrap();
+        let disk = |program: &str, args: &str| disk_bytes(&touches(program, args, &d).unwrap().disk);
+        // Batman: Arkham City's xdelta3 steps write about their source and delta (X.usm); the
+        // dels after write nothing.
+        write("X.mpg", 3000);
+        write("X.usm.x", 500);
+        let batman = r#" /C C:\Run\tmp\x.exe -f -d -s "X.mpg" "X.usm.x" "X.usm"&&del "X.mpg"&&del "X.usm.x""#;
+        assert_eq!(disk(CMD, batman), Some(3500));
+        // An output that is there already counts too (-f writes over it).
+        write("X.usm", 100);
+        assert_eq!(disk(CMD, batman), Some(3600));
+        // hpatchz: the new file's size from its diff's header, else the old file and the diff
+        // together. Beast of Reincarnation's chain: its move within the folder writes nothing.
+        write("old", 3000);
+        std::fs::write(dir.join("p.x5"), b"HDIFF13&lzma\0\x82\x01\x96\x30").unwrap();
+        assert_eq!(disk(r"C:\Run\tmp\x5.exe", " -s-2g old p.x5 new"), Some(257));
+        std::fs::write(dir.join("q.x5"), b"HDIFF19&").unwrap();
+        assert_eq!(disk(r"C:\Run\tmp\x5.exe", " old q.x5 new"), Some(3008));
+        std::fs::write(dir.join("p1.ucas.x5"), b"HDIFF13&\0\x81\xda\xd1\x88\x5e").unwrap();
+        let beast = r" /C C:\Run\tmp\x5.exe -s-2g p1.ucas p1.ucas.x5 p1.ucas_&&del p1.ucas p1.ucas.x5&&move p1.ucas_ p1.ucas";
+        assert_eq!(disk(CMD, beast), Some(458_507_358));
+        assert_eq!(hdiff_new_size(b"HDIFF13&\0\x05"), Some(5));
+        assert_eq!(hdiff_new_size(b"HDIFF13&lzma\0\x81"), None, "cut short");
+        assert_eq!(hdiff_new_size(b"HDIFF13&lzma"), None);
+        assert_eq!(hdiff_new_size(b"HDIFFSF20&\0\x05"), None);
+        // builder.exe: its listed files and X.sml.
+        let mut map = 2u32.to_le_bytes().to_vec();
+        for f in ["a.dat", "b.dat"] {
+            map.extend(f.as_bytes());
+            map.push(0);
+            map.extend(0u64.to_le_bytes());
+        }
+        std::fs::write(dir.join("o.map"), map).unwrap();
+        write("a.dat", 100);
+        write("b.dat", 200);
+        write("o.sml", 10);
+        assert_eq!(disk(CMD, r" /C C:\Run\tmp\_Redist\builder.exe o&&del o.map&&del o.sml"), Some(310));
+        // copy: its sources (a+b's parts, the files a name* wildcard finds); del, ren, rd, md and
+        // a move within the volume: nothing.
+        write("037-1", 1000);
+        write("037-2", 2000);
+        write("038-1", 4000);
+        assert_eq!(disk(CMD, r#" /C "copy /b nul+037-* 037.fgp&&del 037-*""#), Some(3000));
+        assert_eq!(disk(CMD, " /C copy /b a.dat+b.dat c.dat"), Some(300));
+        assert_eq!(disk(CMD, " /C copy /y a.dat c.dat"), Some(100));
+        assert_eq!(disk(CMD, " /C del a.dat&&ren b.dat e.dat&&rd /q /s sub&&md sub2&&move old f.dat"), Some(0));
+        // A tool with no memory option: its named files.
+        assert_eq!(disk(CMD, r" /C C:\Run\tmp\nz.exe d9 a.dat b.dat a.raw&&del a.dat"), Some(300));
+        // Not told: a tool whose memory isn't told, LzmaAlone's d, a switch that may make a
+        // tool's output bigger (lz4's -d; its -12 compresses).
+        let none: [String; 0] = [];
+        assert_eq!(tool_disk(Memory::Unknown, &none, 0, &dir), Disk::Unknown);
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(tool_disk(Memory::Lzma, &words(&["d", "a", "b"]), 1, &dir), Disk::Unknown);
+        assert_eq!(tool_disk(Memory::Lzma, &words(&["e", "a.dat", "b"]), 1, &dir), Disk::Files(vec![dir.join("a.dat"), dir.join("b")]));
+        assert_eq!(tool_disk(Memory::Files, &words(&["-d", "a", "b"]), 0, &dir), Disk::Unknown);
+        assert_eq!(tool_disk(Memory::Files, &words(&["-12", "a", "b"]), 0, &dir), Disk::Files(vec![dir.join("a"), dir.join("b")]));
+        assert_eq!(disk_bytes(&[Disk::Files(vec![dir.join("a.dat")]), Disk::Unknown]), None);
+
+        // The gate. Batman's steps of 700 MB each on a disk with 1.5 GB to spare beyond what
+        // the archives unpacked: one at a time, as before b53fdfb; with 100 GB free, all side by
+        // side (up to one per CPU).
+        let (c, each) = (Some("C:"), 700 * MIB);
+        let running = |free: u64| (0..41usize).take_while(|&k| k == 0 || disk_room(Some(free), c, each, std::iter::repeat((c, each)).take(k))).count();
+        assert_eq!(running(1_500 * MIB), 1);
+        assert_eq!(running(100 * GIB), 41);
+        // What steps in flight may write counts on top of what is free now.
+        assert!(disk_room(Some(GIB + 2 * each), c, each, [(c, each)]));
+        assert!(!disk_room(Some(GIB + 2 * each - 1), c, each, [(c, each)]));
+        // Nothing in flight on its volume: it starts, whatever it may write, as before; so does
+        // a step when free space isn't told.
+        assert!(disk_room(Some(0), c, u64::MAX, []));
+        assert!(disk_room(None, c, u64::MAX, [(c, u64::MAX)]));
+        // Not told what it writes: not beside others there, and none beside it.
+        assert!(!disk_room(Some(100 * GIB), c, u64::MAX, [(c, 0)]));
+        assert!(!disk_room(Some(100 * GIB), c, 0, [(c, u64::MAX)]));
+        // Steps on another volume don't count; one whose volume isn't told counts on all.
+        let dv = Some("D:");
+        assert!(disk_room(Some(1_500 * MIB), dv, each, [(c, 50 * GIB)]));
+        assert!(!disk_room(Some(1_500 * MIB), dv, each, [(None, each)]));
+        assert!(!disk_room(Some(1_500 * MIB), None, each, [(c, each)]));
     }
 
     #[test]

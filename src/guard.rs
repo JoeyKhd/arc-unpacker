@@ -373,6 +373,29 @@ mod imp {
         (ok != 0).then_some(free)
     }
 
+    /// The volume holding `path` (or its nearest existing ancestor), to tell steps on one disk
+    /// from those on another: its GUID name (`\\?\Volume{...}\`), the same whichever drive letter
+    /// or folder it is mounted at; or, when Windows gives none (a network share, a subst drive),
+    /// the root it is under (`C:\`), in capitals. None when neither can be told.
+    pub fn volume_of(path: &std::path::Path) -> Option<String> {
+        use windows_sys::Win32::Storage::FileSystem::{GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
+        let path = if path.as_os_str().is_empty() { std::path::Path::new(".") } else { path };
+        let abs = std::path::absolute(path).ok()?;
+        let existing = abs.ancestors().find(|p| p.exists())?;
+        let w = wide(existing.as_os_str());
+        let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]);
+        let mut root = [0u16; 1024];
+        if unsafe { GetVolumePathNameW(w.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
+            return None;
+        }
+        // (A GUID name is 49 characters and its NUL.)
+        let mut name = [0u16; 64];
+        if unsafe { GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), name.len() as u32) } != 0 {
+            return Some(text(&name[..]));
+        }
+        Some(text(&root[..]).to_uppercase())
+    }
+
     /// Starts this program again with administrator rights (one UAC prompt), waits for it, and
     /// returns its exit code.
     pub fn relaunch_elevated(args: &[String]) -> anyhow::Result<i32> {
@@ -644,6 +667,9 @@ mod imp {
     pub fn free_space(_: &std::path::Path) -> Option<u64> {
         None
     }
+    pub fn volume_of(_: &std::path::Path) -> Option<String> {
+        None
+    }
     pub fn relaunch_elevated(_: &[String]) -> anyhow::Result<i32> {
         anyhow::bail!("elevation is only supported on Windows")
     }
@@ -872,6 +898,15 @@ mod tests {
         }
         assert!(imports_channel_claims(&std::env::current_exe().unwrap()));
         assert!(!imports_channel_claims(std::path::Path::new("no such file.dll")));
+    }
+
+    #[test]
+    fn volumes_of_paths() {
+        let dir = std::env::temp_dir();
+        let v = volume_of(&dir).expect("the temp folder's volume");
+        assert!(v.ends_with('\\'), "{v}");
+        // A path not made yet is on its nearest folder's volume.
+        assert_eq!(volume_of(&dir.join("not there").join("x")).as_deref(), Some(v.as_str()));
     }
 
     #[test]
