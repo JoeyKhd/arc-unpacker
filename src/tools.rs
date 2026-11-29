@@ -1420,11 +1420,10 @@ pub fn delzo_parallel(fgu_path: &Path, dat: &Path, fat_path: &Path, original: &P
     if read < 32 << 20 || n < 64 {
         return Err(LeftToOriginal("small".into()).into());
     }
-    if let Some(free) = crate::guard::free_space(dat.parent().unwrap_or(Path::new(".")))
-        && free <= 2 * read + out + (1 << 30)
-    {
-        return Err(LeftToOriginal("not enough free space for the pieces".into()).into());
-    }
+    // Its pieces and their outputs, reserved machine-wide like fgpack's (see SpaceReservation).
+    let Some(_space) = SpaceReservation::take(dat.parent().unwrap_or(Path::new(".")), 2 * read + out) else {
+        return Err(LeftToOriginal("not enough free space for the pieces (with what other stand-ins hold)".into()).into());
+    };
     // Contiguous chunk ranges of about equal input size.
     let k = cpus.clamp(1, 64).min(n);
     let mut ranges = Vec::new();
