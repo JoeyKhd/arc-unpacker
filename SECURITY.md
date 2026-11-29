@@ -1,0 +1,48 @@
+# Security
+
+## Supported versions
+
+Only the latest release on the [Releases page](https://github.com/JoeyKhd/arc-unpacker/releases) gets security fixes. Older releases don't: update to the latest.
+
+## Reporting a vulnerability
+
+Report it privately through GitHub: the repository's **Security** tab → **Report a vulnerability** ([direct link](https://github.com/JoeyKhd/arc-unpacker/security/advisories/new)). Please don't open a public issue for it. There is no email address for reports.
+
+Include:
+
+- the arc-unpack version, and whether you used the window or the command line;
+- what an attacker controls (a repack folder, an archive, a file in a folder arc-unpack uses) and what they gain;
+- the steps to reproduce it, best with a small archive or folder made for the purpose (no real repacks, and no download links to them);
+- what arc-unpack should have done instead.
+
+Reports are handled as time allows. There is no fixed response time.
+
+## What arc-unpack trusts, by design
+
+arc-unpack does what a repack's own installer does, with the same rights:
+
+- **It runs as administrator,** as repack installers do: the repack's codecs need it. The window asks for it at start, and `arc-unpack install` asks too (unless `--no-elevate` or `--dry-run`).
+- **It runs the repack's own code:** its codecs (FreeArc's `unarc.dll`, the `cls-*.dll` codecs, the programs its `arc.ini` names) and the programs and `cmd.exe` lines its install script starts. They run with administrator rights and without a sandbox.
+- **It starts some of Windows' own programs:** `cmd.exe`, `powershell.exe` (to make shortcuts and check runtime installers' signatures), `curl.exe` (to download runtimes that setup.exe only links to), `msiexec.exe` (the PhysX installer) and `explorer.exe` (**Open game folder**). A runtime installer runs only with a valid signature from Microsoft (NVIDIA for PhysX).
+- **It writes outside the game folder:** in `%LOCALAPPDATA%\arc-unpack` (or the folder `--cache-dir` names), which holds the codec cache, its helpers and each install's temporary folder; in `%TEMP%`, files and folders whose names start with `arc-unpack-` or `arcunp-` (for example the installer's `{tmp}` files, kept there for the next look at the same setup.exe's script, and the uninstaller's copy of itself); the shortcuts; and the Settings → Apps entry in the registry.
+
+So a malicious repack can do anything its own installer could. That is not a vulnerability in arc-unpack: only install repacks you trust.
+
+The install script's own calls are limited (it may write and delete only in the game folder and its temporary folder, start programs only from those folders, the repack folder and `cmd.exe`, and never the uninstaller), but the programs it starts are not.
+
+## In scope
+
+Problems in arc-unpack's own code. For example:
+
+- **Writing or deleting outside these places:** the game folder, the staging folder next to it (`<game folder>.arc-unpack-staging`), `%LOCALAPPDATA%\arc-unpack` (or `--cache-dir`) and its own `arc-unpack-*` and `arcunp-*` files and folders in `%TEMP%`, apart from the shortcuts and the Settings → Apps entry it makes.
+- **Starting other programs** than the repack's own, arc-unpack's own programs and helpers, the Windows programs above and signed runtime installers.
+- **Path handling:** archive paths that get past its checks (it refuses `..`, absolute paths, drive letters, alternate data streams and device names), or install-script calls that get past the limits above.
+- **The uninstaller** (`uninstall.exe` and its list `uninstall.dat` in the game folder): removing anything the install didn't add, or anything outside the game folder other than the shortcuts and Start menu folders it made.
+- **Its own helper programs:** `cls-host` (runs `cls-*.dll` codecs), `unarc-host` (runs `unarc.dll`), `arc-unpack-tool` (the stand-in for repack tools it knows exactly) and the xtool plugin `zz-arc-unpack-timer.dll`. Release builds use a copy found in the folder `ARC_UNPACK_HOST_DIR` names, or next to the program, first; otherwise the copy they unpack into `%LOCALAPPDATA%\arc-unpack\helpers`.
+- **The codec cache** in `%LOCALAPPDATA%\arc-unpack\codecs`, where the files of a repack's setup.exe are unpacked and reused for the next install of the same setup.exe.
+- **Runtimes:** a runtime installer that runs without a valid signature from Microsoft (NVIDIA for PhysX).
+
+## Out of scope
+
+- What a repack's own codecs, tools and install script do (see above).
+- Bugs in FreeArc's, FitGirl's or other repackers' programs: report those to their authors.
