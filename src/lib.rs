@@ -25,6 +25,7 @@ pub mod rtpatch;
 pub mod runtimes;
 pub mod stage;
 pub mod tools;
+pub mod uelrsplit;
 pub mod uninstall;
 pub mod xtsplit;
 pub mod zstdrec;
