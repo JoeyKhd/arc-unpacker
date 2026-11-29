@@ -1644,8 +1644,8 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
 /// that isn't a switch counts as a file or folder it changes: a folder can be named "04"
 /// (Sleeping Dogs' `rd /q /s 04`); copy's `a+b` names a, b (and a+b). Switches start with /
 /// (a word starting with - is a file to cmd). Not `del /s`, which deletes the name in every
-/// subfolder too. ren's new name is in the old one's folder. Wildcards (`glob_of`) only in what
-/// del deletes and in what copy copies from.
+/// subfolder too. ren's new name is in the old one's folder; copy or move with one name puts it
+/// in `dir`. Wildcards (`glob_of`) only in what del deletes and in what copy copies from.
 fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> Result<(), String> {
     let (switches, files): (Vec<&String>, Vec<&String>) = words.iter().partition(|w| w.starts_with('/'));
     if matches!(cmd, "del" | "erase") && switches.iter().any(|s| s.eq_ignore_ascii_case("/s")) {
@@ -1679,6 +1679,29 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
     if let (true, [old, new]) = (matches!(cmd, "ren" | "rename"), files.as_slice()) {
         let old = resolve_in(dir, old);
         t.writes.push(touch_key(&old.parent().unwrap_or(dir).join(new))?);
+    }
+    if cmd == "copy" && files.iter().any(|w| w.starts_with('+') || w.ends_with('+')) {
+        // (`copy a + b` with no destination writes a's name here: which word is which isn't
+        // worth telling apart.)
+        return Err("copy with a + apart from its names".into());
+    }
+    if let (true, [word]) = (matches!(cmd, "copy" | "move"), files.as_slice()) {
+        // With one name, copy and move put it in the working folder under its own name
+        // (`copy ..\parts\037-7` makes 037-7 here; checked in cmd), which a name* wildcard of
+        // this folder may find. copy's a+b makes a here. A folder copied so would put each of
+        // its files here: Err, and whether it is one is settled (no step in flight may make
+        // it one, and later steps that may wait for this one).
+        for part in word.split('+').filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("nul")) {
+            let src = resolve_in(dir, part);
+            if cmd == "copy" {
+                if src.is_dir() {
+                    return Err(format!("copy {word} copies a folder's files into the working folder"));
+                }
+                t.settled.push(touch_key(&src)?);
+            }
+            let name = Path::new(part).file_name().ok_or_else(|| format!("{cmd} {word} (no name to put here)"))?;
+            t.writes.push(touch_key(&dir.join(name))?);
+        }
     }
     Ok(())
 }
@@ -3613,6 +3636,24 @@ mod tests {
             assert!(touches(CMD, line, dir).is_err(), "{line}");
         }
         assert_eq!(step(r" /C del sub\037-*").globs, [(r"c:\ab\9-a\temp2\sub".to_string(), "037-".to_string())]);
+        // copy or move with one name puts it here: the copy /b waits for the part it may find.
+        let in_here = step(r" /C copy ..\parts\037-7");
+        assert_eq!(in_here.writes, [r"c:\ab\9-a\parts\037-7", r"c:\ab\9-a\temp2\037-7"]);
+        assert_eq!(in_here.settled, [r"c:\ab\9-a\parts\037-7"], "whether it is a folder");
+        assert_eq!(in_here.conflict(&c37).as_deref(), Some(r"c:\ab\9-a\temp2\037-7"));
+        assert!(step(r" /C move ..\parts\037-8").conflict(&c37).is_some());
+        assert_eq!(step(r" /C move ..\parts\m1").writes, [r"c:\ab\9-a\parts\m1", r"c:\ab\9-a\temp2\m1"]);
+        assert_eq!(step(r" /C copy /b ..\p\a+..\q\b").writes[3..], [r"c:\ab\9-a\temp2\a".to_string(), r"c:\ab\9-a\temp2\b".to_string()]);
+        // Two names: the second is where it goes.
+        assert_eq!(step(r" /C copy ..\parts\037-7 x").writes, [r"c:\ab\9-a\parts\037-7", r"c:\ab\9-a\temp2\x"]);
+        // A folder copied so puts all its files here; a + of its own leaves the destination
+        // to cmd; a name with no name part.
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = format!(r#" /C copy "{}""#, tmp.path().display());
+        assert!(touches(CMD, &folder, dir).unwrap_err().contains("copies a folder's files"));
+        for line in [r" /C copy a + b", r" /C copy a+ b", r" /C copy ..", r" /C move C:\"] {
+            assert!(touches(CMD, line, dir).is_err(), "{line}");
+        }
         assert!(may_match("037-1", "037-") && may_match("0 3 7 - 1", "037-") && may_match("é", "037-") && !may_match("037", "037-"));
     }
 
