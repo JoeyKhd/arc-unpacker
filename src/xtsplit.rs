@@ -351,6 +351,7 @@ pub fn run(
         let mut input = rest;
         let r = (|| -> Result<()> {
             let mut chunk = 0u64;
+            let mut buf = Vec::new();
             loop {
                 let mut head = Vec::with_capacity(12);
                 if !read_exact_into(&mut input, &mut head, 4)? {
@@ -423,7 +424,7 @@ pub fn run(
                 // The stream data goes straight in: xtool reads all of it before writing output.
                 stdin.write_all(&header).context("writing to xtool")?;
                 stdin.write_all(&head).context("writing to xtool")?;
-                copy_n(&mut input, &mut stdin, block as u64).context("passing a chunk to xtool")?;
+                copy_n(&mut input, &mut stdin, block as u64, &mut buf).context("passing a chunk to xtool")?;
                 // xtool reads each gap only after writing the stream before it, so the rest is
                 // written from another thread, while the next chunk is handed out.
                 let mut tail = Vec::new();
@@ -564,6 +565,7 @@ pub fn run_old(
             };
             // Groups grow from OLD_FIRST_GROUP to OLD_GROUP.
             let mut limit = OLD_FIRST_GROUP;
+            let mut buf = Vec::new();
             loop {
                 let mut head = Vec::with_capacity(16);
                 if !read_exact_into(&mut input, &mut head, 4)? {
@@ -601,7 +603,7 @@ pub fn run_old(
                     }
                 };
                 group.extend_from_slice(&head);
-                copy_n(&mut input, &mut group, block).context("reading an xtool record")?;
+                copy_n(&mut input, &mut group, block, &mut buf).context("reading an xtool record")?;
                 let mut gaps = 0u64;
                 for _ in 0..=count {
                     let at = group.len();
@@ -660,8 +662,14 @@ fn collect_old(
     Ok(())
 }
 
-fn copy_n(input: &mut Stream, out: &mut impl Write, mut n: u64) -> io::Result<()> {
-    let mut buf = vec![0u8; (1 << 20).min(n.max(1) as usize)];
+/// Copies `n` bytes through `buf`, the caller's, kept from chunk to chunk and grown to at most
+/// 1 MiB: a fresh 1 MiB buffer per chunk or record was a VirtualAlloc, up to 256 demand-zero
+/// page faults and a VirtualFree each.
+fn copy_n(input: &mut Stream, out: &mut impl Write, mut n: u64, buf: &mut Vec<u8>) -> io::Result<()> {
+    let want = (1usize << 20).min(n.max(1) as usize);
+    if buf.len() < want {
+        buf.resize(want, 0);
+    }
     while n > 0 {
         let k = (n as usize).min(buf.len());
         let got = input.read(&mut buf[..k])?;

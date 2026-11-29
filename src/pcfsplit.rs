@@ -490,8 +490,14 @@ impl Drop for RootGuard {
     }
 }
 
-fn copy_n(input: &mut Stream, out: &mut impl Write, mut n: u64) -> io::Result<()> {
-    let mut buf = vec![0u8; (1 << 20).min(n.max(1) as usize)];
+/// Copies `n` bytes through `buf`, the caller's, kept from record to record and grown to at most
+/// 1 MiB: a fresh 1 MiB buffer per record was a VirtualAlloc, up to 256 demand-zero page faults
+/// and a VirtualFree each.
+fn copy_n(input: &mut Stream, out: &mut impl Write, mut n: u64, buf: &mut Vec<u8>) -> io::Result<()> {
+    let want = (1usize << 20).min(n.max(1) as usize);
+    if buf.len() < want {
+        buf.resize(want, 0);
+    }
     while n > 0 {
         let k = (n as usize).min(buf.len());
         let got = input.read(&mut buf[..k])?;
@@ -562,6 +568,7 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
     // The part being written: (folder, file, PCF bytes, output bytes, precomp's work files).
     type Cur = Option<(PathBuf, BufWriter<std::fs::File>, u64, u64, u64)>;
     let mut cur: Cur = None;
+    let mut buf = Vec::new();
     let finish = |cur: &mut Cur, k: &mut u64| -> Result<()> {
         if let Some((dir, mut w, len, out, work)) = cur.take() {
             w.flush()?;
@@ -588,7 +595,7 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
                     let n = left.min(sizes.part.max(1));
                     let Some(dir) = coord.new_dir(root, k)? else { return Ok(()) };
                     let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create(dir.join("raw.bin"))?);
-                    copy_n(&mut input, &mut w, n)?;
+                    copy_n(&mut input, &mut w, n, &mut buf)?;
                     w.flush()?;
                     drop(w);
                     coord.add(k, Part { dir, kind: Kind::Raw, out: n, disk: n, state: State::Done });
@@ -606,7 +613,7 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
                 }
                 let (_, w, len, out, work) = cur.as_mut().unwrap();
                 w.write_all(&bytes)?;
-                copy_n(&mut input, w, h.data)?;
+                copy_n(&mut input, w, h.data, &mut buf)?;
                 *len += bytes.len() as u64 + h.data;
                 *out += h.out;
                 // (One record's work files at a time: each goes before the next.)
@@ -850,12 +857,12 @@ mod tests {
     fn records_of_every_type() {
         let (s, expect) = synthetic();
         let mut input: Stream = Box::new(io::Cursor::new(s));
-        let mut got = Vec::new();
+        let (mut got, mut buf) = (Vec::new(), Vec::new());
         loop {
             let mut f = Fields { input: &mut input, bytes: Vec::new() };
             match parse(&mut f) {
                 Ok(h) => {
-                    copy_n(&mut input, &mut io::sink(), h.data).unwrap();
+                    copy_n(&mut input, &mut io::sink(), h.data, &mut buf).unwrap();
                     got.push((h.out, h.raw));
                 }
                 Err(Stop::End) => break,
