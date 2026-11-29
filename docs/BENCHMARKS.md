@@ -75,6 +75,7 @@
 | Resident Evil 2 | 18.5 GB | 7 min 02 s | 3 min 31 s | **2.0×** | 1.0.7 |
 | The Blood of Dawnwalker | 48.6 GB | 8 min 12 s | 4 min 11 s | **2.0×** | 1.0.7 |
 | BRAVELY DEFAULT FLYING FAIRY HD Remaster | 4.6 GB | 2 min 46 s | 1 min 27 s | **1.9×** | 1.0.10 |
+| Cricket 19 | 12.3 GB | 27 min 13 s | 14 min 32 s | **1.9×** | 1.0.11-dev |
 | Dispatch | 13.0 GB | 3 min 03 s | 1 min 37 s | **1.9×** | 1.0.7 |
 | Goat Simulator 3 | 5.5 GB | 3 min 18 s | 1 min 47 s | **1.9×** | 1.0.7 |
 | Need for Speed - Payback [FitGirl HV Repack] | 14.3 GB | 2 min 33 s | 1 min 22 s | **1.9×** | 1.0.7 |
@@ -95,7 +96,6 @@
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
 | AI LIMIT | 14.8 GB | 4 min 43 s | 2 min 55 s | **1.6×** | 1.0.7 |
 | Call of Duty - MW4 | 68.3 GB | 22 min 49 s | 13 min 54 s | **1.6×** | 1.0.7 |
-| Cricket 19 | 12.3 GB | 27 min 13 s | 17 min 31 s | **1.6×** | 1.0.11-dev |
 | GTA IV - Complete Edition | 14.6 GB | 6 min 22 s | 3 min 52 s | **1.6×** | 1.0.9 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 42 s | **1.6×** | 1.0.9 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 124 measured** | | **746 min 07 s** | **425 min 48 s** | **1.8×** | |
+| **All 124 measured** | | **746 min 07 s** | **422 min 49 s** | **1.8×** | |
