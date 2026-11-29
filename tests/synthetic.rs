@@ -377,6 +377,46 @@ fn replay_decodes_lzma_to_its_end() {
     assert!(!replay("marked.in", Some(data.len() + 1)).status.success());
 }
 
+/// ARC_UNPACK_TEE_DIR saves the built-in LZMA's input too, whole and named like a codec's
+/// (ranked by the codec processes that decode before it), and `replay` decodes the copy.
+#[test]
+fn tee_dir_saves_lzma_input() {
+    let env = Env::new();
+    let data = [b"tee ".repeat(100_000), pseudo_random(500_000, 41)].concat();
+    let blocks = vec![
+        B { method: "lzma:d8m", files: vec![file("a.bin", data.clone())], encode: |d| lzma_raw_with(&d, 3, 0, 2, true) },
+        // Decode order: xorfile (a codec process), then the LZMA.
+        B { method: "lzma:d4m+xorfile", files: vec![file("b.bin", b"chain".repeat(10_000))], encode: |d| xor(lzma_raw_with(&d, 3, 0, 2, true)) },
+    ];
+    env.write_archive("t.arc", blocks, true);
+    let saved = |only: Option<&str>| {
+        let dir = env.p(if only.is_some() { "tee-only" } else { "tee-all" });
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_arc-unpack"));
+        cmd.current_dir(env.dir.path()).env("ARC_UNPACK_TEE_DIR", &dir).args(["test", "t.arc", "-c", "codecs.toml"]);
+        match only {
+            Some(o) => cmd.env("ARC_UNPACK_TEE_ONLY", o),
+            None => cmd.env_remove("ARC_UNPACK_TEE_ONLY"),
+        };
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "{}", text(&o));
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        (dir, names)
+    };
+    let (dir, names) = saved(None);
+    let find = |prefix: &str| names.iter().find(|n| n.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix}* in {names:?}")).clone();
+    assert_eq!(std::fs::read(dir.join(find("0-lzma_d8m-"))).unwrap(), lzma_raw_with(&data, 3, 0, 2, true));
+    find("0-xorfile-");
+    find("1-lzma_d4m-");
+    assert_eq!(names.len(), 3, "{names:?}");
+    let o = env.run(&["replay", "-c", "codecs.toml", "-m", "lzma:d8m", &dir.join(find("0-lzma_d8m-")).to_string_lossy()]);
+    assert!(o.status.success() && text(&o).contains(&format!("md5 {:x}", md5::compute(&data))), "{}", text(&o));
+    // ARC_UNPACK_TEE_ONLY applies to it as to the codecs.
+    let (_, names) = saved(Some("lzma:d4m"));
+    assert!(names.len() == 1 && names[0].starts_with("1-lzma_d4m-"), "{names:?}");
+}
+
 #[test]
 fn crc_mismatch_is_reported() {
     let env = Env::new();
