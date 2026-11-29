@@ -27,6 +27,7 @@
 | BALL x PIT | 0.4 GB | 50 s | 16 s | **3.1×** | 1.0.5 |
 | Mr. Prepper | 2.2 GB | 1 min 39 s | 32 s | **3.1×** | 1.0.7 |
 | Slime Rancher 2 | 1.7 GB | 2 min 29 s | 48 s | **3.1×** | 1.0.7 |
+| The First Berserker - Khazan | 20.6 GB | 8 min 51 s | 2 min 52 s | **3.1×** | 1.0.11 |
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
 | BLACKWOOD | 6.6 GB | 2 min 43 s | 55 s | **3.0×** | 1.0.10 |
 | Crysis 3 Remastered | 12.5 GB | 5 min 37 s | 1 min 56 s | **2.9×** | 1.0.7 |
@@ -144,7 +145,6 @@
 | God of War: Ragnarök | 65.1 GB | – | – | – | |
 | UNCHARTED: Legacy of Thieves Collection | 19.6 GB | – | – | – | |
 | God of War | 26.0 GB | – | – | – | |
-| The First Berserker: Khazan | 17.9 GB | – | – | – | |
 | The Sinking City 2 | 38.6 GB | – | – | – | |
 | SILENT HILL: Townfall | 38.8 GB | – | – | – | |
 | ELDEN RING: Shadow of the Erdtree | 47.4 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 125 measured** | | **758 min 53 s** | **429 min 27 s** | **1.8×** | |
+| **All 126 measured** | | **767 min 44 s** | **432 min 18 s** | **1.8×** | |
