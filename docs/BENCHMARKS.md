@@ -115,6 +115,7 @@
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
 | RimWorld | 0.5 GB | 1 min 03 s | 49 s | **1.3×** | 1.0.9 |
 | Batman - Arkham Asylum GotY | 5.1 GB | 13 min 08 s | 11 min 24 s | **1.2×** | 1.0.5 |
+| One More Night | 9.6 GB | 6 min 00 s | 4 min 51 s | **1.2×** | 1.0.9 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
 | Unravel Two | 3.6 GB | 3 min 21 s | 2 min 48 s | **1.2×** | 1.0.7 |
@@ -135,7 +136,6 @@
 | Mortal Shell II | 52.3 GB | – | – | – | |
 | Ghost of Tsushima DIRECTOR'S CUT | 31.2 GB | – | – | – | |
 | CONTROL Resonant | 59.8 GB | – | – | – | |
-| One More Night | 8.9 GB | – | – | – | |
 | The Witcher 3: Wild Hunt (Remastered) | 37.3 GB | – | – | – | |
 | Call of Duty: Modern Warfare (2019) | 70.5 GB | – | – | – | |
 | Call of Duty: Modern Warfare III | 38.7 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 120 measured** | | **728 min 16 s** | **421 min 48 s** | **1.7×** | |
+| **All 121 measured** | | **734 min 16 s** | **426 min 38 s** | **1.7×** | |
