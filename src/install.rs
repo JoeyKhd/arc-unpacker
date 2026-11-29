@@ -1090,10 +1090,10 @@ struct ScriptRunner<'a> {
     /// Stand-ins for repack tools we know exactly (src/tools.rs): the stand-in program, the
     /// list of stand-ins and where the originals go. None: disabled or not found.
     standins: Option<(PathBuf, PathBuf, PathBuf)>,
-    /// Tool steps running beside the next steps (see `overlap_paths`), and which programs
+    /// Tool steps running beside the next steps (see `step_touches`), and which programs
     /// qualify, by path.
     overlapped: Vec<Overlapped>,
-    safe_tools: HashMap<PathBuf, Option<usize>>,
+    safe_tools: HashMap<PathBuf, Option<ToolKind>>,
     /// Game files RTPatch steps couldn't find on this PC, as they were before (see
     /// `note_unpatchable`).
     unpatched: crate::rtpatch::Unpatched,
@@ -1107,8 +1107,8 @@ struct Overlapped {
     child: std::process::Child,
     cpu: Option<crate::perf::CpuJob>,
     started: std::time::Instant,
-    /// The files and folders its command line names (see `path_key`).
-    paths: Vec<String>,
+    /// The files and folders it touches (see `step_touches`).
+    touches: Touches,
 }
 
 /// How long programs the script started without waiting may run on after the script ended.
@@ -1284,9 +1284,92 @@ fn path_key(p: &Path) -> Option<String> {
     Some(out.to_string_lossy().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_string())
 }
 
-/// Whether two steps' paths meet: the same file, or one inside the other's folder.
-fn paths_overlap(a: &[String], b: &[String]) -> bool {
-    a.iter().any(|x| b.iter().any(|y| x == y || x.starts_with(&format!("{y}\\")) || y.starts_with(&format!("{x}\\"))))
+/// Whether two `path_key`s meet: the same file, or one inside the other's folder.
+fn meets(x: &str, y: &str) -> bool {
+    let inside = |a: &str, b: &str| a.len() > b.len() && a.starts_with(b) && a.as_bytes()[b.len()] == b'\\';
+    x == y || inside(x, y) || inside(y, x)
+}
+
+/// What a step running beside others touches (see `step_touches`), as `path_key`s.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Touches {
+    /// Files and folders it may create, change or delete (or only read: its command line
+    /// doesn't say which).
+    writes: Vec<String>,
+    /// Files it only reads: its program. Steps that only read the same file run at once.
+    reads: Vec<String>,
+}
+
+impl Touches {
+    /// What keeps this step and `other` from running at the same time, if anything: a file or
+    /// folder one of them changes and the other touches.
+    fn conflict(&self, other: &Touches) -> Option<String> {
+        let changed = |a: &Touches, b: &Touches| {
+            a.writes.iter().find_map(|x| b.writes.iter().chain(&b.reads).find(|y| meets(x, y)).map(|y| if x.len() >= y.len() { x.clone() } else { y.clone() }))
+        };
+        changed(self, other).or_else(|| changed(other, self))
+    }
+}
+
+/// How a program touches files, for running its steps beside others (see `step_touches`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolKind {
+    /// Only the files its command line names, after this many leading mode words (raw2hif's
+    /// `d9`; see `tools::named_files_tool`).
+    Named(usize),
+}
+
+/// `path_key`, or why the path can't be compared.
+fn touch_key(p: &Path) -> Result<String, String> {
+    path_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))
+}
+
+/// The files and folders a waiting Exec step touches, if it may run beside the next steps:
+/// `cmd /C` with a chain of `&&` commands, each one a tool that touches only the files its
+/// command line names (`kind`) or a plain del/move/copy/ren/rd/md, with no wildcards,
+/// redirection, pipes or variables. Err says why not. ISExec and Exec report success once a
+/// program has run, whatever its exit code (arc-unpack's Exec gives ResultCode 0), so the
+/// script can't tell whether it waited: running such steps side by side only changes when they
+/// finish. FS17 runs 217 raw2hif steps in a row, one core each.
+fn step_touches(program: &Path, args: &str, dir: &Path, kind: &mut dyn FnMut(&Path) -> Option<ToolKind>) -> Result<Touches, String> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let unknown = |p: &Path| format!("{} isn't known to touch only the files it is given", name(p));
+    if !name(program).eq_ignore_ascii_case("cmd.exe") {
+        return Err(unknown(program));
+    }
+    let rest = args.trim_start();
+    let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c ")).ok_or("cmd without /C")?.trim();
+    if line.is_empty() || line.contains(['|', '<', '>', '%', '^', '(', ')', '*', '?', '!']) {
+        return Err("a cmd line with |<>%^()*?! in it".into());
+    }
+    let mut t = Touches::default();
+    for seg in split_and_and(line).ok_or("a cmd line with a lone &")? {
+        let words = cmd_words(seg);
+        let (cmd, rest) = words.split_first().ok_or("an empty command")?;
+        const BUILTINS: [&str; 10] = ["del", "erase", "move", "copy", "ren", "rename", "rd", "rmdir", "md", "mkdir"];
+        let mut skip = 0;
+        if !BUILTINS.contains(&cmd.to_ascii_lowercase().as_str()) {
+            let tool = resolve_in(dir, cmd);
+            let Some(ToolKind::Named(k)) = kind(&tool) else { return Err(unknown(&tool)) };
+            skip = k;
+            // Its program is only read: steps of the same tool run at once (FS17's nz.exe step
+            // 124 waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or
+            // deletes the program still meets it.
+            t.reads.push(touch_key(&tool)?);
+        }
+        // Every other word that isn't a switch counts as a file or folder: a folder can be
+        // named "04" (Sleeping Dogs' `rd /q /s 04`).
+        for w in rest.iter().skip(skip) {
+            let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
+            if switch || w.eq_ignore_ascii_case("nul") {
+                continue;
+            }
+            for part in w.split('+').filter(|p| !p.is_empty()) {
+                t.writes.push(touch_key(&resolve_in(dir, part))?);
+            }
+        }
+    }
+    Ok(t)
 }
 
 /// The words of a command line, quotes removed ("a b" c -> [a b, c]).
@@ -1894,7 +1977,7 @@ impl ScriptRunner<'_> {
     /// Before a step that runs RTPatch's applier: the game files its patch names that it can't
     /// find on this PC (see `rtpatch`), with their MD5s now, so that the final check can tell
     /// them from damaged files: a file it lists is explained there only if it is still exactly
-    /// as it is now. (Steps that run beside others never run it: see `overlap_paths`.)
+    /// as it is now. (Steps that run beside others never run it: see `step_touches`.)
     fn note_unpatchable(&mut self, program: &Path, args: &str, dir: &Path) {
         let Some((tool, patch)) = rtpatch_step(program, args, dir, crate::rtpatch::is_applier) else { return };
         let oem = crate::rtpatch::oem_code_page();
@@ -1977,68 +2060,29 @@ impl ScriptRunner<'_> {
         }
     }
 
-    /// The files and folders a waiting Exec step touches, if it may run beside the next steps:
-    /// `cmd /C` with a chain of `&&` commands, each one a tool that touches only the files its
-    /// command line names (`tools::named_files_tool`) or a plain del/move/copy/ren/rd/md,
-    /// with no wildcards, redirection, pipes or variables, and nothing that can change a codec
-    /// config. ISExec and Exec report success once a program has run, whatever its exit code
-    /// (arc-unpack's Exec gives ResultCode 0), so the script can't tell whether it waited:
-    /// running such steps side by side only changes when they finish. FS17 runs 217 raw2hif
-    /// steps in a row, one core each. Every other step runs alone, after those in flight.
-    fn overlap_paths(&mut self, program: &Path, args: &str, dir: &Path) -> Option<Vec<String>> {
-        if std::env::var_os("ARC_UNPACK_NO_OVERLAP").is_some() || !program.file_name().is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe")) {
-            return None;
-        }
-        let rest = args.trim_start();
-        let line = rest.strip_prefix("/C ").or_else(|| rest.strip_prefix("/c "))?.trim();
-        if line.is_empty() || line.contains(['|', '<', '>', '%', '^', '(', ')', '*', '?', '!']) {
-            return None;
+    /// What a waiting Exec step touches, if it may run beside the next steps (`step_touches`),
+    /// and nothing that can change a codec config. Err says why it runs alone, after the steps
+    /// in flight.
+    fn overlap_touches(&mut self, program: &Path, args: &str, dir: &Path) -> Result<Touches, String> {
+        if std::env::var_os("ARC_UNPACK_NO_OVERLAP").is_some() {
+            return Err("ARC_UNPACK_NO_OVERLAP is set".into());
         }
         let (now, after) = self.config_changes(program, args, dir);
         if !now.is_empty() || !after.is_empty() {
-            return None;
+            return Err("it may change a codec config".into());
         }
         let map = self.standins.as_ref().map(|s| s.1.clone());
-        let mut paths = Vec::new();
-        for seg in split_and_and(line)? {
-            let words = cmd_words(seg);
-            let (cmd, rest) = words.split_first()?;
-            const BUILTINS: [&str; 10] = ["del", "erase", "move", "copy", "ren", "rename", "rd", "rmdir", "md", "mkdir"];
-            let mut skip = 0;
-            if !BUILTINS.contains(&cmd.to_ascii_lowercase().as_str()) {
-                let tool = resolve_in(dir, cmd);
-                let known = match self.safe_tools.get(&tool) {
-                    Some(&k) => k,
-                    None => {
-                        let k = crate::tools::named_files_tool(&tool, map.as_deref());
-                        self.safe_tools.insert(tool.clone(), k);
-                        k
-                    }
-                };
-                skip = known?;
-                // (Another step deleting or replacing the tool meanwhile would meet it here.)
-                paths.push(path_key(&tool)?);
-            }
-            // Every other word that isn't a switch counts as a file or folder: a folder can be
-            // named "04" (Sleeping Dogs' `rd /q /s 04`).
-            for w in rest.iter().skip(skip) {
-                let switch = w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
-                if switch || w.eq_ignore_ascii_case("nul") {
-                    continue;
-                }
-                for part in w.split('+').filter(|p| !p.is_empty()) {
-                    paths.push(path_key(&resolve_in(dir, part))?);
-                }
-            }
-        }
-        Some(paths)
+        let known = &mut self.safe_tools;
+        step_touches(program, args, dir, &mut |tool: &Path| {
+            *known.entry(tool.to_path_buf()).or_insert_with(|| crate::tools::named_files_tool(tool, map.as_deref()).map(ToolKind::Named))
+        })
     }
 
-    /// Starts a step that runs beside the next ones, once no step in flight shares a file or
-    /// folder with it and fewer than one per CPU are running.
-    fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, paths: Vec<String>) -> Result<()> {
+    /// Starts a step that runs beside the next ones, once no step in flight changes what it
+    /// touches or touches what it changes, and fewer than one per CPU are running.
+    fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
         let limit = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-        self.wait_overlapped(|r| r.overlapped.len() < limit && r.overlapped.iter().all(|o| !paths_overlap(&o.paths, &paths)))?;
+        self.wait_overlapped(|r| r.overlapped.len() < limit && r.overlapped.iter().all(|o| o.touches.conflict(&touches).is_none()))?;
         let child = self.spawn(program, args, dir)?;
         let cpu = crate::perf::CpuJob::track(&child);
         self.overlapped.push(Overlapped {
@@ -2048,7 +2092,7 @@ impl ScriptRunner<'_> {
             child,
             cpu,
             started: std::time::Instant::now(),
-            paths,
+            touches,
         });
         Ok(())
     }
@@ -2217,9 +2261,9 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
             self.substitute_tools();
         }
         if let Step::Exec { program, args, dir, wait: true } = step
-            && let Some(paths) = self.overlap_paths(program, args, dir)
+            && let Ok(touches) = self.overlap_touches(program, args, dir)
         {
-            self.start_overlapped(program, args, dir, paths)?;
+            self.start_overlapped(program, args, dir, touches)?;
             events::info(self.sink, format!("step {}: {step} (runs beside the next steps)", self.n));
             self.start_prefetches();
             return Ok(true);
@@ -3061,9 +3105,51 @@ mod tests {
         assert_eq!(split_and_and("a & b"), None, "a lone & is not a chain");
         assert_eq!(split_and_and("a&&"), None);
         assert_eq!(path_key(Path::new(r"C:\Games\X\..\Y\File.TXT\")).as_deref(), Some(r"c:\games\y\file.txt"));
-        let a = vec![r"c:\g\inner_".to_string()];
-        assert!(paths_overlap(&a, &[r"c:\g\inner_\00000137.raw".to_string()]), "a file inside a folder another step removes");
-        assert!(paths_overlap(&a, &[r"c:\g\inner_".to_string()]));
-        assert!(!paths_overlap(&a, &[r"c:\g\inner_2".to_string(), r"c:\g\inner".to_string()]));
+        let a = r"c:\g\inner_";
+        assert!(meets(a, r"c:\g\inner_\00000137.raw"), "a file inside a folder another step removes");
+        assert!(meets(r"c:\g\inner_\00000137.raw", a));
+        assert!(meets(a, r"c:\g\inner_"));
+        assert!(!meets(a, r"c:\g\inner_2") && !meets(a, r"c:\g\inner"));
+    }
+
+    /// The tool kinds of the overlap tests: nz.exe (raw2hif, one mode word) and x.exe (xdelta3)
+    /// in `C:\Run\tmp`.
+    fn test_kind(tool: &Path) -> Option<ToolKind> {
+        match tool.to_string_lossy().to_ascii_lowercase().as_str() {
+            r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1)),
+            r"c:\run\tmp\x.exe" => Some(ToolKind::Named(0)),
+            _ => None,
+        }
+    }
+
+    fn touches(program: &str, args: &str, dir: &str) -> Result<Touches, String> {
+        step_touches(Path::new(program), args, Path::new(dir), &mut test_kind)
+    }
+
+    const CMD: &str = r"C:\Windows\system32\cmd.exe";
+
+    #[test]
+    fn steps_of_one_tool_run_at_once() {
+        // FS17's steps 123 and 124: nz.exe is only read, so they don't meet.
+        let dir = r"C:\ab\2-a\inner_";
+        let a = touches(CMD, r" /C C:\Run\tmp\nz.exe d9 000000C3.unp 000000C3.hif9 000000C3.raw&&del 000000C3.unp", dir).unwrap();
+        let b = touches(CMD, r" /C C:\Run\tmp\nz.exe d9 000000C4.unp 000000C4.hif9 000000C4.raw&&del 000000C4.unp", dir).unwrap();
+        assert_eq!(a.reads, [r"c:\run\tmp\nz.exe"]);
+        assert_eq!(a.writes, [r"c:\ab\2-a\inner_\000000c3.unp", r"c:\ab\2-a\inner_\000000c3.hif9", r"c:\ab\2-a\inner_\000000c3.raw", r"c:\ab\2-a\inner_\000000c3.unp"]);
+        assert_eq!(a.conflict(&b), None);
+        // A step that deletes or replaces the program meets every step that runs it, and one
+        // that removes the folder meets every step inside it.
+        let del = touches(CMD, r" /C del C:\Run\tmp\nz.exe", dir).unwrap();
+        assert_eq!(a.conflict(&del).as_deref(), Some(r"c:\run\tmp\nz.exe"));
+        assert_eq!(del.conflict(&b).as_deref(), Some(r"c:\run\tmp\nz.exe"));
+        let rd = touches(CMD, r" /C rd /q /s C:\Run\tmp", dir).unwrap();
+        assert!(rd.conflict(&a).is_some());
+        let rd = touches(CMD, r" /C rd /q /s inner_", r"C:\ab\2-a").unwrap();
+        assert_eq!(rd.conflict(&a).as_deref(), Some(r"c:\ab\2-a\inner_\000000c3.unp"));
+        // Steps naming the same file still meet.
+        let c = touches(CMD, r" /C C:\Run\tmp\nz.exe d9 000000C3.unp x.hif9 y.raw", dir).unwrap();
+        assert_eq!(a.conflict(&c).as_deref(), Some(r"c:\ab\2-a\inner_\000000c3.unp"));
+        // A program not known to touch only its named files never runs beside others.
+        assert_eq!(touches(CMD, r" /C C:\Run\tmp\x3.exe a.x3", dir).unwrap_err(), "x3.exe isn't known to touch only the files it is given");
     }
 }

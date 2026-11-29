@@ -77,7 +77,7 @@ impl Role {
     }
 
     /// Whether its job touches only the files its command line names, so that steps running it
-    /// may run beside each other (install.rs `overlap_paths`). Not FreeArc's unarc (it writes an
+    /// may run beside each other (install.rs `step_touches`). Not FreeArc's unarc (it writes an
     /// archive's files), run.exe (it runs a whole list) or x5n (it patches a folder).
     pub fn touches_only_named_files(self) -> bool {
         matches!(self, Role::Xor | Role::Lz4Cli194 | Role::X2n | Role::FgpackSegLzma | Role::DelzoRestore)
@@ -114,13 +114,21 @@ const KNOWN: &[(u64, &str, Role)] = &[
 ];
 
 /// Repack tools that touch only the files named on their command line: no fixed-name temp
-/// files, no other files read or written. Steps that run them can run beside each other when
-/// they share no file (see install.rs, `overlap_paths`). The stand-ins above qualify too.
+/// files, no other files read or written, nothing that makes a second copy wait or fail (no
+/// named mutex or other single-instance object). Steps that run them can run beside each
+/// other, two copies of one tool included, when they share no file (see install.rs,
+/// `step_touches`). The stand-ins above qualify too (their piece files are named after the
+/// step's own files, and their disk and CPU bookkeeping is machine-wide for that reason).
+/// Checked with dumpbin /imports and a strings scan of each build:
 /// - raw2hif (FitGirl's reflate tool, also shipped as nz.exe): `raw2hif d9 X.unp X.hif9 X.raw`;
-///   no temp-file or GetTempPath imports.
-/// - hpatchz 2.5.3 (x5.exe; HDiffPatch, open source): `x5 old diff new`.
-/// - xdelta3 3.0.8 / 3.0.11 (x.exe; open source): `x -f -d -s src delta out`.
-/// - oggvorbis2fsb5 (fsb.exe; open source): `fsb in out`.
+///   no temp-file or GetTempPath imports. CreateFileA, ReadFile, WriteFile and threads are all
+///   it uses, and it holds no file name of its own.
+/// - hpatchz 2.5.3 (x5.exe, both builds; HDiffPatch, open source): `x5 old diff new`.
+///   CreateFileA/W only, no temp names.
+/// - xdelta3 3.0.8 / 3.0.11 (x.exe; open source): `x -f -d -s src delta out`. Its DeleteFileW,
+///   _unlink and system and its /tmp/xdtest.<pid>.* names belong to its `test` command.
+/// - oggvorbis2fsb5 (fsb.exe, both builds; open source): `fsb in out`. fopen only; the MCF
+///   runtime's named object in the 331,264 B build carries the process id.
 /// - Not RTPatch's x3.exe (Unravel Two): the files it patches are named only inside its patch
 ///   file, and a target another step holds open becomes a reboot-pending rename (MoveFileEx
 ///   DELAY_UNTIL_REBOOT) with the new file missing. (Its CPU pinning is only the MSVC CRT's FDIV
@@ -128,8 +136,11 @@ const KNOWN: &[(u64, &str, Role)] = &[
 /// - Farming Simulator 22's .NET shapes tool (fgpack.exe, 24,576 B; reverse-engineered:
 ///   File.Open(in), File.Create(out), a keystream XOR): `fgpack in out`.
 /// - LZMA SDK 15.12 and 19.00 lzma.exe (LzmaAlone, open source; Kerbal Space Program's and
-///   RimWorld's fgpack.exe / fgpack2.exe; CreateFileW is their only file import):
-///   `lzma e -d19 ... in out`.
+///   RimWorld's fgpack.exe / fgpack2.exe; CreateFileW is their only file import, their events
+///   and semaphores are unnamed): `lzma e -d19 ... in out`.
+/// (FitGirl's own installers run many copies of the lzma tools, of xdelta3 3.0.11 and of FS22's
+/// fgpack at once: their run.exe lists, one line per file, N at a time: 0 = one per CPU for
+/// Kerbal Space Program and RimWorld, 4 for FS22.)
 /// (size, SHA-256, how many leading arguments are mode words, not files)
 const OVERLAP_SAFE: &[(u64, &str, usize)] = &[
     (74240, "c6ae9b328578ee6b43021b6ec90fbaf152c7cdba0085fda72ab51b9259a5b361", 1),

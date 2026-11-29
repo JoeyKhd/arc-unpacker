@@ -585,7 +585,7 @@ impl Host for InnoHost<'_> {
                 _ => None,
             });
         }
-        // Tool steps may run beside the next steps (install.rs, `overlap_paths`): anything that
+        // Tool steps may run beside the next steps (install.rs, `step_touches`): anything that
         // looks at or changes files first waits for them. Exec steps decide that themselves.
         const PURE: &[&str] = &[
             "EXPANDCONSTANT", "ISCOMPONENTSELECTED", "ISTASKSELECTED", "WIZARDSILENT", "ADDQUOTES", "REMOVEQUOTES",
