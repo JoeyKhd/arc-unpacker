@@ -46,6 +46,7 @@
 | Outer Wilds | 2.5 GB | 2 min 01 s | 46 s | **2.6×** | 1.0.7 |
 | Transport Fever 3 | 20.7 GB | 6 min 31 s | 2 min 32 s | **2.6×** | 1.0.7 |
 | Dice Hoarder | 1.5 GB | 2 min 04 s | 48 s | **2.5×** | 1.0.7 |
+| Farming Simulator 17 | 3.5 GB | 5 min 33 s | 2 min 11 s | **2.5×** | 1.0.12-dev |
 | Halls of Torment | 0.9 GB | 34 s | 14 s | **2.5×** | 1.0.7 |
 | Stardew Valley | 0.4 GB | 36 s | 15 s | **2.5×** | 1.0.7 |
 | Ticket to Ride | 0.7 GB | 45 s | 18 s | **2.5×** | 1.0.7 |
@@ -53,7 +54,6 @@
 | Farming Simulator 22 | 20.7 GB | 8 min 40 s | 3 min 37 s | **2.4×** | 1.0.7 |
 | Mad Max | 4.0 GB | 7 min 11 s | 2 min 59 s | **2.4×** | 1.0.7 |
 | Persona 3 Reload | 12.3 GB | 3 min 38 s | 1 min 31 s | **2.4×** | 1.0.7 |
-| Farming Simulator 17 | 3.5 GB | 5 min 33 s | 2 min 23 s | **2.3×** | 1.0.7 |
 | GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 01 s | **2.3×** | 1.0.7 |
 | over the hill | 2.1 GB | 3 min 35 s | 1 min 35 s | **2.3×** | 1.0.7 |
 | Silver Pines | 2.1 GB | 2 min 28 s | 1 min 04 s | **2.3×** | 1.0.7 |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 129 measured** | | **835 min 00 s** | **484 min 29 s** | **1.7×** | |
+| **All 129 measured** | | **835 min 00 s** | **484 min 16 s** | **1.7×** | |
