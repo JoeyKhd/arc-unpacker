@@ -1586,8 +1586,12 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
     };
     // Its program is only read: steps of the same tool run at once (FS17's nz.exe step 124
     // waited for step 123, 15.5 s, only for sharing nz.exe). A step that changes or deletes
-    // the program still meets it.
-    t.reads.push(touch_key(tool)?);
+    // the program still meets it. It is settled too: it was told by its file just now, so a
+    // step in flight that may still replace it (`copy /y x_new.exe x.exe`) sends this one to
+    // run alone, told again after them (this step would run the new program).
+    let key = touch_key(tool)?;
+    t.reads.push(key.clone());
+    t.settled.push(key);
     // Every other word that isn't a switch counts as a file it changes, as the tool sees it:
     // the whole word (a tool doesn't split `a+b.dat`).
     for w in args.get(skip..).unwrap_or_default() {
@@ -1619,7 +1623,10 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     let map = with(".map");
     let bytes = std::fs::read(&map).map_err(|e| format!("reading {}: {e}", map.display()))?;
     let names = crate::tools::builder_map_names(&bytes).ok_or_else(|| format!("{} isn't a map builder.exe reads as such", map.display()))?;
-    t.reads.push(touch_key(tool)?);
+    // (Its program is read and settled as any tool's: see `tool_touches`.)
+    let key = touch_key(tool)?;
+    t.reads.push(key.clone());
+    t.settled.push(key);
     t.writes.push(touch_key(&out)?);
     t.settled.push(touch_key(&map)?);
     t.reads.push(touch_key(&map)?);
@@ -3504,7 +3511,7 @@ mod tests {
         let key = |rel: &str| path_key(&dir.join(rel)).unwrap();
         assert!(s278.reads.contains(&key(r"249\FAAN_chunk\.84.dat")) && s278.reads.contains(&key(r"031\shared.dat")));
         assert!(s278.reads.contains(&key("278.asr.map")) && s278.reads.contains(&key("278.asr.sml")));
-        assert_eq!(s278.settled, [key("278.asr.map")]);
+        assert_eq!(s278.settled, [r"c:\run\tmp\_redist\builder.exe".to_string(), key("278.asr.map")]);
         assert!(s278.writes.contains(&key("278.asr")));
         // Two builders reading the same file run at once; the step that deletes a folder
         // whose files an earlier builder reads waits for it.
@@ -3679,6 +3686,14 @@ mod tests {
         assert_eq!(del.conflict(&b).as_deref(), Some(r"c:\run\tmp\nz.exe"));
         let rd = touches(CMD, r" /C rd /q /s C:\Run\tmp", dir).unwrap();
         assert!(rd.conflict(&a).is_some());
+        // The program was told by its file now: while a step in flight may still replace it,
+        // a step running it runs alone (then it is told again), directly or through cmd.
+        let replace = touches(CMD, r" /C copy /y C:\Run\tmp\nz_new.exe C:\Run\tmp\nz.exe", dir).unwrap();
+        assert_eq!(a.settled, [r"c:\run\tmp\nz.exe"]);
+        assert_eq!(settled_beside(&a, [(122, &replace)]).unwrap_err(), "step 122 may still change nz.exe, which tells what this step touches");
+        let direct = touches(r"C:\Run\tmp\nz.exe", " d9 a.unp a.hif9 a.raw", dir).unwrap();
+        assert!(settled_beside(&direct, [(122, &replace)]).is_err());
+        assert_eq!(settled_beside(&a, [(123, &b)]), Ok(()), "another step of the same tool");
         let rd = touches(CMD, r" /C rd /q /s inner_", r"C:\ab\2-a").unwrap();
         assert_eq!(rd.conflict(&a).as_deref(), Some(r"c:\ab\2-a\inner_\000000c3.unp"));
         // Steps naming the same file still meet.
