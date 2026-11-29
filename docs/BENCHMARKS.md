@@ -28,6 +28,7 @@
 | Mr. Prepper | 2.2 GB | 1 min 39 s | 32 s | **3.1×** | 1.0.7 |
 | Slime Rancher 2 | 1.7 GB | 2 min 29 s | 48 s | **3.1×** | 1.0.7 |
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
+| BLACKWOOD | 6.6 GB | 2 min 43 s | 55 s | **3.0×** | 1.0.10 |
 | Crysis 3 Remastered | 12.5 GB | 5 min 37 s | 1 min 56 s | **2.9×** | 1.0.7 |
 | Cities - Skylines | 7.6 GB | 3 min 51 s | 1 min 23 s | **2.8×** | 1.0.7 |
 | Neighbours Back From Hell | 0.7 GB | 33 s | 12 s | **2.8×** | 1.0.7 |
@@ -162,7 +163,6 @@
 | Forza Horizon 3 | 27.0 GB | – | – | – | |
 | Forza Horizon 5 | 73.5 GB | – | – | – | |
 | The Last of Us: Part II | 48.6 GB | – | – | – | |
-| BLACKWOOD | 6.1 GB | – | – | – | |
 | Forza Horizon 4 | 45.3 GB | – | – | – | |
 | Mortal Kombat 1: Khaos Reigns Kollection | 93.7 GB | – | – | – | |
 | Assassin's Creed IV: Black Flag (Jackdaw Edition) | 4.9 GB | – | – | – | |
@@ -211,4 +211,4 @@
 | Clair Obscur: Expedition 33 | 33.3 GB | – | – | – | |
 | TEKKEN 7 | 15.3 GB | – | – | – | |
 | REPLACED | 1.7 GB | – | – | – | |
-| **All 122 measured** | | **740 min 38 s** | **424 min 30 s** | **1.7×** | |
+| **All 123 measured** | | **743 min 21 s** | **425 min 24 s** | **1.7×** | |
