@@ -45,6 +45,9 @@ pub struct Options {
     /// Set once this run has picked its first job (or has none): lets a caller start several
     /// runs in a chosen order, each getting its memory-heavy slot before the next asks.
     pub first_job_started: Option<Arc<AtomicBool>>,
+    /// Told about every file written in full (src/publish.rs): `out_dir` is then a staging
+    /// folder, and it moves the files on in the archive's order.
+    pub publish: Option<Arc<crate::publish::Publisher>>,
 }
 
 /// Expected MD5 of one installed file.
@@ -915,7 +918,7 @@ fn run_block(archive: &Archive, block: &DataBlock, cfg: &Config, opts: &Options,
     };
 
     let entries = &archive.entries[block.entries()];
-    let split = split(output, entries, opts, archive.checksum);
+    let split = split(output, entries, block.first_entry, opts, archive.checksum);
     done.store(true, Ordering::Relaxed);
     let _ = watchdog.join();
     if split.is_err() {
@@ -1188,6 +1191,8 @@ fn codec_report(reg: &Registry) -> Vec<CodecCpu> {
 struct FileJob {
     path: PathBuf,
     rel: String,
+    /// Its index in the archive's entries.
+    index: usize,
     size: u64,
     mtime: u32,
     crc: u32,
@@ -1197,7 +1202,8 @@ struct FileJob {
 /// Cuts the decoded stream into files. In extract mode, files go to a pool of writer threads
 /// (file creation/close is the slow part on Windows, so it pays to overlap it); in test mode
 /// CRCs are checked inline.
-fn split(mut stream: Stream, entries: &[Entry], opts: &Options, checksum: Checksum) -> Result<BlockResult> {
+/// `first`: the index of `entries[0]` in the archive's entries.
+fn split(mut stream: Stream, entries: &[Entry], first: usize, opts: &Options, checksum: Checksum) -> Result<BlockResult> {
     let verify = checksum.verifies();
     let mut problems = Vec::new();
     let mut files_ok = 0u64;
@@ -1250,6 +1256,9 @@ fn split(mut stream: Stream, entries: &[Entry], opts: &Options, checksum: Checks
                     match write_file(&job, overwrite, checksum, expected_md5(opts, &job.rel)) {
                         Ok(()) => {
                             ok_counter.fetch_add(1, Ordering::Relaxed);
+                            if let Some(p) = &opts.publish {
+                                p.file_done(job.index);
+                            }
                         }
                         Err(e) => {
                             // Keep draining so the splitter never blocks on a dead file.
@@ -1261,7 +1270,7 @@ fn split(mut stream: Stream, entries: &[Entry], opts: &Options, checksum: Checks
             });
         }
         drop(job_rx);
-        let r = feed_files(&mut stream, entries, out_dir, &job_tx);
+        let r = feed_files(&mut stream, entries, first, out_dir, &job_tx);
         drop(job_tx);
         r
     });
@@ -1278,12 +1287,12 @@ fn split(mut stream: Stream, entries: &[Entry], opts: &Options, checksum: Checks
     Ok(BlockResult { files_ok, files_unverified, problems, codecs: Vec::new() })
 }
 
-fn feed_files(stream: &mut Stream, entries: &[Entry], out_dir: &Path, job_tx: &Sender<FileJob>) -> Result<()> {
-    for e in entries.iter().filter(|e| !e.is_dir) {
+fn feed_files(stream: &mut Stream, entries: &[Entry], first: usize, out_dir: &Path, job_tx: &Sender<FileJob>) -> Result<()> {
+    for (i, e) in entries.iter().enumerate().filter(|(_, e)| !e.is_dir) {
         let path = safe_join(out_dir, &e.path)?;
         let (tx, rx) = bounded::<Vec<u8>>(4);
         job_tx
-            .send(FileJob { path, rel: e.path.clone(), size: e.size, mtime: e.mtime, crc: e.crc, chunks: rx })
+            .send(FileJob { path, rel: e.path.clone(), index: first + i, size: e.size, mtime: e.mtime, crc: e.crc, chunks: rx })
             .map_err(|_| anyhow!("writer pool stopped"))?;
         let mut left = e.size;
         while left > 0 {

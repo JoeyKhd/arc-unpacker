@@ -20,6 +20,7 @@ pub mod pipe;
 pub mod setup_script;
 pub mod sevenz;
 pub mod progress;
+pub mod publish;
 pub mod rtpatch;
 pub mod runtimes;
 pub mod stage;

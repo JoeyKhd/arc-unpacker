@@ -437,6 +437,7 @@ fn run_role(
         md5,
         md5_prefix: String::new(),
         first_job_started: None,
+        publish: None,
     };
     std::fs::create_dir_all(&eopts.temp_dir)?;
     extract::run(reopened, cfg, &eopts, sink)
@@ -901,7 +902,6 @@ fn run_scripted(
         changes: HashMap::new(),
         steps_total: plan.map(|p| p.steps.len()).unwrap_or(0),
         backup: parts.only_optional.then(|| target.join(BACKUP_DIR)),
-        deferred: Vec::new(),
         background: Vec::new(),
         tuned: HashSet::new(),
         standins: (std::env::var_os("ARC_UNPACK_NO_TOOL_STANDINS").is_none())
@@ -1064,9 +1064,7 @@ struct ScriptRunner<'a> {
     steps_total: usize,
     /// Adding parts: game files an archive replaces are moved under here first.
     backup: Option<PathBuf>,
-    /// Programs the script started without waiting for them: not started yet, and running (by
-    /// name).
-    deferred: Vec<(PathBuf, String, PathBuf)>,
+    /// Programs the script started without waiting for them, by name.
     background: Vec<(String, std::process::Child)>,
     /// Processes already tuned (see `exec`).
     tuned: HashSet<u32>,
@@ -1116,6 +1114,9 @@ struct Prefetch {
     programs: Option<Vec<PathBuf>>,
     /// The first of them still missing when it was last tried (unpacked by a later step).
     missing: Option<PathBuf>,
+    /// Moves its files in, in the archive's order, while a program started without waiting
+    /// runs (see `take_prefetch`).
+    publish: Option<Arc<crate::publish::Publisher>>,
 }
 
 /// The codec programs an archive's blocks run, given by a path (`xt\xtool.exe`, or absolute).
@@ -1370,6 +1371,7 @@ fn plan_prefetches(plan: &crate::setup_script::Plan, src: &Path, app: &Path, sta
             used: false,
             programs: None,
             missing: None,
+            publish: None,
         });
     }
     out
@@ -1412,6 +1414,7 @@ impl ScriptRunner<'_> {
             md5: prefix.as_ref().and(self.md5.clone()),
             md5_prefix: prefix.unwrap_or_default(),
             first_job_started: None,
+            publish: None,
         }
     }
 
@@ -1453,8 +1456,9 @@ impl ScriptRunner<'_> {
             // unarc.dll can't write a path of 260 characters or more (as with the repack's own
             // installer), and the staging folder is longer than the game folder: an archive that
             // would pass that there is extracted when the script gets to it.
-            if let Ok(a) = Archive::open(&archive)
-                && extract::goes_to_unarc(&a, &cfg)
+            let opened = Archive::open(&archive).ok();
+            if let Some(a) = &opened
+                && extract::goes_to_unarc(a, &cfg)
             {
                 let base = std::path::absolute(&stage).unwrap_or_else(|_| stage.clone()).to_string_lossy().chars().count() + 1;
                 let longest = a.entries.iter().map(|e| e.path.chars().count()).max().unwrap_or(0);
@@ -1470,12 +1474,19 @@ impl ScriptRunner<'_> {
             let mut eopts = self.options(stage.clone(), whole.then_some(out.as_path()), self.prefetch[i].cancel.clone());
             let started = Arc::new(AtomicBool::new(false));
             eopts.first_job_started = Some(started.clone());
+            let publish = opened.as_ref().map(|a| Arc::new(crate::publish::Publisher::new(a, &stage, &out, self.prefetch[i].base.as_deref())));
+            eopts.publish = publish.clone();
+            self.prefetch[i].publish = publish;
             let sink = self.sink.clone();
             events::info(self.sink, format!("{name}: extracting early (the script needs it later)"));
             let handle = std::thread::spawn(move || {
                 std::fs::create_dir_all(&stage)?;
                 std::fs::create_dir_all(&eopts.temp_dir)?;
-                extract::run(vec![Archive::open(&archive)?], &cfg, &eopts, &sink)
+                let a = match opened {
+                    Some(a) => a,
+                    None => Archive::open(&archive)?,
+                };
+                extract::run(vec![a], &cfg, &eopts, &sink)
             });
             // Let it pick its first job (and slot) before the next, smaller one starts.
             let waited = std::time::Instant::now();
@@ -1510,6 +1521,16 @@ impl ScriptRunner<'_> {
             return Ok(None);
         };
         let stage = self.prefetch[i].stage.clone();
+        // A program the script started without waiting may watch for these files: they move in
+        // as they complete, in the archive's order (src/publish.rs). Otherwise all at the end.
+        // (One that has finished already moves in only if it succeeded, as below.)
+        let watched = self.watched();
+        let publish = self.prefetch[i].publish.clone().filter(|_| watched);
+        if let Some(p) = &publish
+            && !handle.is_finished()
+        {
+            p.arm();
+        }
         while !handle.is_finished() {
             if self.opts.cancel.load(Ordering::Relaxed) {
                 self.prefetch[i].cancel.store(true, Ordering::Relaxed);
@@ -1523,8 +1544,15 @@ impl ScriptRunner<'_> {
                     Some(b) => stage.join(b.replace('/', "\\")),
                     None => stage.clone(),
                 };
-                if part.is_dir() {
-                    move_tree(&part, out)?;
+                let moved = match &publish {
+                    // (Then what the archive's entries don't name: none, or what a codec left.)
+                    Some(p) => p.finish().and_then(|()| if part.is_dir() { crate::publish::move_leftovers(&part, out) } else { Ok(()) }),
+                    None if part.is_dir() => move_tree(&part, out),
+                    None => Ok(()),
+                };
+                if let Err(e) = moved {
+                    let _ = std::fs::remove_dir_all(&stage);
+                    return Err(e);
                 }
                 let _ = std::fs::remove_dir_all(&stage);
                 self.merge(s);
@@ -1543,6 +1571,11 @@ impl ScriptRunner<'_> {
                 // A codec that made no progress for the whole stall timeout would hang the same
                 // way again: don't make the user wait for it twice.
                 if why.contains("no progress for") {
+                    bail!("{}: {why}", archive.display());
+                }
+                // Some of its files are in the game folder already, and the program watching for
+                // them may be changing them: unpacking it again would undo that. (FreeArc stops.)
+                if publish.as_ref().is_some_and(|p| p.moved()) {
                     bail!("{}: {why}", archive.display());
                 }
                 events::warn(self.sink, format!("early extraction of {} failed ({why}); extracting again", archive.display()));
@@ -1574,12 +1607,6 @@ impl ScriptRunner<'_> {
         } else if let Err(e) = self.join_overlapped() {
             self.summary.problems.push(format!("{e:#}"));
         }
-        if !failed
-            && !self.opts.cancel.load(Ordering::Relaxed)
-            && let Err(e) = self.start_deferred()
-        {
-            self.summary.problems.push(format!("{e:#}"));
-        }
         let started = std::time::Instant::now();
         for (name, mut child) in std::mem::take(&mut self.background) {
             loop {
@@ -1600,6 +1627,12 @@ impl ScriptRunner<'_> {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         }
+    }
+
+    /// Is a program the script started without waiting still running? It may be waiting for
+    /// files the archives unpack: they then move in in the archive's order (src/publish.rs).
+    fn watched(&mut self) -> bool {
+        self.background.iter_mut().any(|(_, c)| matches!(c.try_wait(), Ok(None)))
     }
 
     fn merge(&mut self, s: Summary) {
@@ -1640,13 +1673,53 @@ impl ScriptRunner<'_> {
                 self.summary.notes.push(format!("{moved} game files {stem} replaces were moved to {}", dir.display()));
             }
         }
+        // While a program the script started without waiting runs, game files go to a staging
+        // folder next to the game folder and move in one by one, in the archive's order, as
+        // FreeArc writes them (src/publish.rs). unarc.dll writes them in that order itself.
+        // (Only into the game folder: the staging folder is on its drive, so a move is a rename.)
+        let staged = (out == self.app || path_inside(out, &self.app)) && !extract::goes_to_unarc(&a, &cfg) && self.watched();
+        let publish = staged
+            .then(|| {
+                let stage = staging_dir(&self.app).join(format!("step-{}", self.n));
+                let _ = std::fs::remove_dir_all(&stage);
+                match std::fs::create_dir_all(&stage) {
+                    Ok(()) => Some((stage.clone(), Arc::new(crate::publish::Publisher::new(&a, &stage, out, base)))),
+                    Err(e) => {
+                        events::warn(self.sink, format!("can't create {} ({e}): unpacking straight into the game folder", stage.display()));
+                        None
+                    }
+                }
+            })
+            .flatten();
+        if let Some((_, p)) = &publish {
+            p.arm();
+        }
         // A part of the archive: extract everything next to the target, then move that part in.
-        let stage = base.map(|_| out.join(format!(".arc-unpack-part-{}", self.n)));
+        let stage = match &publish {
+            Some((stage, _)) => Some(stage.clone()),
+            None => base.map(|_| out.join(format!(".arc-unpack-part-{}", self.n))),
+        };
         let dest = stage.clone().unwrap_or_else(|| out.to_path_buf());
-        let eopts = self.options(dest, stage.is_none().then_some(out), self.opts.cancel.clone());
+        let mut eopts = self.options(dest, base.is_none().then_some(out), self.opts.cancel.clone());
+        eopts.publish = publish.as_ref().map(|(_, p)| p.clone());
         std::fs::create_dir_all(&eopts.temp_dir)?;
         let s = extract::run(vec![a], &cfg, &eopts, self.sink)?;
-        if let (Some(stage), Some(base)) = (&stage, base) {
+        if let Some((stage, p)) = &publish {
+            // After a failure the rest stays out, so a file there still means the ones before
+            // it are complete.
+            if s.problems.is_empty() && !s.cancelled {
+                let part = match base {
+                    Some(b) => stage.join(b.replace('/', "\\")),
+                    None => stage.clone(),
+                };
+                let moved = p.finish().and_then(|()| if part.is_dir() { crate::publish::move_leftovers(&part, out) } else { Ok(()) });
+                if let Err(e) = moved {
+                    let _ = std::fs::remove_dir_all(stage);
+                    return Err(e);
+                }
+            }
+            let _ = std::fs::remove_dir_all(stage);
+        } else if let (Some(stage), Some(base)) = (&stage, base) {
             let part = stage.join(base.replace('/', "\\"));
             if part.is_dir() {
                 move_tree(&part, out)?;
@@ -1711,11 +1784,18 @@ impl ScriptRunner<'_> {
 
     fn exec(&mut self, program: &Path, args: &str, dir: &Path, wait: bool) -> Result<bool> {
         if !wait {
-            // Started once the archives up to the next other step are fully unpacked: such a
-            // program waits for a file an archive unpacks and then works on the files before
-            // it (007 First Light's w01.bat: chunk0_t.fgpack, then chunk0_b.fgpack). FreeArc
-            // writes them in order; the parallel extraction here doesn't.
-            self.deferred.push((program.to_path_buf(), args.to_string(), dir.to_path_buf()));
+            // Started now, as Setup does: it works on beside the next steps. Such a program
+            // waits for a file an archive unpacks and then works on the files before it (GTA V's
+            // build03.bat: z02.rpf, then z01.rpf; 007 First Light's w01.bat): while it runs,
+            // archives move into the game folder in their own order (`watched`).
+            // (It counts as changing configs at once: archives waiting for that start now.)
+            let (now, after) = self.config_changes(program, args, dir);
+            self.count_changes(now);
+            self.count_changes(after);
+            self.note_unpatchable(program, args, dir);
+            let child = self.spawn(program, args, dir)?;
+            let name = program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.background.push((name, child));
             return Ok(true);
         }
         // Archives that only waited for this step to settle their codec config start now, and
@@ -2027,24 +2107,6 @@ impl ScriptRunner<'_> {
         }
     }
 
-    /// Starts the programs the script started without waiting (see `exec`).
-    fn start_deferred(&mut self) -> Result<()> {
-        if !self.deferred.is_empty() {
-            self.substitute_tools();
-        }
-        for (program, args, dir) in std::mem::take(&mut self.deferred) {
-            // (A program that runs on its own while the script goes on counts at once.)
-            let (now, after) = self.config_changes(&program, &args, &dir);
-            self.count_changes(now);
-            self.count_changes(after);
-            self.note_unpatchable(&program, &args, &dir);
-            let child = self.spawn(&program, &args, &dir)?;
-            let name = program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.background.push((name, child));
-        }
-        Ok(())
-    }
-
     fn spawn(&mut self, program: &Path, args: &str, dir: &Path) -> Result<std::process::Child> {
         let mut cmd;
         let is_batch = program.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
@@ -2102,9 +2164,6 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
         self.n += 1;
         let total = self.steps_total.max(self.n);
         (self.sink)(Event::Step { index: self.n, total, label: step_label(step) });
-        if !matches!(step, Step::Extract { .. }) {
-            self.start_deferred()?;
-        }
         if matches!(step, Step::Exec { .. }) {
             self.substitute_tools();
         }
