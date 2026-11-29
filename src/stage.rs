@@ -467,6 +467,7 @@ impl Read for PackedInput {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.data.read(buf)
     }
+
 }
 
 impl Drop for PackedInput {
@@ -484,6 +485,27 @@ fn decode_block(inner: &[Stage], data: Vec<u8>, size: usize, ctx: &Ctx, buffers:
     s.read_to_end(&mut out).context("decoding a 4x4 block")?;
     ensure!(out.len() == size, "4x4 block decoded to {} bytes, expected {size}", out.len());
     Ok(out)
+}
+
+/// Copies `n` bytes through `buf`, the caller's, kept from record to record and grown to at most
+/// 1 MiB: a fresh 1 MiB buffer per record or chunk was a VirtualAlloc, up to 256 demand-zero page
+/// faults and a VirtualFree each. Only the bytes just read are written, so what an earlier record
+/// left in `buf` never reaches `out`. `what` names the stream for the error if it ends early.
+pub(crate) fn copy_n(input: &mut Stream, out: &mut impl Write, mut n: u64, buf: &mut Vec<u8>, what: &str) -> io::Result<()> {
+    let want = (1usize << 20).min(n.max(1) as usize);
+    if buf.len() < want {
+        buf.resize(want, 0);
+    }
+    while n > 0 {
+        let k = (n as usize).min(buf.len());
+        let got = input.read(&mut buf[..k])?;
+        if got == 0 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, format!("{what} ends {n} bytes short")));
+        }
+        out.write_all(&buf[..got])?;
+        n -= got as u64;
+    }
+    Ok(())
 }
 
 /// Fills `buf`; false at a clean end of stream before the first byte.
@@ -1171,6 +1193,31 @@ pub(crate) fn unique() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reader that hands out at most 3 bytes per read, as a pipe may.
+    struct Trickle(io::Cursor<Vec<u8>>);
+    impl Read for Trickle {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let k = buf.len().min(3);
+            self.0.read(&mut buf[..k])
+        }
+    }
+
+    #[test]
+    fn copy_n_never_writes_what_an_earlier_record_left_in_its_buffer() {
+        let data: Vec<u8> = (0..100u8).collect();
+        let mut input: Stream = Box::new(Trickle(io::Cursor::new(data.clone())));
+        let mut buf = vec![0xAA; 64]; // left over from an earlier, bigger record
+        let mut out = Vec::new();
+        for n in [10u64, 1, 40, 49] {
+            copy_n(&mut input, &mut out, n, &mut buf, "test stream").unwrap();
+            buf.fill(0xEE); // whatever the buffer holds between records must not matter
+        }
+        assert_eq!(out, data);
+        let err = copy_n(&mut input, &mut out, 5, &mut buf, "test stream").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(out, data);
+    }
     use crate::config::{Codec, Config};
 
     #[test]

@@ -22,7 +22,7 @@
 //! record this doesn't know (another type, an end marker, a stream cut short): precomp.inside then
 //! sees exactly what it would have seen, from a record boundary on.
 
-use crate::stage::Stream;
+use crate::stage::{Stream, copy_n};
 use anyhow::{Context, Result, anyhow};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, BufWriter, Read, Write};
@@ -490,26 +490,6 @@ impl Drop for RootGuard {
     }
 }
 
-/// Copies `n` bytes through `buf`, the caller's, kept from record to record and grown to at most
-/// 1 MiB: a fresh 1 MiB buffer per record was a VirtualAlloc, up to 256 demand-zero page faults
-/// and a VirtualFree each.
-fn copy_n(input: &mut Stream, out: &mut impl Write, mut n: u64, buf: &mut Vec<u8>) -> io::Result<()> {
-    let want = (1usize << 20).min(n.max(1) as usize);
-    if buf.len() < want {
-        buf.resize(want, 0);
-    }
-    while n > 0 {
-        let k = (n as usize).min(buf.len());
-        let got = input.read(&mut buf[..k])?;
-        if got == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the precomp stream ends inside a record"));
-        }
-        out.write_all(&buf[..got])?;
-        n -= got as u64;
-    }
-    Ok(())
-}
-
 /// Restores `rest` (the records after `header`) with up to `workers` precomp processes started
 /// by `spawn`, in parts under a new folder in `temp_dir`; `single` is precomp.inside, for what
 /// those can't do. `aborted` is the block's stop flag; `run_thread` starts the block's threads.
@@ -595,7 +575,7 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
                     let n = left.min(sizes.part.max(1));
                     let Some(dir) = coord.new_dir(root, k)? else { return Ok(()) };
                     let mut w = BufWriter::with_capacity(1 << 20, std::fs::File::create(dir.join("raw.bin"))?);
-                    copy_n(&mut input, &mut w, n, &mut buf)?;
+                    copy_n(&mut input, &mut w, n, &mut buf, "the precomp stream")?;
                     w.flush()?;
                     drop(w);
                     coord.add(k, Part { dir, kind: Kind::Raw, out: n, disk: n, state: State::Done });
@@ -613,7 +593,7 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
                 }
                 let (_, w, len, out, work) = cur.as_mut().unwrap();
                 w.write_all(&bytes)?;
-                copy_n(&mut input, w, h.data, &mut buf)?;
+                copy_n(&mut input, w, h.data, &mut buf, "the precomp stream")?;
                 *len += bytes.len() as u64 + h.data;
                 *out += h.out;
                 // (One record's work files at a time: each goes before the next.)
@@ -862,7 +842,7 @@ mod tests {
             let mut f = Fields { input: &mut input, bytes: Vec::new() };
             match parse(&mut f) {
                 Ok(h) => {
-                    copy_n(&mut input, &mut io::sink(), h.data, &mut buf).unwrap();
+                    copy_n(&mut input, &mut io::sink(), h.data, &mut buf, "the precomp stream").unwrap();
                     got.push((h.out, h.raw));
                 }
                 Err(Stop::End) => break,
