@@ -1319,6 +1319,12 @@ enum ToolKind {
     Named(usize),
 }
 
+/// Step numbers for the log: "step 86", "steps 85, 86".
+fn steps_list(ns: &[usize]) -> String {
+    let list = ns.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    format!("step{} {list}", if ns.len() == 1 { "" } else { "s" })
+}
+
 /// `path_key`, or why the path can't be compared.
 fn touch_key(p: &Path) -> Result<String, String> {
     path_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))
@@ -2082,7 +2088,19 @@ impl ScriptRunner<'_> {
     /// touches or touches what it changes, and fewer than one per CPU are running.
     fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
         let limit = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        // Logged when it had to wait, and for what: the .err then shows what kept steps apart.
+        let blockers: Vec<(usize, String)> = self.overlapped.iter().filter_map(|o| Some((o.n, o.touches.conflict(&touches)?))).collect();
+        let full = self.overlapped.len() >= limit;
+        let waited = std::time::Instant::now();
         self.wait_overlapped(|r| r.overlapped.len() < limit && r.overlapped.iter().all(|o| o.touches.conflict(&touches).is_none()))?;
+        let secs = waited.elapsed().as_secs_f64();
+        if let Some((_, path)) = blockers.first() {
+            let ns: Vec<usize> = blockers.iter().map(|b| b.0).collect();
+            let file = path.rsplit('\\').next().unwrap_or(path);
+            events::info(self.sink, format!("step {} waited {secs:.1}s for {} ({file})", self.n, steps_list(&ns)));
+        } else if full && secs >= 0.1 {
+            events::info(self.sink, format!("step {} waited {secs:.1}s for a free CPU ({limit} steps running)", self.n));
+        }
         let child = self.spawn(program, args, dir)?;
         let cpu = crate::perf::CpuJob::track(&child);
         self.overlapped.push(Overlapped {
@@ -2100,6 +2118,19 @@ impl ScriptRunner<'_> {
     /// Waits for every step in flight.
     fn join_overlapped(&mut self) -> Result<()> {
         self.wait_overlapped(|r| r.overlapped.is_empty())
+    }
+
+    /// Waits for every step in flight before `what` runs alone, and logs it when there were
+    /// any: how long, for which steps, and `why` it couldn't run beside them.
+    fn join_logged(&mut self, what: &str, why: &str) -> Result<()> {
+        if self.overlapped.is_empty() {
+            return Ok(());
+        }
+        let ns: Vec<usize> = self.overlapped.iter().map(|o| o.n).collect();
+        let waited = std::time::Instant::now();
+        self.join_overlapped()?;
+        events::info(self.sink, format!("{what} waited {:.1}s for {} ({why})", waited.elapsed().as_secs_f64(), steps_list(&ns)));
+        Ok(())
     }
 
     /// Reaps (and reports) finished steps in flight until `done` holds, looking after the running
@@ -2260,16 +2291,21 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
         if matches!(step, Step::Exec { .. }) {
             self.substitute_tools();
         }
-        if let Step::Exec { program, args, dir, wait: true } = step
-            && let Ok(touches) = self.overlap_touches(program, args, dir)
-        {
-            self.start_overlapped(program, args, dir, touches)?;
-            events::info(self.sink, format!("step {}: {step} (runs beside the next steps)", self.n));
-            self.start_prefetches();
-            return Ok(true);
-        }
+        let alone = match step {
+            Step::Exec { program, args, dir, wait: true } => match self.overlap_touches(program, args, dir) {
+                Ok(touches) => {
+                    self.start_overlapped(program, args, dir, touches)?;
+                    events::info(self.sink, format!("step {}: {step} (runs beside the next steps)", self.n));
+                    self.start_prefetches();
+                    return Ok(true);
+                }
+                Err(why) => why,
+            },
+            Step::Exec { wait: false, .. } => "the script doesn't wait for it".into(),
+            Step::Extract { .. } | Step::Rar { .. } | Step::SevenZip { .. } => "it unpacks an archive".into(),
+        };
         // Everything else runs alone, after the tool steps still running.
-        self.join_overlapped()?;
+        self.join_logged(&format!("step {}", self.n), &format!("runs alone: {alone}"))?;
         let started = std::time::Instant::now();
         let ok = match step {
             Step::Extract { archive, out, cfg, base } => self.extract(archive, out, cfg, base.as_deref())?,
@@ -2290,7 +2326,7 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
     }
 
     fn barrier(&mut self) -> Result<()> {
-        self.join_overlapped()
+        self.join_logged(&format!("after step {}, the script", self.n), "it looks at files itself")
     }
 }
 
@@ -3151,5 +3187,7 @@ mod tests {
         assert_eq!(a.conflict(&c).as_deref(), Some(r"c:\ab\2-a\inner_\000000c3.unp"));
         // A program not known to touch only its named files never runs beside others.
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x3.exe a.x3", dir).unwrap_err(), "x3.exe isn't known to touch only the files it is given");
+        assert_eq!(steps_list(&[86]), "step 86");
+        assert_eq!(steps_list(&[85, 86]), "steps 85, 86");
     }
 }
