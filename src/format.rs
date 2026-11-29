@@ -331,7 +331,7 @@ fn read_control_block(f: &mut File, cb: &ControlBlock) -> Result<Vec<u8>> {
     match chain.as_slice() {
         [m] if m.name == "storing" => Ok(raw),
         [m] if m.name == "lzma" => {
-            let params = crate::lzma::LzmaParams::from_method(m);
+            let params = crate::lzma::LzmaParams::from_method(m)?;
             let mut out = Vec::with_capacity(cb.origsize as usize);
             crate::lzma::decode(&params, &mut &raw[..], &mut out, Some(cb.origsize))?;
             ensure!(out.len() as u64 == cb.origsize, "control block decoded to wrong size");

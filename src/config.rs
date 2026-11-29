@@ -188,7 +188,7 @@ impl Config {
         } else {
             match m.name.as_str() {
                 "storing" => Codec::Storing,
-                "lzma" => Codec::Lzma(LzmaParams::from_method(&m)),
+                "lzma" => Codec::Lzma(LzmaParams::from_method(&m)?),
                 "4x4" => {
                     // FreeArc (C_4x4.cpp parse_4x4): 4x4's own options start with a digit or have
                     // one second ("b16mb", "t4", "16mb"); the first other one starts the inner method.
