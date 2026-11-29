@@ -22,7 +22,7 @@ png = "0.18"
 raw-window-handle = "0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 sha1_smol = "1.0.1"
-sha2 = "0.10"
+sha2 = "0.11"
 # ISDone's IS7zipExtract (src/sevenz.rs): LZMA, LZMA2, PPMd, BCJ/BCJ2 and the other filters.
 sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["ppmd"] }
 toml = "1.2.2"
