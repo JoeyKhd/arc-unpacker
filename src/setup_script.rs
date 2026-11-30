@@ -55,6 +55,9 @@ pub trait Runner {
     fn run(&mut self, step: &Step) -> Result<bool>;
     /// The script changed a file itself (e.g. an INI value in the codec config).
     fn file_written(&mut self, _path: &Path) {}
+    /// The script is about to delete, rename, copy over or remove these files or folders itself
+    /// (anything inside a folder too).
+    fn files_changed(&mut self, _paths: &[PathBuf]) {}
     /// The script is about to look at or change files itself: programs still running from
     /// earlier steps must be done first.
     fn barrier(&mut self) -> Result<()> {
@@ -643,7 +646,10 @@ impl Host for InnoHost<'_> {
             }
             "DIREXISTS" => yes(Path::new(&s(0)).is_dir()),
             "DELETEFILE" => match self.writable(&s(0)) {
-                Some(p) => yes(std::fs::remove_file(p).is_ok()),
+                Some(p) => {
+                    self.runner.files_changed(std::slice::from_ref(&p));
+                    yes(std::fs::remove_file(p).is_ok())
+                }
                 None => match check_file(&self.folders.src, &s(0), self.dry) {
                     Some(p) => yes(self.dry || std::fs::remove_file(p).is_ok()),
                     None => {
@@ -659,7 +665,12 @@ impl Host for InnoHost<'_> {
                         self.refuse(format!("deleting the whole game folder {path}"));
                         yes(false)
                     }
-                    Some(p) => yes(deltree(&p, is_dir, files, subdirs)),
+                    Some(p) => {
+                        // (A wildcard: anything in its folder.)
+                        let reach = if is_dir { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_else(|| p.clone()) };
+                        self.runner.files_changed(&[reach]);
+                        yes(deltree(&p, is_dir, files, subdirs))
+                    }
                     None => {
                         self.refuse(format!("deleting {path}"));
                         yes(false)
@@ -671,15 +682,24 @@ impl Host for InnoHost<'_> {
                 None => yes(false),
             },
             "REMOVEDIR" => match self.writable(&s(0)) {
-                Some(p) => yes(std::fs::remove_dir(p).is_ok()),
+                Some(p) => {
+                    self.runner.files_changed(std::slice::from_ref(&p));
+                    yes(std::fs::remove_dir(p).is_ok())
+                }
                 None => yes(false),
             },
             "RENAMEFILE" => match (self.writable(&s(0)), self.writable(&s(1))) {
-                (Some(x), Some(y)) => yes(std::fs::rename(x, y).is_ok()),
+                (Some(x), Some(y)) => {
+                    self.runner.files_changed(&[x.clone(), y.clone()]);
+                    yes(std::fs::rename(x, y).is_ok())
+                }
                 _ => yes(false),
             },
             "FILECOPY" => match self.writable(&s(1)) {
-                Some(dst) if int(2) == 0 || !dst.exists() => yes(std::fs::copy(s(0), dst).is_ok()),
+                Some(dst) if int(2) == 0 || !dst.exists() => {
+                    self.runner.files_changed(std::slice::from_ref(&dst));
+                    yes(std::fs::copy(s(0), dst).is_ok())
+                }
                 _ => yes(false),
             },
             "ADDQUOTES" => {

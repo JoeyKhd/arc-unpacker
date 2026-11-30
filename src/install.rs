@@ -1143,6 +1143,10 @@ fn run_scripted(
         spinning: HashMap::new(),
         volumes: HashMap::new(),
         unpatched: Default::default(),
+        touched: Vec::new(),
+        script_touched: Vec::new(),
+        hashed: Vec::new(),
+        hashed_read: 0,
     };
     let folders = Folders { app: target.clone(), tmp: tmp.clone(), src: abs(&opts.repack_dir), setup_exe: abs(setup_exe) };
     let mut host = InnoHost::new(folders, inno, selected.clone(), &mut runner);
@@ -1170,6 +1174,7 @@ fn run_scripted(
     drop(host);
     runner.finish_background(script_error.is_some());
     runner.report_standins();
+    runner.trust_hashed_outputs();
     runner.discard_prefetches();
     let _ = std::fs::remove_dir_all(&staging);
     let mut summary = runner.summary;
@@ -1334,6 +1339,16 @@ struct ScriptRunner<'a> {
     /// Game files RTPatch steps couldn't find on this PC, as they were before (see
     /// `note_unpatchable`).
     unpatched: crate::rtpatch::Unpatched,
+    /// What each step changed, in the order it was told (when it started, and when it ended): its
+    /// files and folders, or None where that isn't known (anything). See `trust_hashed_outputs`.
+    touched: Vec<Option<Touches>>,
+    /// The same for the script's own file operations (DeleteFile, RenameFile, FileCopy, ...),
+    /// which may run while steps do: they count whenever they came.
+    script_touched: Vec<Option<Touches>>,
+    /// Files a stand-in wrote and hashed as it did (`<stand-in list>.md5`), each with how much of
+    /// `touched` was told when it was read; and how many bytes of that list were read.
+    hashed: Vec<(usize, crate::hpatch::Hashed)>,
+    hashed_read: u64,
 }
 
 /// A program file as told apart for `ScriptRunner::safe_tools`: its path, size and time.
@@ -1679,6 +1694,38 @@ fn long_path_name(p: &Path) -> Option<PathBuf> {
 #[cfg(not(windows))]
 fn long_path_name(_: &Path) -> Option<PathBuf> {
     None
+}
+
+/// Whether a file hashed at `was` and now at `is` (`path_key`s) is still what was hashed, as far
+/// as what was told after the hash goes (`after`: steps started or ended since) and the script's
+/// own file operations (`script`, whenever they came): none of them may change either path, and
+/// none is unknown (None).
+fn hash_holds(after: &[Option<Touches>], script: &[Option<Touches>], was: &str, is: &str) -> bool {
+    let meets = |t: &Option<Touches>| t.as_ref().is_none_or(|t| t.may_change(was) || t.may_change(is));
+    !after.iter().chain(script).any(meets)
+}
+
+/// Whether a tool step's line does nothing after its first command but delete, move or rename
+/// files (cmd's del, erase, move, ren, rename, rd, rmdir): Beast of Reincarnation's `x5 -s-2g X X.x5
+/// X_&&del X.x5&&move X_ X`. A file its first command hashed as it wrote it is then still what was
+/// hashed when the step ends (a move keeps a file's ID), so the step's end needn't count against
+/// that hash (`trust_hashed_outputs`); for any other line it does. A program run directly is one
+/// command.
+fn hashed_chain(program: &Path, args: &str) -> bool {
+    let is_cmd = program.file_name().is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe"));
+    if !is_cmd {
+        return true;
+    }
+    let line = args.trim_start();
+    let Some(line) = line.strip_prefix("/C ").or_else(|| line.strip_prefix("/c ")) else { return false };
+    // (Only && between commands: a single & or a pipe, or quotes around the line, and it counts.)
+    if line.contains('|') || line.trim_start().starts_with('"') || line.replace("&&", "").contains('&') {
+        return false;
+    }
+    line.split("&&").skip(1).all(|c| {
+        let word = c.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+        matches!(word.as_str(), "del" | "erase" | "move" | "ren" | "rename" | "rd" | "rmdir")
+    })
 }
 
 /// What extracting `archive` (with its config `arc_ini` and codec programs `programs`) into `out`
@@ -2973,6 +3020,7 @@ impl ScriptRunner<'_> {
     /// for them before the file check. Stopped at once when the script failed or the install
     /// was cancelled, and after `BACKGROUND_GRACE` otherwise.
     fn finish_background(&mut self, failed: bool) {
+        let any_background = !self.background.is_empty();
         // Tool steps still running beside the script's last steps.
         if failed || self.opts.cancel.load(Ordering::Relaxed) {
             self.kill_overlapped();
@@ -2998,6 +3046,10 @@ impl ScriptRunner<'_> {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+        }
+        if any_background {
+            self.take_hashed();
+            self.touched.push(None);
         }
     }
 
@@ -3349,6 +3401,7 @@ impl ScriptRunner<'_> {
     /// (`disk_room`).
     fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
         let (need, disk, volume, heavy) = self.admit(dir, &touches, None)?;
+        self.touched.push(Some(touches.clone()));
         let child = self.spawn(program, args, dir)?;
         let cpu = crate::perf::CpuJob::track(&child);
         self.overlapped.push(Overlapped {
@@ -3577,6 +3630,10 @@ impl ScriptRunner<'_> {
                         Some(status) => {
                             let o = self.overlapped.remove(i);
                             self.report_exit(&o.program, &o.args, status, o.cpu.as_ref(), o.started, Some(o.n));
+                            self.take_hashed();
+                            if !hashed_chain(&o.program, &o.args) {
+                                self.touched.push(Some(o.touches.clone()));
+                            }
                         }
                         None => i += 1,
                     },
@@ -3667,6 +3724,7 @@ impl ScriptRunner<'_> {
         // early extraction does: 0 here, and what it holds shows in the free memory steps see.
         let bytes = unpacked_size(&a);
         let (need, disk, volume, heavy) = self.admit(out, &touches, Some((0, bytes)))?;
+        self.touched.push(Some(touches.clone()));
         let cancel = Arc::new(AtomicBool::new(false));
         let eopts = self.options(out.to_path_buf(), Some(out), cancel.clone());
         std::fs::create_dir_all(&eopts.temp_dir)?;
@@ -3699,10 +3757,73 @@ impl ScriptRunner<'_> {
         let ok = s.problems.is_empty() && !s.cancelled;
         events::info(self.sink, format!("step {} finished ({wall:.1}s){}", o.n, if ok { "" } else { " FAILED" }));
         self.merge(s);
+        self.touched.push(Some(o.touches.clone()));
         Ok(())
     }
 
+    /// What a step that runs alone changes, as far as it is known: an archive extracted whole,
+    /// from its file list (`extract_touches`); None (anything) for every other step.
+    fn alone_touches(&mut self, step: &crate::setup_script::Step) -> Option<Touches> {
+        use crate::setup_script::Step;
+        let Step::Extract { archive, out, cfg, base: None } = step else { return None };
+        let a = Archive::open(archive).ok()?;
+        if a.unlisted.is_some() {
+            return None;
+        }
+        extract_touches(archive, cfg, &[], out, a.entries.iter().map(|e| e.path.as_str())).ok()
+    }
+
+    /// Reads the hashes the stand-ins listed since the last time (`<stand-in list>.md5`, whole
+    /// lines only), each with how much of `touched` has been told by now: what is told after it
+    /// came later.
+    fn take_hashed(&mut self) {
+        let Some((_, map, _)) = &self.standins else { return };
+        let path = map.with_extension("md5");
+        let Ok(bytes) = std::fs::read(&path) else { return };
+        let Some(new) = bytes.get(self.hashed_read as usize..) else { return };
+        let Some(end) = new.iter().rposition(|&b| b == b'\n') else { return };
+        let seq = self.touched.len();
+        for line in String::from_utf8_lossy(&new[..end]).lines() {
+            if let Some(h) = crate::hpatch::Hashed::parse(line) {
+                self.hashed.push((seq, h));
+            }
+        }
+        self.hashed_read += end as u64 + 1;
+    }
+
+    /// Marks the files of the MD5 list that a stand-in hashed as it wrote them (src/hpatch.rs)
+    /// as checked, with that hash, so the file check doesn't read them again. Only a file that is
+    /// still the one it wrote (found by its file ID, which a move on the volume keeps, with the
+    /// same size and last-write time), and that nothing told after the hash may have changed:
+    /// no step started or ended since that meets its path then or now (or whose files aren't
+    /// known), no file operation of the script's own that meets it, no program the script
+    /// started without waiting. Anything else is read again by the check, as before.
+    fn trust_hashed_outputs(&mut self) {
+        self.take_hashed();
+        let Some(list) = self.md5.clone() else { return };
+        let Some(app) = path_key(&self.app) else { return };
+        let mut trusted = 0;
+        for (seq, h) in &self.hashed {
+            let Some(now) = h.id.find(&self.app) else { continue };
+            let (Some(was), Some(is)) = (path_key(&h.path), path_key(&now)) else { continue };
+            if !hash_holds(&self.touched[*seq..], &self.script_touched, &was, &is) {
+                continue;
+            }
+            let Some(rel) = is.strip_prefix(&app).and_then(|r| r.strip_prefix('\\')) else { continue };
+            let Some(x) = list.get(&crate::extract::md5_key(rel)) else { continue };
+            x.matched.store(h.md5 == x.md5, Ordering::Relaxed);
+            x.checked.store(true, Ordering::Relaxed);
+            trusted += 1;
+        }
+        if trusted > 0 {
+            events::info(self.sink, format!("{trusted} files a tool wrote were hashed as it wrote them: the file check doesn't read them again"));
+        }
+    }
+
     fn kill_overlapped(&mut self) {
+        // Stopped halfway, a step's files are anything.
+        self.take_hashed();
+        self.touched.push(None);
         for mut o in std::mem::take(&mut self.overlapped) {
             match &mut o.job {
                 Job::Process(child) => {
@@ -3849,6 +3970,9 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
         };
         // Everything else runs alone, after the tool steps still running.
         self.join_logged(&format!("step {}", self.n), &format!("runs alone: {alone}"))?;
+        let alone_touches = self.alone_touches(step);
+        self.take_hashed();
+        self.touched.push(alone_touches.clone());
         let started = std::time::Instant::now();
         let ok = match step {
             Step::Extract { archive, out, cfg, base } => self.extract(archive, out, cfg, base.as_deref())?,
@@ -3858,8 +3982,15 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
         };
         let secs = started.elapsed().as_secs_f64();
         events::info(self.sink, format!("step {}: {step} ({secs:.1}s){}", self.n, if ok { "" } else { " FAILED" }));
+        self.take_hashed();
+        self.touched.push(alone_touches);
         self.start_prefetches();
         Ok(ok)
+    }
+
+    fn files_changed(&mut self, paths: &[PathBuf]) {
+        let keys: Option<Vec<String>> = paths.iter().map(|p| path_key(p)).collect();
+        self.script_touched.push(keys.map(|writes| Touches { writes, ..Default::default() }));
     }
 
     fn file_written(&mut self, path: &Path) {
@@ -5788,6 +5919,47 @@ mod tests {
         assert_eq!(fsb_01.conflict(&fsb_02), None);
         assert_eq!(x2_01.conflict(&fsb_01).as_deref(), Some(r"c:\ab\2-a\01.fgpack"));
         assert_eq!(x2_02.conflict(&fsb_02).as_deref(), Some(r"c:\ab\2-a\02.fgpack"));
+    }
+
+    #[test]
+    fn x5_lines_that_only_move_their_output_keep_its_hash() {
+        let x5 = r" /C C:\Run\tmp\x5.exe -s-2g Paks\p1.ucas Paks\p1.ucas.x5 Paks\p1.ucas_&&del Paks\p1.ucas.x5&&move Paks\p1.ucas_ Paks\p1.ucas";
+        assert!(hashed_chain(Path::new(CMD), x5));
+        assert!(hashed_chain(Path::new(CMD), r" /C C:\Run\tmp\x5.exe -s-1g a b c"));
+        assert!(hashed_chain(Path::new(r"C:\Run\tmp\x5.exe"), " -s-2g a b c"), "a program run directly");
+        // Anything else after it, or a line cmd reads otherwise: the step's end counts.
+        for line in [
+            r" /C C:\Run\tmp\x5.exe -s-2g a b c&&C:\Run\tmp\x2n.exe c d e",
+            r" /C C:\Run\tmp\x5.exe -s-2g a b c&&copy /b c+d e",
+            r" /C C:\Run\tmp\x5.exe -s-2g a b c&del a",
+            r" /C C:\Run\tmp\x5.exe -s-2g a b c|more",
+            r#" /C "C:\Run\tmp\x5.exe -s-2g a b c&&del a""#,
+            r" C:\Run\tmp\x5.exe -s-2g a b c",
+        ] {
+            assert!(!hashed_chain(Path::new(CMD), line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_hash_holds_until_something_may_change_its_file() {
+        let dir = r"C:\ab\1-a";
+        let (was, is) = (r"c:\ab\1-a\paks\p1.ucas_", r"c:\ab\1-a\paks\p1.ucas");
+        let other = Touches { writes: vec![r"c:\ab\1-a\paks\p2.ucas".into(), r"c:\ab\1-a\paks\p2.ucas_".into()], ..Default::default() };
+        assert!(hash_holds(&[Some(other.clone())], &[], was, is), "another file's step");
+        assert!(hash_holds(&[], &[], was, is));
+        let del = touches(CMD, r" /C del Paks\p1.ucas", dir).unwrap();
+        assert!(!hash_holds(&[Some(other.clone()), Some(del.clone())], &[], was, is), "a step deleting where it is now");
+        let rd = touches(CMD, r" /C rd /q /s Paks", dir).unwrap();
+        assert!(!hash_holds(&[Some(rd)], &[], was, is), "its folder");
+        assert!(!hash_holds(&[None], &[], was, is), "a step whose files aren't known");
+        assert!(!hash_holds(&[], &[Some(del)], was, is), "the script's own file operation");
+        assert!(!hash_holds(&[], &[None], was, is));
+        // An archive unpacking over it (`alone_touches`), or beside it.
+        let arc = (Path::new(r"C:\Downloads\Beast\fg-02.bin"), Path::new(r"C:\Run\tmp\arc.ini"));
+        let x = extract_touches(arc.0, arc.1, &[], Path::new(dir), ["Paks/p1.ucas"].into_iter()).unwrap();
+        assert!(!hash_holds(&[Some(x)], &[], was, is));
+        let y = extract_touches(arc.0, arc.1, &[], Path::new(dir), ["Engine/x.pak"].into_iter()).unwrap();
+        assert!(hash_holds(&[Some(y)], &[], was, is));
     }
 
     #[test]
