@@ -1626,26 +1626,64 @@ fn write_file(job: &FileJob, overwrite: bool, checksum: Checksum, expected: Opti
     // BufWriter (it writes bigger pieces through) only ever held the last piece, in a fresh
     // 1 MiB buffer per file (VirtualAlloc, page faults, VirtualFree), for the same one write.
     // (FS17 setup-fitgirl-03 extracted, 1,039 files: 209,000 page faults with it, 146,000 without.)
-    let mut w = &file;
     let mut h = checksum.hasher();
-    let mut m = expected.map(|_| md5::Context::new());
     let mut written = 0u64;
-    for chunk in job.chunks.iter() {
-        let data = chunk.bytes();
-        h.update(data);
-        if let Some(m) = &mut m {
-            m.consume(data);
+    let m = match expected {
+        // A big listed file's MD5 runs on a thread of its own, a chunk or two behind the CRC and
+        // the writes: MD5 is the slowest of the three, and one writer does a file's chunks in
+        // order, so the file came in no faster than one core could do all three. (Two chunks
+        // queued: with the file's four and one each in hand, a block's eight pooled buffers.)
+        Some(_) if job.size >= MD5_THREAD_MIN => std::thread::scope(|s| -> Result<Option<md5::Context>> {
+            let (tx, rx) = bounded::<Chunk>(2);
+            let hasher = s.spawn(move || {
+                let mut m = md5::Context::new();
+                for chunk in rx {
+                    m.consume(chunk.bytes());
+                    pool.give(chunk);
+                }
+                m
+            });
+            let wrote = write_chunks(job, &file, &mut h, &mut written, |chunk| {
+                let _ = tx.send(chunk);
+            });
+            drop(tx);
+            let m = hasher.join().map_err(|_| anyhow!("the MD5 thread for {} failed", job.rel))?;
+            wrote.map(|()| Some(m))
+        })?,
+        Some(_) => {
+            let mut m = md5::Context::new();
+            write_chunks(job, &file, &mut h, &mut written, |chunk| {
+                m.consume(chunk.bytes());
+                pool.give(chunk);
+            })?;
+            Some(m)
         }
-        w.write_all(data)?;
-        written += data.len() as u64;
-        pool.give(chunk);
-    }
+        None => {
+            write_chunks(job, &file, &mut h, &mut written, |chunk| pool.give(chunk))?;
+            None
+        }
+    };
     ensure!(written == job.size, "only {written} of {} bytes arrived", job.size);
     let _ = file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(job.mtime as u64));
     let crc = h.finalize();
     ensure!(!verify || crc == job.crc, "CRC mismatch (got {crc:08x}, want {:08x})", job.crc);
     if let (Some(x), Some(m)) = (expected, m) {
         check_md5(x, m);
+    }
+    Ok(())
+}
+
+/// Listed files from this size on get their MD5 on a thread of their own (see `write_file`).
+const MD5_THREAD_MIN: u64 = 16 << 20;
+
+/// Writes the job's chunks in order into `file`, with their CRC, and hands each one to `done`.
+fn write_chunks(job: &FileJob, mut file: &File, crc: &mut crate::format::Crc, written: &mut u64, mut done: impl FnMut(Chunk)) -> Result<()> {
+    for chunk in job.chunks.iter() {
+        let data = chunk.bytes();
+        crc.update(data);
+        file.write_all(data)?;
+        *written += data.len() as u64;
+        done(chunk);
     }
     Ok(())
 }
@@ -1889,6 +1927,43 @@ mod tests {
         let pool = ChunkPool::new();
         let r = split_with(Box::new(std::io::Cursor::new(stream)), &entries, 0, &options(Some(out.path().into()), 3), Checksum::Standard, &pool).unwrap();
         assert_eq!((r.files_ok, r.problems.len()), (0, entries.len()));
+        let made = pool.made.load(Ordering::Relaxed);
+        assert!(made > 0 && made <= POOLED);
+        assert_eq!(pool.rx.len(), made);
+    }
+
+    /// Listed files are hashed as they are written, small ones by their writer and big ones on a
+    /// thread of their own: right and wrong MD5s are told apart on both sides of the line, and
+    /// every pooled buffer comes back from the MD5 thread.
+    #[test]
+    fn listed_files_are_hashed_as_written_at_any_size() {
+        let big = MD5_THREAD_MIN as usize;
+        let sizes = [0, 1, CHUNK, big - 1, big, big + CHUNK + 3];
+        let (mut entries, mut stream, mut list) = (Vec::new(), Vec::new(), Md5List::new());
+        for (i, &n) in sizes.iter().enumerate() {
+            let data: Vec<u8> = (0..n).map(|j| ((i * 31 + j * 7 + j / 1021) % 251) as u8).collect();
+            let crc = Checksum::Standard.hash(&data);
+            let path = format!("f{i}.bin");
+            let mut md5 = md5::compute(&data).0;
+            if i % 2 == 1 {
+                md5[0] ^= 1; // listed with a wrong MD5
+            }
+            list.insert(md5_key(&path), ExpectedMd5::new(md5, path.clone()));
+            entries.push(Entry { path, size: n as u64, mtime: MTIME, is_dir: false, crc });
+            stream.extend_from_slice(&data);
+        }
+        let out = tempfile::tempdir().unwrap();
+        let pool = ChunkPool::new();
+        let mut opts = options(Some(out.path().into()), 2);
+        let list = Arc::new(list);
+        opts.md5 = Some(list.clone());
+        let r = split_with(Box::new(std::io::Cursor::new(stream)), &entries, 0, &opts, Checksum::Standard, &pool).unwrap();
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        for (i, e) in entries.iter().enumerate() {
+            let x = &list[&md5_key(&e.path)];
+            assert!(x.checked.load(Ordering::Relaxed), "{} not hashed", e.path);
+            assert_eq!(x.matched.load(Ordering::Relaxed), i % 2 == 0, "{}", e.path);
+        }
         let made = pool.made.load(Ordering::Relaxed);
         assert!(made > 0 && made <= POOLED);
         assert_eq!(pool.rx.len(), made);
