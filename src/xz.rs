@@ -36,15 +36,84 @@
 //! properties with lc + lp at most 4, control bytes 03-7F refused, and an LZMA chunk must end
 //! exactly at its sizes.
 //!
-//! Every block must have LZMA2 alone as its filters: 7-Zip 15.14 also takes delta and the branch
-//! filters in front of it, which are an error here.
+//! The stage takes over only from exactly that 7-Zip (lzma2.dll and its 7z.dll, by SHA-256), run
+//! exactly so (`known`). Every block must have LZMA2 alone as its filters: 7-Zip 15.14 also takes
+//! delta and the branch filters in front of it, so `probe` leaves a stream whose first block has
+//! any to that 7-Zip, as before, and a later block with them is an error here (7-Zip writes one
+//! filter chain for a whole stream). `ARC_UNPACK_NO_XZ=1` leaves every such stage to the 7-Zip.
 //!
 //! testdata/xz holds streams made by tools/xz_vectors.py with Python's lzma module (liblzma), with
 //! what 7-Zip 15.14 itself, FitGirl's lzma2.dll and 7z.dll, made of each: the tests below check
 //! this decoder against it, then against lzma-rust2's LZMA2 decoder on streams made here.
 
+use crate::stage::Stream;
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
+use std::path::Path;
+
+/// FitGirl's lzma2.dll (7-Zip 15.14's 7z.exe, the same file in all four repacks) and the 7z.dll
+/// it loads from its own folder: (size, SHA-256).
+const SEVEN_ZIP: (u64, &str) = (265_728, "9f0a1984aaf5a7e150d0201545f7a1125abee2f8a49b4a2526cd0e326880b702");
+const SEVEN_ZIP_DLL: (u64, &str) = (1_062_912, "6e7a2eca0582cb40f204b7be38e3bc3405571fbce322af2eeb902ff488e1ae5b");
+/// arc.ini's switches for it, in its order.
+const SWITCHES: [&str; 6] = ["x", "-txz", "-an", "-y", "-si", "-so"];
+
+/// Whether `argv` (both ends piped, no flag byte) is FitGirl's 7-Zip 15.14 decoding xz from
+/// stdin to stdout, exactly as arc.ini runs it.
+pub fn known(argv: &[String]) -> bool {
+    if std::env::var_os("ARC_UNPACK_NO_XZ").is_some() || !is_xz_command(argv) {
+        return false;
+    }
+    let exe = Path::new(&argv[0]);
+    is_file(exe, SEVEN_ZIP) && is_file(&exe.with_file_name("7z.dll"), SEVEN_ZIP_DLL)
+}
+
+fn is_xz_command(argv: &[String]) -> bool {
+    argv.len() == 1 + SWITCHES.len() && argv[1..].iter().zip(SWITCHES).all(|(a, s)| a == s)
+}
+
+fn is_file(p: &Path, (len, sha): (u64, &str)) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.len() == len) && crate::stage::file_sha256(p).as_deref() == Some(sha)
+}
+
+/// What `probe` found at the start of the stage's data.
+pub enum Probe {
+    /// Decode it here (`decode`): the stream, read from its start again.
+    Here(Stream),
+    /// Leave it to the 7-Zip, with why, and the stream from its start.
+    SevenZip { reason: String, replay: Stream },
+}
+
+/// The stream header and the biggest block header.
+const HEAD: usize = 12 + 1024;
+
+/// Reads the start of the stage's data: it is decoded here when it is an xz stream whose first
+/// block, if it has one, has LZMA2 alone as its filters.
+pub fn probe(mut input: Stream) -> Result<Probe> {
+    let mut head = Vec::with_capacity(HEAD);
+    input.by_ref().take(HEAD as u64).read_to_end(&mut head).context("reading the start of the xz stream")?;
+    let verdict = first_block(&head);
+    let replay: Stream = Box::new(std::io::Cursor::new(head).chain(input));
+    Ok(match verdict {
+        Ok(()) => Probe::Here(replay),
+        Err(reason) => Probe::SevenZip { reason, replay },
+    })
+}
+
+fn first_block(head: &[u8]) -> std::result::Result<(), String> {
+    let Some(header) = head.get(..12) else { return Err("shorter than an xz stream header".into()) };
+    stream_header(header, 0).map_err(|e| format!("{e:#}"))?;
+    match head.get(12) {
+        None => Err("nothing after the xz stream header".into()),
+        // No block: the index.
+        Some(0) => Ok(()),
+        Some(&b) => {
+            let h = head.get(12..12 + usize::from(b) * 4 + 4).ok_or("the first xz block header is cut short")?;
+            let block = block_header(h).map_err(|e| format!("{e:#}"))?;
+            block.lzma2_prop().map(|_| ()).ok_or_else(|| format!("its first block has the filters {}", block.describe()))
+        }
+    }
+}
 
 /// The CRC-32 of xz (and zip, zlib).
 fn crc32(data: &[u8]) -> u32 {
@@ -308,7 +377,7 @@ pub fn decode(input: &mut impl BufRead, output: &mut impl Write) -> Result<u64> 
             let block = block_header(&head)?;
             let prop = block
                 .lzma2_prop()
-                .ok_or_else(|| anyhow!("xz: a block with the filters {}, which arc-unpack doesn't decode", block.describe()))?;
+                .ok_or_else(|| anyhow!("xz: a block with the filters {}, which arc-unpack doesn't decode (ARC_UNPACK_NO_XZ=1 leaves it to the repack's 7-Zip)", block.describe()))?;
             let reuse = dec.as_ref().is_some_and(|d| d.prop == prop);
             if !reuse {
                 // (The window goes before the next one is allocated.)
@@ -526,8 +595,6 @@ impl Drop for Lzma2Decoder {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use std::io::Read;
-    use std::path::Path;
 
     fn sha256_hex(d: &[u8]) -> String {
         use sha2::Digest;
@@ -569,8 +636,15 @@ mod tests {
                 assert!(run_in_pieces(&data, cap).ok() == ours.as_ref().ok().cloned(), "{name}, read {cap} bytes at a time");
             }
             match (name, code) {
-                // Delta or x86 in front of LZMA2: only 7-Zip decodes them.
-                ("bcj-x86" | "delta", "0") => assert!(format!("{:#}", ours.unwrap_err()).contains("filters"), "{name}"),
+                // Delta or x86 in front of LZMA2: 7-Zip's to decode (`probe` leaves them to it).
+                ("bcj-x86" | "delta", "0") => {
+                    assert!(format!("{:#}", ours.unwrap_err()).contains("filters"), "{name}");
+                    let Probe::SevenZip { reason, mut replay } = probe(Box::new(std::io::Cursor::new(data.clone()))).unwrap() else { panic!("{name}: decoded here") };
+                    assert!(reason.contains("filters"), "{name}: {reason}");
+                    let mut again = Vec::new();
+                    replay.read_to_end(&mut again).unwrap();
+                    assert!(again == data, "{name}: the 7-Zip gets other bytes");
+                }
                 (_, "0") => {
                     let out = ours.unwrap_or_else(|e| panic!("{name}: 7-Zip 15.14 decodes it, this fails: {e:#}"));
                     assert_eq!((out.len().to_string(), sha256_hex(&out)), (len.to_string(), sha.to_string()), "{name}");
@@ -583,7 +657,7 @@ mod tests {
     }
 
     /// The stream and block headers FS17's setup-fitgirl-02, -04 and -05 start with: no check,
-    /// LZMA2 alone with a 512 MB dictionary, no size fields.
+    /// LZMA2 alone with a 512 MB dictionary, no size fields. Decoded here.
     #[test]
     fn fitgirls_headers() {
         let head: Vec<u8> = (0..24).map(|i| u8::from_str_radix(&"fd377a585a000000ff12d94102002101220000008240acdc"[2 * i..2 * i + 2], 16).unwrap()).collect();
@@ -591,8 +665,41 @@ mod tests {
         let block = block_header(&head[12..]).unwrap();
         assert_eq!(block.lzma2_prop(), Some(34));
         assert_eq!(dict_size(34), 512 << 20);
+        assert_eq!(first_block(&head), Ok(()));
+        let Probe::Here(mut replay) = probe(Box::new(std::io::Cursor::new(head.clone()))).unwrap() else { panic!("not decoded here") };
+        let mut again = Vec::new();
+        replay.read_to_end(&mut again).unwrap();
+        assert_eq!(again, head);
+        // A stream cut short, or no xz at all: 7-Zip says what is wrong, as before.
+        for start in [&head[..20], &head[..12], &head[..5], b"not xz at all, no".as_slice()] {
+            assert!(matches!(probe(Box::new(std::io::Cursor::new(start.to_vec()))).unwrap(), Probe::SevenZip { .. }), "{start:?}");
+        }
         // The dictionary bytes: 4 KB at 0, 6 KB at 1, ..., 3 GB at 39, 4 GB - 1 at 40.
         assert_eq!((dict_size(0), dict_size(1), dict_size(39), dict_size(40)), (4096, 6144, 3 << 30, u32::MAX));
+    }
+
+    /// Only arc.ini's command line for that 7-Zip: `x -txz -an -y -si -so`, nothing more or less,
+    /// and only that program.
+    #[test]
+    fn only_the_xz_command_line() {
+        let argv = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(is_xz_command(&argv(r"C:\codecs\lzma2.dll x -txz -an -y -si -so")));
+        for other in [
+            r"C:\codecs\lzma2.dll x -txz -an -y -si",
+            r"C:\codecs\lzma2.dll x -txz -an -y -si -so -mmt",
+            r"C:\codecs\lzma2.dll e -txz -an -y -si -so",
+            r"C:\codecs\lzma2.dll x -t7z -an -y -si -so",
+            r"C:\codecs\lzma2.dll x -an -txz -y -si -so",
+            r"C:\codecs\lzma2.dll",
+        ] {
+            assert!(!is_xz_command(&argv(other)), "{other}");
+        }
+        // Another program with those names and switches isn't it.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lzma2.dll"), b"MZ not 7-Zip").unwrap();
+        std::fs::write(dir.path().join("7z.dll"), b"MZ not 7-Zip either").unwrap();
+        let exe = dir.path().join("lzma2.dll").to_string_lossy().into_owned();
+        assert!(!known(&[exe].into_iter().chain(SWITCHES.iter().map(|s| s.to_string())).collect::<Vec<_>>()));
     }
 
     #[test]

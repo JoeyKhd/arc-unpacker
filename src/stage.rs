@@ -821,6 +821,16 @@ fn external(spec: ExtSpec, input: Stream, ctx: &Ctx) -> Result<Stream> {
 /// `external` on a stream already tee'd.
 fn external_untee(spec: ExtSpec, mut input: Stream, ctx: &Ctx) -> Result<Stream> {
     if !spec.header && !spec.input_file && !spec.output_file {
+        // FitGirl's lzma2, the repack's 7-Zip 15.14 on an xz stream: decoded here (src/xz.rs).
+        if crate::xz::known(&spec.argv) {
+            match crate::xz::probe(input)? {
+                crate::xz::Probe::Here(stream) => return Ok(xz_here(&spec.label, stream, ctx)),
+                crate::xz::Probe::SevenZip { reason, replay } => {
+                    eprintln!("note: {}: {reason}; the repack's 7-Zip decodes it", spec.label);
+                    input = replay;
+                }
+            }
+        }
         // zstdrec: done here with the repack's libzstd.dll, on every core.
         if let Some(dll) = crate::zstdrec::known(&spec.argv) {
             // (zstdrec.exe can't run without it either: it crashes on its first record.)
@@ -910,6 +920,28 @@ fn external_untee(spec: ExtSpec, mut input: Stream, ctx: &Ctx) -> Result<Stream>
         Ok(())
     });
     Ok(Box::new(r))
+}
+
+/// FitGirl's lzma2 stage decoded on a thread of arc-unpack's (`xz::decode`), at the priority the
+/// 7-Zip process had (`perf::raise_stage_thread`): with magic2 and a build script filling the CPU
+/// beside it (FS22), a normal-priority thread would get less of it than that process did. The
+/// log line says "(in arc-unpack)".
+fn xz_here(label: &str, input: Stream, ctx: &Ctx) -> Stream {
+    let (mut w, r) = pipe(8);
+    let (native, report, tune) = (ctx.reg.native.clone(), format!("{label} (in arc-unpack)"), ctx.tune);
+    ctx.reg.worker(report.clone(), move || {
+        if tune {
+            crate::perf::raise_stage_thread();
+        }
+        let (t0, c0) = (Instant::now(), crate::perf::thread_cpu_seconds());
+        crate::xz::decode(&mut BufReader::with_capacity(IO_BUF, input), &mut w)?;
+        w.finish()?;
+        if let (Some(c0), Some(c1)) = (c0, crate::perf::thread_cpu_seconds()) {
+            native.lock().unwrap().push((report, c1 - c0, t0.elapsed().as_secs_f64()));
+        }
+        Ok(())
+    });
+    Box::new(r)
 }
 
 /// Codecs that read a whole record, batch or chunk, work on it, write it, and read nothing
@@ -1461,6 +1493,26 @@ mod tests {
         }
         let mut out = Vec::new();
         assert!(readahead(Box::new(Fails(5)), 16, "t".into(), &ctx).read_to_end(&mut out).is_err());
+        assert_eq!(ctx.reg.join().len(), 1);
+    }
+
+    /// FitGirl's lzma2 stage on a thread of its own: the xz decoder's bytes, a cpu/wall line
+    /// under its label, and a stream cut short reaching the next stage as an error.
+    #[test]
+    fn xz_stage_runs_on_its_own_thread() {
+        let data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/xz/dict-4k-crc32.xz")).unwrap();
+        let mut expect = Vec::new();
+        crate::xz::decode(&mut &data[..], &mut expect).unwrap();
+        let ctx = Ctx { temp_dir: std::env::temp_dir(), host_dir: std::env::temp_dir(), tune: true, reg: Registry::default(), readahead: true };
+        let mut out = Vec::new();
+        xz_here("lzma2", Box::new(io::Cursor::new(data.clone())), &ctx).read_to_end(&mut out).unwrap();
+        assert!(ctx.reg.join().is_empty());
+        assert!(out == expect && out.len() == 100_000);
+        if cfg!(windows) {
+            assert_eq!(ctx.reg.native.lock().unwrap()[0].0, "lzma2 (in arc-unpack)");
+        }
+        let mut out = Vec::new();
+        assert!(xz_here("lzma2", Box::new(io::Cursor::new(data[..data.len() / 2].to_vec())), &ctx).read_to_end(&mut out).is_err());
         assert_eq!(ctx.reg.join().len(), 1);
     }
 }

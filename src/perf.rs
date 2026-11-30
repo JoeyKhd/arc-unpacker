@@ -39,6 +39,19 @@ mod imp {
         unsafe { no_throttle(GetCurrentProcess()) };
     }
 
+    /// For a stage arc-unpack runs on a thread of its own in place of a codec process: the base
+    /// priority that process's threads had. A codec process is above normal (`PRIORITY_FLAGS`),
+    /// base priority 10, as a highest-priority thread of a normal-priority process is. A process
+    /// started at another priority keeps its threads as they are.
+    pub fn raise_stage_thread() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetPriorityClass, NORMAL_PRIORITY_CLASS, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+        unsafe {
+            if GetPriorityClass(GetCurrentProcess()) == NORMAL_PRIORITY_CLASS {
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            }
+        }
+    }
+
     /// Applies the pipeline policy to one codec process: `rank` 0 is the first decode stage.
     // (`h` is a process handle, only passed on to Win32: never dereferenced.)
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -241,6 +254,7 @@ pub fn stage_rank(pid: u32) -> Option<usize> {
 mod imp {
     pub const PRIORITY_FLAGS: u32 = 0;
     pub fn tune_self() {}
+    pub fn raise_stage_thread() {}
     pub fn tune_child(_: &std::process::Child, _: bool) {}
     pub fn performance_cpu_sets() -> Vec<u32> {
         Vec::new()
