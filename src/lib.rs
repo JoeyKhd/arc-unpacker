@@ -9,6 +9,7 @@ pub mod fgcrc;
 pub mod format;
 pub mod guard;
 pub mod helpers;
+pub mod hpatch;
 pub mod inno;
 pub mod install;
 pub mod lzma;

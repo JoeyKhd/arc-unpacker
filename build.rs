@@ -56,6 +56,11 @@ fn main() {
     lzma.compile("arcu_lzma_sdk");
     println!("cargo:rerun-if-changed=src/lzma_sdk.c");
     println!("cargo:rerun-if-changed={sdk}");
+    // FitGirl's x5 steps (hpatchz 2.5.3) are patched by HDiffPatch 2.5.3's own patch.c
+    // (third_party/hdiffpatch-2.5.3, MIT; src/hpatch.rs).
+    let hdp = "third_party/hdiffpatch-2.5.3";
+    cc::Build::new().file(format!("{hdp}/patch.c")).include(hdp).warnings(false).compile("arcu_hpatch");
+    println!("cargo:rerun-if-changed={hdp}");
     // The icon of both programs (assets/icon.ico, made from docs/logo.svg).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile_for("assets/app.rc", ["arc-unpack", "arc-unpack-gui", "arc-unpack-uninstall"], embed_resource::NONE).manifest_optional().expect("compile assets/app.rc");
