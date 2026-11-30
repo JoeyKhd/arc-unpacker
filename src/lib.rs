@@ -29,4 +29,5 @@ pub mod tools;
 pub mod uelrsplit;
 pub mod uninstall;
 pub mod xtsplit;
+pub mod xz;
 pub mod zstdrec;

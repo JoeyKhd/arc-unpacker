@@ -42,11 +42,11 @@ fn main() {
             "cargo:rustc-link-arg-bin=arc-unpack-uninstall=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
         );
     }
-    // FreeArc's lzma method is decoded by the LZMA SDK's own decoder (third_party/lzma-sdk-25.01,
-    // through src/lzma_sdk.c). The x64 Windows build takes its assembly decode loop
-    // (LzmaDecOpt.asm, assembled by ml64); every other target, such as the i686 cls-host and
-    // unarc-host builds of this same library, its C loop. The static C runtime follows
-    // crt-static, like the Rust code.
+    // FreeArc's lzma method and FitGirl's lzma2 (xz) are decoded by the LZMA SDK's own decoders
+    // (third_party/lzma-sdk-25.01, through src/lzma_sdk.c). The x64 Windows build takes their
+    // assembly decode loop (LzmaDecOpt.asm, assembled by ml64); every other target, such as the
+    // i686 cls-host and unarc-host builds of this same library, the C loop. The static C runtime
+    // follows crt-static, like the Rust code.
     let sdk = "third_party/lzma-sdk-25.01";
     let mut lzma = cc::Build::new();
     lzma.file("src/lzma_sdk.c").include(format!("{sdk}/C")).warnings(false);

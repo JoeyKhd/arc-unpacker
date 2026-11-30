@@ -3,3 +3,4 @@
 *.dll binary
 *.exe binary
 *.bin binary
+*.xz binary
