@@ -187,10 +187,10 @@ fn unpack_in(dir: &Path, name: &str, bytes: &[u8], tries: u32) -> Result<(PathBu
             if let Some(e) = error {
                 return Err(blocked(&path, &format!("it could not be put in place ({e})")));
             }
-            // Another arc-unpack putting the helper in place at this moment holds it shortly in a
-            // way the share mode can't open it alongside (its rename over the file opens that
-            // with DELETE access, seen in CI with 8 threads at once): try again for a few
-            // seconds too.
+            // Another arc-unpack putting the helper in place at this moment can keep it from
+            // being opened so for a moment (in CI, one of 8 threads unpacking it at once found it
+            // so and took a folder of its own; a rename over a file opens it for deleting, which
+            // this share mode doesn't allow beside it): try again for a few seconds too.
             let checked = (0..tries).find_map(|i| {
                 if i > 0 {
                     std::thread::sleep(std::time::Duration::from_millis(100));
