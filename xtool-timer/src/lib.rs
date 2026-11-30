@@ -25,6 +25,12 @@
 //!    most 1 GiB free, which makes xtool's C exactly 0 (reverse-engineered: CalcDupSysMem, the
 //!    same in xtool 0.7.9, 0.8.8, 0.9.2 and rtool 0.8.9). Spilled or not, the same bytes come back.
 //!    `ARC_UNPACK_XTOOL_LIVE_MEMORY` (set to anything) turns this off.
+//!
+//! 3. **Oodle's memory kept between calls.** A caching allocator ([`oodle_cache`]) in the Oodle
+//!    library xtool loaded, so its Optimal levels stop mapping and unmapping tens of MB on every
+//!    stream. `ARC_UNPACK_NO_OODLE_CACHE` (set to anything) turns this off.
+
+mod oodle_cache;
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -51,6 +57,7 @@ struct MemoryStatusEx {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut u8;
+    fn GetModuleHandleA(name: *const u8) -> *mut c_void;
     fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32;
     fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
     fn GetEnvironmentVariableW(name: *const u16, buffer: *mut u16, size: u32) -> u32;
@@ -85,9 +92,34 @@ pub unsafe extern "system" fn DllMain(_module: *mut c_void, reason: u32, _reserv
             if !env_set("ARC_UNPACK_XTOOL_LIVE_MEMORY") {
                 steady_memory_view();
             }
+            if !env_set("ARC_UNPACK_NO_OODLE_CACHE") {
+                oodle_cache_in_loaded_oodle();
+            }
         }
     }
     1
+}
+
+/// Puts the cache into the Oodle library xtool has loaded: by now it has, because xtool loads
+/// Oodle as it starts (its OodleDLL unit's initialisation) and its plugins later (rtool 0.8.9,
+/// reverse-engineered: OodleDLL's entry, 0x74af30, comes before the plugin loader's, 0x74b080, in
+/// its unit table). Unused blocks are kept up to an eighth of the RAM.
+unsafe fn oodle_cache_in_loaded_oodle() {
+    unsafe {
+        let mut status: MemoryStatusEx = core::mem::zeroed();
+        status.length = core::mem::size_of::<MemoryStatusEx>() as u32;
+        let limit = if GlobalMemoryStatusEx(&mut status) != 0 { (status.total_phys / 8) as usize } else { 1 << 30 };
+        // (xtool's own search: oo2core_3 to _9, the first it finds.)
+        for n in b'3'..=b'9' {
+            let mut name = *b"oo2core_N_win64.dll\0";
+            name[8] = n;
+            let module = GetModuleHandleA(name.as_ptr());
+            if !module.is_null() {
+                oodle_cache::install(module, limit);
+                return;
+            }
+        }
+    }
 }
 
 /// xtool's plugin entry point. Returning false means "not available": xtool only calls it for
