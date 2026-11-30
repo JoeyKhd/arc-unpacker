@@ -3610,9 +3610,11 @@ fn md5_list_from_setup(inno: &crate::inno::Setup, selected: Option<&std::collect
     Ok((!list.is_empty()).then_some(list))
 }
 
-/// The text of an MD5 list. FitGirl's lists are made on a Russian Windows: names that aren't
-/// plain ASCII are in its ANSI code page, 1251, not UTF-8 (RimWorld's "Russian (Русский).tar").
-/// Lines that are valid UTF-8 are taken as they are, the others are read as code page 1251.
+/// The text of an MD5 list. Names that aren't plain ASCII are in an ANSI code page, not UTF-8:
+/// 1251 in RimWorld's list ("Russian (Русский).tar", made on a Russian Windows), but 1252 in
+/// EA SPORTS FC 27's ("Suporte Técnico.rtf": read as 1251 it was "TЙcnico", and 7 files were
+/// reported missing although the install was identical). Lines that are valid UTF-8 are taken as
+/// they are; each other line is read in the code page that makes real words of it (`ansi_line`).
 pub(crate) fn md5_list_text(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     if let Ok(s) = std::str::from_utf8(bytes) {
@@ -3620,20 +3622,39 @@ pub(crate) fn md5_list_text(bytes: &[u8]) -> String {
     }
     bytes
         .split_inclusive(|&b| b == b'\n')
-        .map(|line| std::str::from_utf8(line).map(str::to_owned).unwrap_or_else(|_| cp1251(line)))
+        .map(|line| std::str::from_utf8(line).map(str::to_owned).unwrap_or_else(|_| ansi_line(line)))
         .collect()
 }
 
-fn cp1251(bytes: &[u8]) -> String {
+/// A line in some ANSI code page: read in 1251 (Cyrillic, FitGirl's own), 1252 (Western) and
+/// 1250 (Central European), the first that gives no word mixing Latin and Cyrillic letters and no
+/// symbol inside a word. "Suporte T\xe9cnico" is "TЙcnico" in 1251 (a mixed word), "Técnico" in
+/// 1252; "Russian (\xd0\xf3\xf1\xf1\xea\xe8\xe9)" is "Русский" in 1251, and on such a tie 1251 wins.
+fn ansi_line(bytes: &[u8]) -> String {
+    [1251, 1252, 1250].into_iter().map(|cp| code_page(cp, bytes)).min_by_key(|s| oddness(s)).unwrap_or_default()
+}
+
+/// How unlike real names a decoded line is: words mixing Latin and Cyrillic letters count most,
+/// then symbols inside words ("³" for Polish "ł" read as 1252).
+fn oddness(s: &str) -> usize {
+    let latin = |c: char| c.is_ascii_alphabetic() || (('\u{c0}'..='\u{24f}').contains(&c) && c.is_alphabetic());
+    let cyrillic = |c: char| ('\u{400}'..='\u{4ff}').contains(&c);
+    let symbol = |c: char| !c.is_ascii() && !c.is_alphabetic() && !('\u{2010}'..='\u{206f}').contains(&c);
+    s.split(|c: char| c.is_whitespace() || "\\/.,;:()[]{}_-+&'\"!?*#".contains(c))
+        .map(|w| if w.chars().any(latin) && w.chars().any(cyrillic) { 1000 } else { w.chars().filter(|&c| symbol(c)).count() })
+        .sum()
+}
+
+fn code_page(cp: u32, bytes: &[u8]) -> String {
     use windows_sys::Win32::Globalization::MultiByteToWideChar;
     let Ok(len) = i32::try_from(bytes.len()) else { return String::from_utf8_lossy(bytes).into_owned() };
     // SAFETY: `bytes` is `len` bytes long; the second call writes at most `n` units into `wide`.
-    let n = unsafe { MultiByteToWideChar(1251, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0) };
+    let n = unsafe { MultiByteToWideChar(cp, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0) };
     if n <= 0 {
         return String::from_utf8_lossy(bytes).into_owned();
     }
     let mut wide = vec![0u16; n as usize];
-    let n = unsafe { MultiByteToWideChar(1251, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), n) };
+    let n = unsafe { MultiByteToWideChar(cp, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), n) };
     String::from_utf16_lossy(&wide[..n.max(0) as usize])
 }
 
@@ -4231,6 +4252,30 @@ mod tests {
         assert!(dash.ends_with("Etta James – At Last.ogg\n"));
         // UTF-8 lists are unchanged.
         assert_eq!(md5_list_text("a *Español.txt\n".as_bytes()), "a *Español.txt\n");
+    }
+
+    #[test]
+    fn md5_lists_in_code_page_1252() {
+        // EA SPORTS FC 27's fitgirl.md5: Western names in code page 1252. Read as 1251 they were
+        // "Suporte TЙcnico.rtf" and the like, and arc-unpack reported 7 files missing.
+        let line = |name: &[u8]| [b"0123456789abcdef0123456789abcdef *Support\\EA Help\\".as_slice(), name, b".rtf\r\n"].concat();
+        for (bytes, name) in [
+            (line(b"Suporte T\xe9cnico"), "Suporte Técnico"),
+            (line(b"Servicio t\xe9cnico"), "Servicio técnico"),
+            (line(b"Technick\xe1 podpora"), "Technická podpora"),
+            (line(b"Apoio T\xe9cnico"), "Apoio Técnico"),
+            (line(b"Hj\xe4lp"), "Hjälp"),
+            (line(b"Assist\xeancia"), "Assistência"),
+        ] {
+            assert!(md5_list_text(&bytes).contains(&format!("EA Help\\{name}.rtf")), "{name}: {}", md5_list_text(&bytes));
+        }
+        // A list mixing both: each line on its own.
+        let mut both = line(b"Suporte T\xe9cnico");
+        both.extend_from_slice(b"2791a01a58fc95edd73f1812840669d2 *Languages\\Russian (\xd0\xf3\xf1\xf1\xea\xe8\xe9).tar\r\n");
+        let text = md5_list_text(&both);
+        assert!(text.contains("Suporte Técnico.rtf") && text.contains("Russian (Русский).tar"), "{text}");
+        // Polish "ł" (0xb3) is a symbol in 1252 ("³"), a letter in 1250.
+        assert!(md5_list_text(b"0 *Pomoc techniczna \xb3\xb9cznie.txt\n").contains("łącznie"));
     }
 
     #[test]
