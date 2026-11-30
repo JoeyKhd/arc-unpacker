@@ -256,6 +256,58 @@ pub fn map_listed_tool(path: &Path) -> bool {
         && sha256_file(path).is_ok_and(|d| MAP_LISTED.iter().any(|k| k.0 == meta.len() && k.1 == crate::extract::hex(&d)))
 }
 
+/// MGSV's fgpack2.exe (40,960 B, 32-bit, not large-address aware): Sergeanur's "MGS V QAR Tool
+/// v1.3.3" (MGSV_QAR_Tool.pdb). `fgpack2 X.inf` packs: it reads X.inf and every file X.inf
+/// lists, and writes X.dat (X up to the name's first dot), in the folder it runs in (or the
+/// one X.inf's path names). Like builder.exe, not one of `OVERLAP_SAFE`: its steps run beside
+/// others with the listed files counted as read (install.rs, `inf_touches`). MGSV runs 15 of
+/// them one at a time (texture0-4, chunk0-4, data1, 00/01 twice: 256 s, at 0.4-0.9 cores).
+/// Reverse-engineered: main (FUN_00405730) packs when the argument holds ".inf" (strstr, case
+/// as written) and reads dictionary.txt only to unpack (FUN_00401000/FUN_004012c0 are skipped).
+/// The pack (FUN_00402df0) opens with fopen only: X.inf "r" (0x402e35), X.dat "wb" (0x4031e4,
+/// 0x40392d) and each listed path "rb" (0x4032d7, 0x403cf2), relative to its folder; its
+/// CreateDirectoryA calls (0x4042bb, 0x4043f6, 0x4048ab, 0x404a37) are all in the unpack, and
+/// system() only pauses after the usage text (0x40586e). No other file, temp-name or named-object
+/// imports. A listed path is the word after the first `|` of a line (`%llx|%s key=...`), which
+/// its unpack writes as the archive's folder and the name inside (`%s\%s` or `%s%s`, 0x4043a5).
+const INF_LISTED: &[(u64, &str)] = &[(40960, "a5ae6384eaa872e5543848dc892d10053252228a4c3df9186b9508aa6a9a0740")];
+
+/// Whether `path` is MGSV's fgpack2.exe (see `INF_LISTED`).
+pub fn inf_listed_tool(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    INF_LISTED.iter().any(|k| k.0 == meta.len())
+        && sha256_file(path).is_ok_and(|d| INF_LISTED.iter().any(|k| k.0 == meta.len() && k.1 == crate::extract::hex(&d)))
+}
+
+/// The paths a QAR tool .inf lists (`INF_LISTED`), as the tool reads them: on each line with a
+/// `|` after a hex number, the word that follows (fscanf's `%s`: up to whitespace), relative to
+/// the folder it runs in. None unless it starts as one of the tool's two formats ("SQAR", or
+/// "QARversion=") and every such path is plain ASCII and not empty (the ANSI fopen's code page
+/// would decide other names). A line the tool's fscanf would stop at only makes the list longer
+/// here than what it reads, never shorter.
+pub fn qar_inf_paths(inf: &[u8]) -> Option<Vec<String>> {
+    let text = std::str::from_utf8(inf).ok()?;
+    let first = text.lines().next()?.trim();
+    if first != "SQAR" && !first.starts_with("QARversion=") {
+        return None;
+    }
+    let mut out = Vec::new();
+    for line in text.lines().skip(1) {
+        let Some((hash, rest)) = line.split_once('|') else { continue };
+        let hash = hash.trim_start();
+        let hash = hash.strip_prefix("0x").or_else(|| hash.strip_prefix("0X")).unwrap_or(hash);
+        if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let path = rest.split(|c: char| c.is_ascii_whitespace()).next().unwrap_or_default();
+        if path.is_empty() || !path.is_ascii() {
+            return None;
+        }
+        out.push(path.to_string());
+    }
+    Some(out)
+}
+
 /// The files a builder.exe map lists, in its order, as written (relative to the folder builder
 /// runs in): a u32 count, then each file's NUL-terminated name and its u64 offset in the output.
 /// None unless the whole map is exactly that, with plain ASCII names that aren't empty (builder
@@ -1780,6 +1832,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("builder.exe"), b"MZ").unwrap();
         assert!(!map_listed_tool(&dir.path().join("builder.exe")));
+    }
+
+    #[test]
+    fn qar_inf_paths_as_the_tool_reads_them() {
+        // Both of the QAR tool's .inf formats (its unpack's fprintf lines): the word after the
+        // first | of each hash|path line, up to the space; the header and section lines have none.
+        let sqar = "SQAR\nflags 800\nunk_section 2\n5c3a2b19\n0x77aa\n1f2e3d4c5b6a7980|texture0\\Assets\\tpp\\a.ftexs key=0 version=0 compressed=1\n  ab|texture0\\5c1f7a.lua key=3 version=2 compressed=0\n";
+        assert_eq!(qar_inf_paths(sqar.as_bytes()), Some(vec![r"texture0\Assets\tpp\a.ftexs".to_string(), r"texture0\5c1f7a.lua".to_string()]));
+        let old = "QARversion=14\r\n1a2b|00\\Assets\\x.lua key=0 version=0\r\n";
+        assert_eq!(qar_inf_paths(old.as_bytes()), Some(vec![r"00\Assets\x.lua".to_string()]));
+        // Lines the tool's fscanf can't take aren't paths; an unknown first line or a path that
+        // isn't plain ASCII (the ANSI fopen's code page) is no .inf this reads.
+        assert_eq!(qar_inf_paths(b"SQAR\nflags 0\nnot|a hash\nzz|x key=0\n"), Some(vec![]));
+        assert_eq!(qar_inf_paths(b"hello\n1a|x key=0\n"), None);
+        assert_eq!(qar_inf_paths("SQAR\n1a|caf\u{e9}.lua key=0\n".as_bytes()), None);
+        assert_eq!(qar_inf_paths(b"SQAR\n1a| key=0\n"), None);
+        assert_eq!(qar_inf_paths(b""), None);
+        // fgpack2.exe is known by its bytes, not its name.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("fgpack2.exe"), b"MZ").unwrap();
+        assert!(!inf_listed_tool(&dir.path().join("fgpack2.exe")));
     }
 
     #[test]

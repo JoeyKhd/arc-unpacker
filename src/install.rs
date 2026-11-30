@@ -1866,6 +1866,9 @@ enum ToolKind {
     /// FitGirl's builder.exe (`tools::map_listed_tool`): `builder X` writes X from X.map, X.sml
     /// and the files X.map lists.
     MapListed,
+    /// MGSV's fgpack2.exe (`tools::inf_listed_tool`): `fgpack2 X.inf` writes X.dat from the
+    /// files X.inf lists.
+    InfListed,
 }
 
 /// Step numbers for the log: "step 86", "steps 85, 86".
@@ -1886,7 +1889,9 @@ fn file_stamp(p: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
 fn tool_kind(tool: &Path, stand_in: Option<(&Path, &Path)>) -> Option<ToolKind> {
     let map = stand_in.filter(|(program, _)| file_stamp(program).is_some() && file_stamp(program) == file_stamp(tool)).map(|s| s.1);
     let named = crate::tools::overlap_tool(tool, map).map(|(skip, memory)| ToolKind::Named(skip, memory));
-    named.or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
+    named
+        .or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
+        .or_else(|| crate::tools::inf_listed_tool(tool).then_some(ToolKind::InfListed))
 }
 
 const MIB: u64 = 1 << 20;
@@ -2094,6 +2099,10 @@ enum Disk {
     /// As much as the files a `<prefix>*` wildcard may find in a folder hold (as
     /// `Touches::globs` has it: The Sims 3's `copy /b nul+037-* 037.fgp`).
     Glob(String, String),
+    /// As much as these files, and everything in these folders and their subfolders, hold:
+    /// fgpack2.exe's X.dat holds the files X.inf lists (`inf_touches`), which are counted by
+    /// their folders (one walk, not a metadata call for each of 30,000 files).
+    Tree(Vec<PathBuf>),
     /// hpatchz's new file: the size its diff's header gives (`hdiff_new_size`), else the old
     /// file's and the diff's together.
     Hpatchz { old: PathBuf, diff: PathBuf },
@@ -2178,6 +2187,29 @@ fn folder_bytes(folder: &Path, keep: impl Fn(&str) -> bool) -> u64 {
         .fold(0u64, |a, m| a.saturating_add(m.len()))
 }
 
+/// What a file holds, or a folder with all its subfolders (links not followed); 0 if it isn't
+/// there. (The sizes come with the folder listing: no call per file.)
+fn tree_bytes(p: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(p) else { return 0 };
+    if !meta.is_dir() {
+        return if meta.is_file() { meta.len() } else { 0 };
+    }
+    let mut sum = 0u64;
+    let mut todo = vec![p.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else { continue };
+        for e in entries.flatten() {
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() && !m.file_type().is_symlink() {
+                todo.push(e.path());
+            } else if m.is_file() {
+                sum = sum.saturating_add(m.len());
+            }
+        }
+    }
+    sum
+}
+
 /// What a step may write at most (`Touches::disk`), its files looked at now; None when that
 /// isn't told. Files that aren't there count nothing (an output not made yet, or a step whose
 /// command fails without them). `volume` tells a folder's volume (`ScriptRunner::volume`, which
@@ -2193,6 +2225,7 @@ fn disk_bytes(disk: &[Disk], volume: &mut dyn FnMut(&Path) -> Option<String>) ->
             Disk::Files(files) => files.iter().fold(0u64, |a, f| a.saturating_add(size(f))),
             Disk::Built { end, last, sml } => end.saturating_add(last.iter().map(|p| size(p)).max().unwrap_or(0)).saturating_add(size(sml)),
             Disk::Glob(folder, prefix) => folder_bytes(Path::new(folder), |name| may_match(name, prefix)),
+            Disk::Tree(paths) => paths.iter().fold(0u64, |a, p| a.saturating_add(tree_bytes(p))),
             Disk::Hpatchz { old, diff } => hdiff_new_size(&read_head(diff, 64)).unwrap_or_else(|| size(old).saturating_add(size(diff))),
             Disk::Move { from, to } => {
                 // The file stays on its folder's volume; it goes into the folder `to` names, or
@@ -2444,6 +2477,7 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
     let (skip, memory) = match kind(tool) {
         Some(ToolKind::Named(skip, memory)) => (skip, memory),
         Some(ToolKind::MapListed) => return builder_touches(t, tool, args, dir),
+        Some(ToolKind::InfListed) => return inf_touches(t, tool, args, dir),
         None => return Err(format!("{name} isn't known to touch only the files it is given")),
     };
     t.memory.push(tool_need(memory, args, skip, dir));
@@ -2513,6 +2547,60 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
         }
     }
     t.disk.push(Disk::Built { end, last, sml: with(".sml") });
+    Ok(())
+}
+
+/// Adds what `fgpack2 X.inf` (MGSV's QAR tool, `tools::INF_LISTED`) touches: it reads X.inf and
+/// every path X.inf lists, and writes X.dat (X up to the name's first dot), in the folder X.inf
+/// is in. The .inf is read now and `settled` (a step in flight that may still change it makes
+/// this one run alone). Its paths name the folder they were unpacked to and the files inside
+/// (texture0\Assets\...): counted as read by their first folder, so 30,000 of them make a few
+/// keys, which the step's own `&&rd /q /s texture0` and later steps meet as before. What it may
+/// write is what those hold together (`Disk::Tree`); in memory, a 32-bit program without the
+/// large-address flag: 2 GiB at most.
+fn inf_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) -> Result<(), String> {
+    let [inf] = args else { return Err("fgpack2.exe with other than one file".into()) };
+    // (It goes into the .inf's folder only for a \ in its name: with a /, it would read the
+    // listed paths and write X.dat from where it started.)
+    if inf.starts_with('-') || inf.contains(['*', '?', '/']) {
+        return Err(format!("fgpack2.exe {inf}"));
+    }
+    let inf = resolve_in(dir, inf);
+    let (Some(folder), Some(name)) = (inf.parent(), inf.file_name().and_then(|n| n.to_str())) else {
+        return Err(format!("fgpack2.exe {}", inf.display()));
+    };
+    // It packs only for a name holding ".inf" as written (strstr), and names X.dat after the
+    // name's first dot.
+    if !name.ends_with(".inf") {
+        return Err(format!("fgpack2.exe {name} (it packs an .inf, written so)"));
+    }
+    let base = name.split('.').next().unwrap_or_default();
+    let bytes = std::fs::read(&inf).map_err(|e| format!("reading {}: {e}", inf.display()))?;
+    let paths = crate::tools::qar_inf_paths(&bytes).ok_or_else(|| format!("{} isn't an .inf fgpack2.exe reads as such", inf.display()))?;
+    t.memory.push(Need::Bytes(2 << 30, Vec::new()));
+    let key = touch_key(tool, &mut t.named)?;
+    t.reads.push(key.clone());
+    t.settled.push(key);
+    let inf_key = touch_key(&inf, &mut t.named)?;
+    t.reads.push(inf_key.clone());
+    t.settled.push(inf_key);
+    t.writes.push(touch_key(&folder.join(format!("{base}.dat")), &mut t.named)?);
+    let mut tops: Vec<PathBuf> = Vec::new();
+    for p in paths {
+        if p.contains(['*', '?']) {
+            return Err(format!("a wildcard in {}", inf.display()));
+        }
+        // A relative path inside a folder counts as that folder; anything else as itself.
+        let mut parts = p.split(['\\', '/']).filter(|s| !s.is_empty());
+        let first = parts.next().unwrap_or_default();
+        let relative = !p.starts_with(['\\', '/']) && !p.contains(':');
+        let top = if relative && parts.next().is_some() && first != "." && first != ".." { folder.join(first) } else { resolve_in(folder, &p) };
+        if !tops.contains(&top) {
+            t.reads.push(touch_key(&top, &mut t.named)?);
+            tops.push(top);
+        }
+    }
+    t.disk.push(Disk::Tree(tops));
     Ok(())
 }
 
@@ -5122,6 +5210,7 @@ mod tests {
             r"c:\run\tmp\x5.exe" => Some(ToolKind::Named(0, Memory::Hpatchz)),
             r"c:\run\tmp\x2.exe" | r"c:\run\tmp\fsb.exe" | r"c:\run\tmp\cls-precomp.dll" => Some(ToolKind::Named(0, Memory::Files)),
             r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
+            r"c:\run\tmp\work\fgpack2.exe" => Some(ToolKind::InfListed),
             _ => None,
         }
     }
@@ -5812,6 +5901,78 @@ mod tests {
         // A step that names the same file still waits.
         let del = touches(CMD, r" /C del 008-1-sns.sns", dir).unwrap();
         assert_eq!(ea_1.conflict(&del).as_deref(), Some(r"c:\ab\9-a\temp2\008-1-sns.sns"));
+    }
+
+    #[test]
+    fn mgsv_fgpack2_steps_run_beside_each_other() {
+        // MGSV's steps 10-14 (texture0-4) and 216-221 (chunk0-4, data1): `fgpack2 X.inf&&rd /q /s
+        // X` packs the files X.inf lists, in folder X, into X.dat. One .inf's step meets no other's;
+        // X.dat's x2n step, a step that removes another's folder, and the `del *.inf` after
+        // them wait.
+        const GIB: u64 = 1 << 30;
+        let tmp = tempfile::tempdir().unwrap();
+        let long = std::fs::canonicalize(tmp.path()).unwrap();
+        let dir = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
+        let d = dir.to_string_lossy().into_owned();
+        let key = |rel: &str| path_key(&dir.join(rel)).unwrap();
+        // An .inf as the QAR tool's unpack writes it: SQAR, its flags and section, then a
+        // hash|path line for each file.
+        let inf = |name: &str, files: &[(&str, usize)]| {
+            let mut s = String::from("SQAR\nflags 800\nunk_section 1\n5c3a2b19\n");
+            for (i, (p, n)) in files.iter().enumerate() {
+                s += &format!("{:x}|{p} key=0 version=0 compressed=0\n", 0x1f2e_3d4c_5b6a_7900u64 + i as u64);
+                let f = dir.join(p);
+                std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                std::fs::write(f, vec![0u8; *n]).unwrap();
+            }
+            std::fs::write(dir.join(name), s).unwrap();
+        };
+        inf("texture0.inf", &[(r"texture0\Assets\tpp\a.ftexs", 3000), (r"texture0\Assets\tpp\b.ftexs", 500), (r"texture0\5c1f7a.lua", 20)]);
+        inf("texture1.inf", &[(r"texture1\Assets\c.ftexs", 700)]);
+        inf("chunk0.inf", &[(r"chunk0\x.fpk", 10)]);
+        inf("chunk1.inf", &[(r"chunk1\y.fpk", 10)]);
+        const TOOL: &str = r"C:\Run\tmp\work\fgpack2.exe";
+        let step = |line: &str| touches(CMD, &format!(r" /C {TOOL} {line}"), &d);
+        let t0 = step("texture0.inf&&rd /q /s texture0").unwrap();
+        let t1 = step("texture1.inf&&rd /q /s texture1").unwrap();
+        // It reads its program, the .inf and the folder of the listed files, and writes X.dat
+        // (the rd is the line's own).
+        assert_eq!(t0.reads, [r"c:\run\tmp\work\fgpack2.exe".to_string(), key("texture0.inf"), key("texture0")]);
+        assert_eq!(t0.writes, [key("texture0.dat"), key("texture0")]);
+        assert!(t0.settled.contains(&key("texture0.inf")));
+        assert_eq!(t0.conflict(&t1), None);
+        // A 32-bit program without the large-address flag; on the disk, what the folder holds.
+        assert_eq!(step_need(&t0.memory), Some(2 * GIB + STEP_FLOOR));
+        assert!(t0.disk.contains(&Disk::Tree(vec![dir.join("texture0")])));
+        assert_eq!(tree_bytes(&dir.join("texture0")), 3520);
+        assert_eq!(tree_bytes(&dir.join(r"texture0\5c1f7a.lua")), 20);
+        // X.dat's patch waits for it, as does a step changing a listed file.
+        let x2 = touches(CMD, r" /C C:\Run\tmp\x2.exe texture0.dat texture0.dat.x2", &d).unwrap();
+        assert_eq!(t0.conflict(&x2).as_deref(), Some(key("texture0.dat").as_str()));
+        let inside = touches(CMD, r" /C C:\Run\tmp\x2.exe texture0\Assets\tpp\a.ftexs a.x2", &d).unwrap();
+        assert!(t0.conflict(&inside).is_some());
+        // Step 217 also removes chunk0, which step 216 reads: it waits.
+        let c0 = step("chunk0.inf&&rd /q /s chunk0").unwrap();
+        let c1 = step("chunk1.inf&&rd /q /s chunk1&&rd /q /s chunk0").unwrap();
+        assert!(c0.conflict(&c1).is_some());
+        assert_eq!(c1.conflict(&t0), None);
+        // Step 227's `del ... *.inf` (a wildcard other than name*) runs alone, after them all.
+        let del = touches(CMD, r" /C C:\Run\tmp\x2.exe data1.dat data1.dat.x2&&del data1.dat.x2 *.inf", &d);
+        assert!(del.unwrap_err().contains("other than name*"));
+        // Anything else runs alone: another case of the name (it would unpack), switches, a
+        // missing or unknown .inf, a / (it would stay in its folder).
+        assert!(step("texture0.INF").unwrap_err().contains("written so"));
+        assert!(step("-r texture0.inf").unwrap_err().contains("other than one file"));
+        assert!(step("missing.inf").unwrap_err().contains("reading"));
+        std::fs::write(dir.join("odd.inf"), "hello\n").unwrap();
+        assert!(step("odd.inf").unwrap_err().contains("isn't an .inf"));
+        assert!(step("sub/texture0.inf").is_err());
+        // In a folder named with a \, it reads and writes there.
+        std::fs::create_dir_all(dir.join(r"1\0")).unwrap();
+        std::fs::write(dir.join(r"1\0\00.inf"), "QARversion=24\n1a2b|00\\Assets\\x.lua key=0 version=0\n").unwrap();
+        let sub = step(r"1\0\00.inf").unwrap();
+        assert_eq!(sub.writes, [key(r"1\0\00.dat")]);
+        assert_eq!(sub.reads[2], key(r"1\0\00"));
     }
 
     #[test]
