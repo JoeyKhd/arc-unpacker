@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 139,
   "own_installer_total_s": 57021.6,
-  "arc_unpacker_total_s": 32759.5
+  "arc_unpacker_total_s": 32734.8
  },
  "repacks": [
   {
@@ -437,6 +437,15 @@
    "byte_identical": true
   },
   {
+   "name": "God of War III Remastered",
+   "download_bytes": 30047634400,
+   "own_installer_s": 373.8,
+   "arc_unpacker_s": 150.4,
+   "speedup": 2.49,
+   "arc_unpacker_version": "1.0.14-dev",
+   "byte_identical": true
+  },
+  {
    "name": "Halls of Torment",
    "download_bytes": 864859128,
    "own_installer_s": 34.5,
@@ -613,15 +622,6 @@
    "own_installer_s": 61.4,
    "arc_unpacker_s": 28.9,
    "speedup": 2.12,
-   "arc_unpacker_version": "1.0.7",
-   "byte_identical": true
-  },
-  {
-   "name": "God of War III Remastered",
-   "download_bytes": 30047634400,
-   "own_installer_s": 373.8,
-   "arc_unpacker_s": 175.1,
-   "speedup": 2.13,
    "arc_unpacker_version": "1.0.7",
    "byte_identical": true
   },
