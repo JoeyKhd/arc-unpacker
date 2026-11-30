@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 135,
+  "repacks": 136,
   "overall_speedup": 1.75,
   "best_speedup": 5.6,
-  "byte_identical": 135,
-  "own_installer_total_s": 53651.7,
-  "arc_unpacker_total_s": 30606.2
+  "byte_identical": 136,
+  "own_installer_total_s": 54959.9,
+  "arc_unpacker_total_s": 31378.9
  },
  "repacks": [
   {
@@ -902,6 +902,15 @@
    "arc_unpacker_s": 24.4,
    "speedup": 1.69,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Witcher 3 - Remastered",
+   "download_bytes": 70091447857,
+   "own_installer_s": 1308.2,
+   "arc_unpacker_s": 772.7,
+   "speedup": 1.69,
+   "arc_unpacker_version": "1.0.12",
    "byte_identical": true
   },
   {
