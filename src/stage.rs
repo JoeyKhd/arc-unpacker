@@ -919,11 +919,50 @@ fn external_untee(spec: ExtSpec, mut input: Stream, ctx: &Ctx) -> Result<Stream>
                 b => input = Box::new(io::Cursor::new(vec![b]).chain(input)),
             }
         }
+        // FitGirl's bcm.exe on a 4x4 block: decoded here (src/bcm.rs), by it only if that fails.
+        if !spec.header && spec.datafile.is_none() && crate::bcm::known(&spec.argv) {
+            let mut packed = Vec::new();
+            input.read_to_end(&mut packed).context("reading the bcm stage's input")?;
+            match bcm_here(&spec.label, &packed, &ctx2) {
+                Ok((spill, cleanup)) => {
+                    io::copy(&mut BufReader::with_capacity(IO_BUF, spill), &mut w).context("passing on what bcm decoded")?;
+                    drop(cleanup);
+                    w.finish()?;
+                    return Ok(());
+                }
+                Err(e) => {
+                    eprintln!("note: {}: {e:#}; the repack's bcm.exe decodes it", spec.label);
+                    input = Box::new(io::Cursor::new(packed));
+                }
+            }
+        }
         run_process(&spec, input, &mut w, &ctx2)?;
         w.finish()?;
         Ok(())
     });
     Ok(Box::new(r))
+}
+
+/// FitGirl's bcm stage decoded on this stage's thread (`bcm::decode`), at the priority bcm.exe had
+/// (`perf::raise_stage_thread`), into a temp file as bcm.exe writes one: that file, read from its
+/// start, once the stream's CRC matched (the guard deletes it). The log line says "(in arc-unpack)".
+fn bcm_here(label: &str, packed: &[u8], ctx: &Ctx) -> Result<(std::fs::File, Cleanup)> {
+    use std::io::Seek;
+    if ctx.tune {
+        crate::perf::raise_stage_thread();
+    }
+    let path = ctx.temp_dir.join(format!("arcunp-{}-{}.bcm", std::process::id(), unique()));
+    let cleanup = Cleanup(vec![path.clone()]);
+    let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).with_context(|| format!("create {}", path.display()))?;
+    let (t0, c0) = (Instant::now(), crate::perf::thread_cpu_seconds());
+    let mut out = io::BufWriter::with_capacity(IO_BUF, file);
+    crate::bcm::decode(packed, &mut out)?;
+    let mut file = out.into_inner().map_err(|e| e.into_error())?;
+    file.seek(io::SeekFrom::Start(0))?;
+    if let (Some(c0), Some(c1)) = (c0, crate::perf::thread_cpu_seconds()) {
+        ctx.reg.native.lock().unwrap().push((format!("{label} (in arc-unpack)"), c1 - c0, t0.elapsed().as_secs_f64()));
+    }
+    Ok((file, cleanup))
 }
 
 /// FitGirl's lzma2 stage decoded on a thread of arc-unpack's (`xz::decode`), at the priority the
@@ -1518,5 +1557,34 @@ mod tests {
         let mut out = Vec::new();
         assert!(xz_here("lzma2", Box::new(io::Cursor::new(data[..data.len() / 2].to_vec())), &ctx).read_to_end(&mut out).is_err());
         assert_eq!(ctx.reg.join().len(), 1);
+    }
+
+    /// FitGirl's bcm stage on the stage's thread: bcm's bytes through a temp file that is gone
+    /// afterwards, a cpu/wall line under its label, and a damaged stream an error (which leaves
+    /// the block to bcm.exe), with no temp file left either.
+    #[test]
+    fn bcm_stage_decodes_into_a_temp_file() {
+        let data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/bcm/text-100k-b16k.bcm")).unwrap();
+        let mut expect = Vec::new();
+        crate::bcm::decode(&data, &mut expect).unwrap();
+        let tmp = std::env::temp_dir().join(format!("arcunp-bcm-stage-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ctx = Ctx { temp_dir: tmp.clone(), host_dir: tmp.clone(), tune: false, reg: Registry::default(), readahead: true };
+        let (mut spill, cleanup) = bcm_here("bcm", &data, &ctx).unwrap();
+        let mut out = Vec::new();
+        spill.read_to_end(&mut out).unwrap();
+        assert!(out == expect && out.len() == 100_000);
+        drop(spill);
+        drop(cleanup);
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+        if cfg!(windows) {
+            assert_eq!(ctx.reg.native.lock().unwrap()[0].0, "bcm (in arc-unpack)");
+        }
+        let mut bad = data.clone();
+        let k = bad.len() - 2;
+        bad[k] ^= 1;
+        assert!(bcm_here("bcm", &bad, &ctx).is_err());
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }
