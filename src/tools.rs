@@ -138,6 +138,15 @@ const KNOWN: &[(u64, &str, Role)] = &[
 ///   _unlink and system and its /tmp/xdtest.<pid>.* names belong to its `test` command.
 /// - oggvorbis2fsb5 (fsb.exe, both builds; open source): `fsb in out`. fopen only; the MCF
 ///   runtime's named object in the 331,264 B build carries the process id.
+/// - FitGirl's x2.exe (7,680 B; SILENT HILL - Townfall, Solo Leveling: ARISE OVERDRIVE, Cuphead
+///   and the other fsb games: `x2 X.fgpack X.fgpack.x2` right before `fsb X.fgpack ...`), x2n's
+///   sibling with the data inside the patch. Reverse-engineered (main FUN_004011b0): it opens
+///   argv[1] and argv[2] read/write with OPEN_EXISTING, reads the patch's u64 new size and its
+///   records ([u64 offset][1-byte length, 0 = 256][the bytes]), writes each at its offset in the
+///   target, and sets the target's end; it imports nothing but CreateFileA, ReadFile, WriteFile,
+///   SetFilePointer, SetEndOfFile, CloseHandle and GetLastError (no temp names, no named
+///   objects). Run alone, each x2 step waited for the fsb step before it (SILENT HILL: 2.5-6.7 s
+///   each, 44 s in all), so the fsb steps ran one after another.
 /// - Not RTPatch's x3.exe (Unravel Two): the files it patches are named only inside its patch
 ///   file, and a target another step holds open becomes a reboot-pending rename (MoveFileEx
 ///   DELAY_UNTIL_REBOOT) with the new file missing. (Its CPU pinning is only the MSVC CRT's FDIV
@@ -162,6 +171,7 @@ const OVERLAP_SAFE: &[(u64, &str, usize, Memory)] = &[
     (548804, "9bf8d067de9448e521afe1f8108caa0f85b4b7c7933641efd44bc43533920565", 0, Memory::Xdelta3),
     (331264, "d1f00ff506d77a3f219c497e444306f7949c0a9b9e029f15bb862aa521fd26f8", 0, Memory::Files),
     (1153277, "98d7c11a27dc7b0da976d5b01374e0359d92b2d3b5439c5d26bad70ec618d811", 0, Memory::Files),
+    (7680, "985f5ff185749eba4cf6d0ddf3458762667266be3838a10c4c1dfbb9ce91d8ea", 0, Memory::Files),
     (24576, "eb9a914ff781bc2f088e70d1b99faca73d98a96325a4a154cf52b3b52a4f860a", 0, Memory::Files),
     (97280, "5c7ecad4da5b60aca44594b29e8b6529dec2489d5e05e1a5f59af345b9b43045", 1, Memory::Lzma),
     (108544, "a95222984f60e3f5bea4099cab85868946523391b0e50d7f6dcc5e866d0b0dbd", 1, Memory::Lzma),
@@ -186,7 +196,7 @@ pub enum Memory {
     /// LzmaAlone 15.12 and 19.00: `e` about 11.5 times its dictionary (`-d{N}`, "[12, 30] :
     /// default = 24 (16 MiB)", its help); `d` takes the dictionary its file's header names.
     Lzma,
-    /// No memory option (raw2hif, fsb, FS22's fgpack, the xor, lz4 and x2n stand-ins): it may
+    /// No memory option (raw2hif, fsb, x2, FS22's fgpack, the xor, lz4 and x2n stand-ins): it may
     /// hold the files it is given whole, and its output as big again.
     Files,
     /// Not told by its command line.

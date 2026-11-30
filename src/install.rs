@@ -5120,6 +5120,7 @@ mod tests {
             r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1, Memory::Files)),
             r"c:\run\tmp\x.exe" | r"c:\users\john smith\run\tmp\x.exe" => Some(ToolKind::Named(0, Memory::Xdelta3)),
             r"c:\run\tmp\x5.exe" => Some(ToolKind::Named(0, Memory::Hpatchz)),
+            r"c:\run\tmp\x2.exe" | r"c:\run\tmp\fsb.exe" => Some(ToolKind::Named(0, Memory::Files)),
             r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
             _ => None,
         }
@@ -5770,6 +5771,23 @@ mod tests {
         // A short (8.3) name, or a path that leaves the folder, keeps it alone.
         assert!(extract_touches(&archive, &ini, &[], Path::new(r"C:\ab\NOGAME~1"), ["a"].into_iter()).unwrap_err().contains("short (8.3)"));
         assert!(extract_touches(&archive, &ini, &[], main, ["../x"].into_iter()).is_err());
+    }
+
+    #[test]
+    fn fsb_steps_run_beside_the_next_files_x2_steps() {
+        // SILENT HILL - Townfall's steps 4-7: x2 patches each .fgpack, then fsb rebuilds it.
+        // The x2 of the next file meets neither the fsb before it nor that fsb's move, so the
+        // fsb steps run side by side; the fsb of a file waits for that file's own x2.
+        let dir = r"C:\ab\2-a";
+        let x2_01 = touches(CMD, r" /C C:\Run\tmp\x2.exe 01.fgpack 01.fgpack.x2&&del 01.fgpack.x2", dir).unwrap();
+        let fsb_01 = touches(CMD, r" /C C:\Run\tmp\fsb.exe 01.fgpack 01.fgpack.fsb&&move 01.fgpack.fsb 01.fgpack", dir).unwrap();
+        let x2_02 = touches(CMD, r" /C C:\Run\tmp\x2.exe 02.fgpack 02.fgpack.x2&&del 02.fgpack.x2", dir).unwrap();
+        let fsb_02 = touches(CMD, r" /C C:\Run\tmp\fsb.exe 02.fgpack 02.fgpack.fsb&&move 02.fgpack.fsb 02.fgpack", dir).unwrap();
+        assert_eq!(x2_02.writes, [r"c:\ab\2-a\02.fgpack", r"c:\ab\2-a\02.fgpack.x2", r"c:\ab\2-a\02.fgpack.x2"]);
+        assert_eq!(fsb_01.conflict(&x2_02), None);
+        assert_eq!(fsb_01.conflict(&fsb_02), None);
+        assert_eq!(x2_01.conflict(&fsb_01).as_deref(), Some(r"c:\ab\2-a\01.fgpack"));
+        assert_eq!(x2_02.conflict(&fsb_02).as_deref(), Some(r"c:\ab\2-a\02.fgpack"));
     }
 
     #[test]
