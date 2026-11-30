@@ -39,3 +39,5 @@ jobs:
         run: cargo clippy --locked --all-targets
       - name: xtool plugin
         run: cargo build --locked --manifest-path xtool-timer/Cargo.toml
+      - name: xtool plugin tests
+        run: cargo test --locked --manifest-path xtool-timer/Cargo.toml
