@@ -44,7 +44,7 @@ fn sb(text: impl Into<String>, size: f32) -> RichText {
 /// font is used.
 fn apply_theme(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into())).join("Fonts");
+    let dir = arc_unpack::sysdirs::windows().join("Fonts");
     if let Ok(bytes) = std::fs::read(dir.join("segoeui.ttf")) {
         fonts.font_data.insert("segoe".into(), Arc::new(egui::FontData::from_owned(bytes)));
         fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "segoe".into());
@@ -1512,7 +1512,8 @@ impl App {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui.button("Open game folder").clicked() {
-                        let _ = std::process::Command::new("explorer").arg(self.target.trim()).spawn();
+                        // (By its full path: a bare name is looked for next to this program first.)
+                        let _ = std::process::Command::new(arc_unpack::sysdirs::explorer()).arg(self.target.trim()).spawn();
                     }
                     // A desktop shortcut that wasn't asked for can still be made.
                     if ok && !self.desktop_asked && !report.shortcuts.is_empty() && self.shortcut_result.is_none() {

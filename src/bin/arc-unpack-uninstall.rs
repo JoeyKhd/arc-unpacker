@@ -241,7 +241,7 @@ mod win {
         let buttons: &[(i32, &str)] = if left { &[(OPEN_FOLDER, "Open folder")] } else { &[] };
         let pressed = dialog(&Dialog { instruction: &instruction, content: &content, buttons, common: TDCBF_CLOSE_BUTTON, ..Dialog::default() });
         if pressed == OPEN_FOLDER {
-            let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+            let _ = std::process::Command::new(arc_unpack::sysdirs::explorer()).arg(dir).spawn();
         }
     }
 
@@ -252,7 +252,11 @@ mod win {
     fn clean_up_later(dir: &Path, rec: &Record, removal: &Removal, tmp: Option<&Path>) {
         let exe = dir.join(uninstall::EXE);
         let folder_goes = rec.made_folder && removal.kept.is_empty() && removal.failed.is_empty();
-        let mut step = format!("ping -n 2 127.0.0.1 >nul & del /f /q \"{}\" 2>nul", exe.display());
+        // Windows' programs by their full paths: this copy runs as administrator from %TEMP%,
+        // where a bare "cmd.exe" is looked for first (this program's own folder), as cmd looks
+        // for "ping" in its current folder and on the user's PATH.
+        let ping = arc_unpack::sysdirs::system32().join("PING.EXE");
+        let mut step = format!("\"{}\" -n 2 127.0.0.1 >nul & del /f /q \"{}\" 2>nul", ping.display(), exe.display());
         let mut done = format!("if not exist \"{}\"", exe.display());
         if folder_goes {
             step.push_str(&format!(" & rd \"{}\" 2>nul", dir.display()));
@@ -263,7 +267,7 @@ mod win {
             done.push_str(&format!(" if not exist \"{}\"", t.display()));
         }
         let line = format!("/C \"for /l %i in (1,1,30) do @({step} & {done} exit)\"");
-        let _ = std::process::Command::new("cmd.exe").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW).spawn();
+        let _ = std::process::Command::new(arc_unpack::sysdirs::cmd()).raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW).spawn();
     }
 
     /// Runs this program again with administrator rights (Windows asks) and waits for it. None

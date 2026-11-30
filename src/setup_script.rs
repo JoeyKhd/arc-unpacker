@@ -401,7 +401,10 @@ impl<'a> InnoHost<'a> {
             let (k, default) = var.split_once('|').unwrap_or((var, ""));
             return Ok(std::env::var(k).unwrap_or_else(|_| default.to_string()));
         }
-        let win = env("SystemRoot");
+        // Windows' folders from Windows, as Inno takes them, not from the environment (which a
+        // program of the user's can set; see `sysdirs`): {cmd} is the one program the script may
+        // start from outside its folders (`runnable`).
+        let win = p(&crate::sysdirs::windows());
         Ok(match lower.as_str() {
             "app" => p(&self.folders.app),
             "tmp" => p(&self.folders.tmp),
@@ -1507,7 +1510,7 @@ pub fn create_shortcuts(shortcuts: &[Shortcut], dir: Option<&Path>) -> Result<Ve
         ));
         out.push(file);
     }
-    let status = std::process::Command::new("powershell.exe")
+    let status = std::process::Command::new(crate::sysdirs::powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .status()
@@ -1520,7 +1523,7 @@ pub fn create_shortcuts(shortcuts: &[Shortcut], dir: Option<&Path>) -> Result<Ve
 /// they can be redirected, e.g. to OneDrive.
 #[cfg(windows)]
 fn special_folder(name: &str) -> Result<PathBuf> {
-    let out = std::process::Command::new("powershell.exe")
+    let out = std::process::Command::new(crate::sysdirs::powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", &format!("[Environment]::GetFolderPath('{name}')")])
         .creation_flags(0x0800_0000)
         .output()

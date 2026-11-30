@@ -24,6 +24,7 @@ pub mod publish;
 pub mod rtpatch;
 pub mod runtimes;
 pub mod stage;
+pub mod sysdirs;
 pub mod tools;
 pub mod uelrsplit;
 pub mod uninstall;

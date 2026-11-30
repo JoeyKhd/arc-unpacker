@@ -241,8 +241,10 @@ fn installed(kind: Kind) -> bool {
     }
 }
 
+/// The Windows folder, from Windows: msiexec.exe and curl.exe are started from it, and the
+/// environment's SystemRoot can be set by any program of the user's (see `sysdirs`).
 fn system_root() -> PathBuf {
-    std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+    crate::sysdirs::windows()
 }
 
 fn in_winsxs(prefix: &str) -> bool {
@@ -352,7 +354,7 @@ fn download(url: &str, to: &Path) -> Result<()> {
 fn signer(path: &Path) -> Result<String> {
     let script = "$s = Get-AuthenticodeSignature -LiteralPath $env:ARC_UNPACK_SIGNED_FILE; \
                   if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject } else { 'INVALID ' + $s.Status }";
-    let out = std::process::Command::new("powershell.exe")
+    let out = std::process::Command::new(crate::sysdirs::powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("ARC_UNPACK_SIGNED_FILE", path)
         .output()

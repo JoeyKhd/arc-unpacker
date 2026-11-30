@@ -3344,8 +3344,9 @@ impl ScriptRunner<'_> {
         let mut cmd;
         let is_batch = program.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
         if is_batch {
-            // As Inno's Exec does: batch files run through cmd.exe.
-            cmd = std::process::Command::new(std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into()));
+            // As Inno's Exec does: batch files run through cmd.exe (Windows' own, not the
+            // environment's ComSpec, which a program of the user's can set; see `sysdirs`).
+            cmd = std::process::Command::new(crate::sysdirs::cmd());
             raw_arg(&mut cmd, &format!("/C \"\"{}\"{args}\"", program.display()));
         } else {
             cmd = std::process::Command::new(program);
