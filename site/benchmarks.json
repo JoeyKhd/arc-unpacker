@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 136,
   "own_installer_total_s": 54959.9,
-  "arc_unpacker_total_s": 31378.9
+  "arc_unpacker_total_s": 31381.0
  },
  "repacks": [
   {
@@ -32,21 +32,21 @@
    "byte_identical": true
   },
   {
-   "name": "Farming Simulator 17",
-   "download_bytes": 3479992859,
-   "own_installer_s": 332.7,
-   "arc_unpacker_s": 71.7,
-   "speedup": 4.64,
-   "arc_unpacker_version": "1.0.12",
-   "byte_identical": true
-  },
-  {
    "name": "Octopath Traveler",
    "download_bytes": 1811705188,
    "own_installer_s": 184.1,
    "arc_unpacker_s": 39.8,
    "speedup": 4.63,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Farming Simulator 17",
+   "download_bytes": 3479992859,
+   "own_installer_s": 332.7,
+   "arc_unpacker_s": 73.8,
+   "speedup": 4.51,
+   "arc_unpacker_version": "1.0.13-dev",
    "byte_identical": true
   },
   {
