@@ -139,6 +139,9 @@ struct RunArgs {
 }
 
 fn main() {
+    // Before anything else: every program this one starts gets Windows' cmd.exe as ComSpec,
+    // never one set in the user's environment (`sysdirs::comspec`).
+    arc_unpack::sysdirs::use_windows_comspec();
     if let Err(e) = real_main() {
         eprintln!("error: {e:#}");
         std::process::exit(1);

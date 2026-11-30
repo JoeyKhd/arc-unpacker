@@ -9,6 +9,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() {
+    // Before anything else: the programs this one starts (its copy, the clean-up cmd) get
+    // Windows' cmd.exe as ComSpec, never one set in the user's environment (`sysdirs::comspec`).
+    arc_unpack::sysdirs::use_windows_comspec();
     #[cfg(windows)]
     std::process::exit(win::run());
     #[cfg(not(windows))]

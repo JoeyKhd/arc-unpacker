@@ -54,6 +54,36 @@ pub fn is_cmd(path: &Path) -> bool {
     p == lower(&cmd()) || p == lower(&windows().join("System32").join("cmd.exe"))
 }
 
+/// ComSpec for the programs arc-unpack starts: Windows' cmd.exe. The inherited value stays as
+/// it is when it names that already (as Windows sets it, `%SystemRoot%\system32\cmd.exe`), so
+/// nearly always nothing changes.
+///
+/// arc-unpack starts cmd.exe by its full path (`cmd`), but cmd.exe itself starts the program
+/// ComSpec names for a FOR /F command's command and for each side of a pipe, and so do the C
+/// runtime's system() and _popen() in a repack's tools (RTPatch's patchw32.dll, kept in many
+/// {tmp} folders, has its own ComSpec launcher). ComSpec is the user's environment, which any
+/// program of the user's can set (HKCU\Environment): set once to a program that passes each
+/// call on to the real cmd.exe, so that nothing looks wrong, it would run as administrator in
+/// every later install whose steps or tools use one of those.
+pub fn comspec() -> std::ffi::OsString {
+    match std::env::var_os("ComSpec") {
+        Some(v) if is_cmd(Path::new(&v)) => v,
+        _ => cmd().into_os_string(),
+    }
+}
+
+/// Gives this process `comspec`, so that every program it starts, and theirs, inherit it: the
+/// codecs and helpers, the runtime installers, the install script's steps. Called first in
+/// `main`, before any other thread runs.
+pub fn use_windows_comspec() {
+    let value = comspec();
+    if std::env::var_os("ComSpec").as_deref() != Some(value.as_os_str()) {
+        // SAFETY: called first in `main`, while no other thread of this process can read the
+        // environment (and on Windows Rust sets it under its lock with SetEnvironmentVariableW).
+        unsafe { std::env::set_var("ComSpec", value) };
+    }
+}
+
 /// Windows PowerShell.
 pub fn powershell() -> PathBuf {
     system32().join("WindowsPowerShell").join("v1.0").join("powershell.exe")
@@ -135,6 +165,7 @@ mod tests {
         }
         let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
         assert_eq!(super::system32().parent().map(lower), Some(lower(&super::windows())));
+        assert!(super::is_cmd(std::path::Path::new(&super::comspec())));
     }
 
     /// A cmd.exe next to the program (as in Downloads, next to arc-unpack-gui.exe) is what a bare

@@ -1506,6 +1506,19 @@ fn exec_line(program: &Path, args: &str) -> (PathBuf, String) {
     (program.to_path_buf(), line)
 }
 
+/// The command that starts an Exec step's `program` (`exec_line`), with Windows' cmd.exe as
+/// its ComSpec (`sysdirs::comspec`): the cmd.exe of a batch step or a `{cmd} /C` line starts
+/// ComSpec's program for a FOR /F command and each side of a pipe, which one set in the user's
+/// environment would make theirs, run as administrator. (`main` gives arc-unpack's own process
+/// that value too; this holds also where arc-unpack is used as a library, as in its tests.)
+fn step_command(program: &Path, args: &str) -> std::process::Command {
+    let (exe, line) = exec_line(program, args);
+    let mut cmd = std::process::Command::new(exe);
+    raw_arg(&mut cmd, &line);
+    cmd.env("ComSpec", crate::sysdirs::comspec());
+    cmd
+}
+
 /// What a step's program is told about the stand-ins (`tools::substitute`): their list (`map`,
 /// None without stand-ins) and arc-unpack's program (`cli`, for the FreeArc ones,
 /// `tools::freearc_extract`), each only from here. The stand-in runs the program named in
@@ -3488,9 +3501,7 @@ impl ScriptRunner<'_> {
     }
 
     fn spawn(&mut self, program: &Path, args: &str, dir: &Path) -> Result<std::process::Child> {
-        let (exe, line) = exec_line(program, args);
-        let mut cmd = std::process::Command::new(exe);
-        raw_arg(&mut cmd, &line);
+        let mut cmd = step_command(program, args);
         cmd.current_dir(dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         standin_env(&mut cmd, self.standins.as_ref().map(|(_, map, _)| map.as_path()), cli_exe());
         crate::stage::apply_child_flags(&mut cmd, self.opts.tune);
@@ -4646,6 +4657,55 @@ mod tests {
         run(&cmd, r#" /C copy /b t1.txt+t2.txt t4.txt&&del t1.txt"#);
         assert_eq!(std::fs::read_to_string(ab.join("t4.txt")).unwrap(), "hello world");
         assert!(!ab.join("t1.txt").exists());
+    }
+
+    /// Set (to the test's folder) in the run of this test program that
+    /// `steps_take_no_comspec_from_the_environment` starts, with ComSpec naming a program
+    /// planted there.
+    #[cfg(windows)]
+    const COMSPEC_INNER: &str = "ARC_UNPACK_TEST_COMSPEC_INNER";
+
+    /// A batch step's FOR /F command and pipe run in Windows' cmd.exe when the environment names
+    /// another program as ComSpec (a copy of hostname.exe here, which answers neither): a cmd.exe
+    /// started as before takes it for both, a step's doesn't, nor one started as before once
+    /// `use_windows_comspec` has given this process Windows' ComSpec.
+    #[cfg(windows)]
+    #[test]
+    fn steps_take_no_comspec_from_the_environment() {
+        use std::process::Command;
+        let out = |c: &mut Command| String::from_utf8_lossy(&c.output().unwrap().stdout).into_owned();
+        if let Some(dir) = std::env::var_os(COMSPEC_INNER).map(PathBuf::from) {
+            let bat = dir.join("t.bat");
+            let before = || {
+                let (exe, line) = exec_line(&bat, "");
+                let mut c = Command::new(exe);
+                raw_arg(&mut c, &line);
+                out(&mut c)
+            };
+            let both = |text: &str| text.contains("got-forf-ok") && text.contains("pipe-ok");
+            let was = before();
+            assert!(!was.contains("forf-ok") && !was.contains("pipe-ok"), "cmd didn't take the planted ComSpec: the test shows nothing ({was})");
+            let step = out(&mut step_command(&bat, ""));
+            assert!(both(&step), "{step}");
+            crate::sysdirs::use_windows_comspec();
+            assert!(crate::sysdirs::is_cmd(Path::new(&std::env::var_os("ComSpec").unwrap())));
+            let now = before();
+            assert!(both(&now), "{now}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let planted = dir.path().join("planted.exe");
+        std::fs::copy(crate::sysdirs::system32().join("hostname.exe"), &planted).unwrap();
+        let bat = "@echo off\r\nfor /f \"delims=\" %%a in ('echo forf-ok') do echo got-%%a\r\necho pipe-ok | findstr pipe\r\n";
+        std::fs::write(dir.path().join("t.bat"), bat).unwrap();
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "install::tests::steps_take_no_comspec_from_the_environment", "--test-threads", "1"])
+            .env(COMSPEC_INNER, dir.path())
+            .env("ComSpec", &planted)
+            .output()
+            .unwrap();
+        let all = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        assert!(run.status.success() && all.contains("1 passed"), "{all}");
     }
 
     #[test]

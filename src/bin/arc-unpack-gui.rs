@@ -228,6 +228,9 @@ fn drop_zone(ui: &mut egui::Ui, active: bool) -> egui::Response {
 }
 
 fn main() -> eframe::Result {
+    // Before anything else: every program this one starts gets Windows' cmd.exe as ComSpec,
+    // never one set in the user's environment (`sysdirs::comspec`).
+    arc_unpack::sysdirs::use_windows_comspec();
     // Started by a stand-in for FreeArc's unarc as arc-unpack's program (an install from this
     // window runs it, never one found next to it): it extracts, with no window.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
