@@ -1339,12 +1339,14 @@ struct ScriptRunner<'a> {
 /// A program file as told apart for `ScriptRunner::safe_tools`: its path, size and time.
 type ToolFile = (PathBuf, (u64, Option<std::time::SystemTime>));
 
-/// A tool step running beside the next steps.
+/// A step running beside the next steps: a tool, or the extraction of an archive an earlier step
+/// made (see `overlap_extract`).
 struct Overlapped {
     n: usize,
+    /// The tool and its arguments, or the archive (and no arguments).
     program: PathBuf,
     args: String,
-    child: std::process::Child,
+    job: Job,
     cpu: Option<crate::perf::CpuJob>,
     started: std::time::Instant,
     /// The files and folders it touches (see `step_touches`).
@@ -1357,6 +1359,13 @@ struct Overlapped {
     volume: Option<String>,
     /// Whether it reads or writes big files on a spinning disk (see `seek_room`).
     heavy: bool,
+}
+
+/// What runs for a step in flight.
+enum Job {
+    Process(std::process::Child),
+    /// `extract::run` on a thread of its own, stopped through `cancel`.
+    Extract { handle: Option<std::thread::JoinHandle<Result<Summary>>>, cancel: Arc<AtomicBool> },
 }
 
 /// How long programs the script started without waiting may run on after the script ended.
@@ -1670,6 +1679,29 @@ fn long_path_name(p: &Path) -> Option<PathBuf> {
 #[cfg(not(windows))]
 fn long_path_name(_: &Path) -> Option<PathBuf> {
     None
+}
+
+/// What extracting `archive` (with its config `arc_ini` and codec programs `programs`) into `out`
+/// touches: it reads those and writes each of the archive's `entries` there (with its folders).
+/// Err when a path can't be compared, or holds a short (8.3) name, which may be another name of
+/// a file another step names.
+fn extract_touches<'a>(archive: &Path, arc_ini: &Path, programs: &[PathBuf], out: &Path, entries: impl Iterator<Item = &'a str>) -> Result<Touches, String> {
+    let key = |p: &Path| -> Result<String, String> {
+        let k = path_key(p).ok_or_else(|| format!("{} can't be compared", p.display()))?;
+        if k.contains('~') {
+            return Err(format!("{} may be a short (8.3) name", p.display()));
+        }
+        Ok(k)
+    };
+    let mut t = Touches::default();
+    for p in [archive, arc_ini].into_iter().chain(programs.iter().map(PathBuf::as_path)) {
+        t.reads.push(key(p)?);
+    }
+    for e in entries {
+        let path = extract::safe_join(out, e).map_err(|e| format!("{e:#}"))?;
+        t.writes.push(key(&path)?);
+    }
+    Ok(t)
 }
 
 /// Whether two `path_key`s meet: the same file, or one inside the other's folder.
@@ -3316,11 +3348,36 @@ impl ScriptRunner<'_> {
     /// may take in memory is free (`fits`), and what they may write fits on its disk
     /// (`disk_room`).
     fn start_overlapped(&mut self, program: &Path, args: &str, dir: &Path, touches: Touches) -> Result<()> {
+        let (need, disk, volume, heavy) = self.admit(dir, &touches, None)?;
+        let child = self.spawn(program, args, dir)?;
+        let cpu = crate::perf::CpuJob::track(&child);
+        self.overlapped.push(Overlapped {
+            n: self.n,
+            program: program.to_path_buf(),
+            args: args.to_string(),
+            job: Job::Process(child),
+            cpu,
+            started: std::time::Instant::now(),
+            touches,
+            need,
+            disk,
+            volume,
+            heavy,
+        });
+        Ok(())
+    }
+
+    /// Waits until a step touching `touches` in `dir` may start beside the steps in flight: none
+    /// of them touches what it changes or changes what it touches, a CPU is free, and (with what
+    /// they all may take) the spinning disk, memory and disk space allow it. What it may take
+    /// in memory and write are told from `touches` (`step_need`, `disk_bytes`), or given in
+    /// `told`. Returns those two, its volume and whether it is heavy (for its `Overlapped`).
+    fn admit(&mut self, dir: &Path, touches: &Touches, told: Option<(u64, u64)>) -> Result<(u64, u64, Option<String>, bool)> {
         let limit = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         // The steps in flight it meets, worked out once (a builder.exe step reads a thousand
         // files): no step starts meanwhile, and these only finish. Logged when it had to wait,
         // and for what: the .err then shows what kept steps apart.
-        let blockers: Vec<(usize, String)> = self.overlapped.iter().filter_map(|o| Some((o.n, o.touches.conflict(&touches)?))).collect();
+        let blockers: Vec<(usize, String)> = self.overlapped.iter().filter_map(|o| Some((o.n, o.touches.conflict(touches)?))).collect();
         let ns: Vec<usize> = blockers.iter().map(|b| b.0).collect();
         let full = self.overlapped.len() >= limit;
         let waited = std::time::Instant::now();
@@ -3335,7 +3392,10 @@ impl ScriptRunner<'_> {
         // What it may write, and where (for the disk below): told from its files now, as its
         // memory is. (A few metadata calls; each folder's volume is asked once.)
         let volume = self.volume(dir);
-        let writes = disk_bytes(&touches.disk, &mut |p: &Path| self.volume(p)).unwrap_or(u64::MAX);
+        let writes = match told {
+            Some((_, bytes)) => bytes,
+            None => disk_bytes(&touches.disk, &mut |p: &Path| self.volume(p)).unwrap_or(u64::MAX),
+        };
         // On a spinning disk, one step with big files at a time (`seek_room`).
         let heavy = heavy_step(writes, || volume.as_deref().is_some_and(|v| self.spins(v)));
         let one_big = |r: &Self| seek_room(heavy, volume.as_deref(), r.overlapped.iter().map(|o| (o.volume.as_deref(), o.heavy)));
@@ -3356,8 +3416,10 @@ impl ScriptRunner<'_> {
         // Then memory: copies of one tool may run one per CPU (12 x5.exe -s-2g in a row), so
         // a step starts beside others only while what they all may take is free. Told from
         // its files now, which no step in flight touches any more.
-        let need = step_need(&touches.memory);
-        let mine = need.unwrap_or(u64::MAX);
+        let mine = match told {
+            Some((bytes, _)) => bytes,
+            None => step_need(&touches.memory).unwrap_or(u64::MAX),
+        };
         let room = move |r: &Self| {
             let in_flight = r.overlapped.iter().fold(0u64, |a, o| a.saturating_add(o.need));
             let (free, total, commit) = crate::guard::memory_and_commit();
@@ -3433,22 +3495,7 @@ impl ScriptRunner<'_> {
                 ),
             );
         }
-        let child = self.spawn(program, args, dir)?;
-        let cpu = crate::perf::CpuJob::track(&child);
-        self.overlapped.push(Overlapped {
-            n: self.n,
-            program: program.to_path_buf(),
-            args: args.to_string(),
-            child,
-            cpu,
-            started: std::time::Instant::now(),
-            touches,
-            need: mine,
-            disk: writes,
-            volume,
-            heavy,
-        });
-        Ok(())
+        Ok((mine, writes, volume, heavy))
     }
 
     /// What early extractions may still write (for `disk_room`): `early_left` of each one that
@@ -3525,12 +3572,23 @@ impl ScriptRunner<'_> {
         loop {
             let mut i = 0;
             while i < self.overlapped.len() {
-                match self.overlapped[i].child.try_wait()? {
-                    Some(status) => {
+                match &mut self.overlapped[i].job {
+                    Job::Process(child) => match child.try_wait()? {
+                        Some(status) => {
+                            let o = self.overlapped.remove(i);
+                            self.report_exit(&o.program, &o.args, status, o.cpu.as_ref(), o.started, Some(o.n));
+                        }
+                        None => i += 1,
+                    },
+                    Job::Extract { handle, .. } if handle.as_ref().is_none_or(|h| h.is_finished()) => {
+                        let done = handle.take().map(|h| h.join());
                         let o = self.overlapped.remove(i);
-                        self.report_exit(&o.program, &o.args, status, o.cpu.as_ref(), o.started, Some(o.n));
+                        if let Err(e) = self.report_extract(&o, done) {
+                            self.kill_overlapped();
+                            return Err(e);
+                        }
                     }
-                    None => i += 1,
+                    Job::Extract { .. } => i += 1,
                 }
             }
             if done(self) {
@@ -3554,10 +3612,110 @@ impl ScriptRunner<'_> {
         }
     }
 
+    /// Starts the extraction of `archive` into `out` beside the next steps, if it may: Ok(Err)
+    /// says why it runs alone instead. Only for an archive the script made itself (not one from
+    /// the repack folder: those are extracted early, `plan_prefetches`), whole, with no backup
+    /// of the files it replaces and nothing the script started without waiting still running
+    /// (both need it alone: `extract`). It waits for the steps in flight that may still change
+    /// the archive or its config, then reads its file list: what it writes (`extract_touches`).
+    /// The steps after it wait for it where they meet it, as for a tool step.
+    fn overlap_extract(&mut self, archive: &Path, out: &Path, arc_ini: &Path) -> Result<Result<(), String>> {
+        if std::env::var_os("ARC_UNPACK_EXTRACT_ALONE").is_some() {
+            return Ok(Err("ARC_UNPACK_EXTRACT_ALONE is set".into()));
+        }
+        if self.prefetch.iter().any(|p| p.archive == archive) {
+            return Ok(Err("it is a repack archive (extracted early, or not at all beside steps)".into()));
+        }
+        // (Tools the script unpacks to {tmp} are swapped for stand-ins before each tool step,
+        // `substitute_tools`: they must be complete by then.)
+        if !(out == self.app || path_inside(out, &self.app)) {
+            return Ok(Err("it unpacks outside the game folder".into()));
+        }
+        if self.backup.is_some() {
+            return Ok(Err("the game files it replaces are backed up first".into()));
+        }
+        if self.watched() {
+            return Ok(Err("a program the script started without waiting is still running".into()));
+        }
+        let (Some(arc_key), Some(cfg_key)) = (path_key(archive), path_key(arc_ini)) else {
+            return Ok(Err("its paths can't be compared".into()));
+        };
+        let ns: Vec<usize> = self.overlapped.iter().filter(|o| o.touches.may_change(&arc_key) || o.touches.may_change(&cfg_key)).map(|o| o.n).collect();
+        if !ns.is_empty() {
+            let waited = std::time::Instant::now();
+            self.wait_overlapped(|r| r.overlapped.iter().all(|o| !ns.contains(&o.n)))?;
+            let file = archive.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+            events::info(self.sink, format!("step {} waited {:.1}s for {} ({file})", self.n, waited.elapsed().as_secs_f64(), steps_list(&ns)));
+        }
+        if !archive.is_file() {
+            return Ok(Err("its archive isn't there".into()));
+        }
+        let cfg = self.config(arc_ini)?;
+        let a = match Archive::open(archive) {
+            Ok(a) => a,
+            Err(e) => return Ok(Err(format!("its archive can't be read ({e:#})"))),
+        };
+        if let Some(why) = &a.unlisted {
+            return Ok(Err(format!("what it unpacks isn't known: {why}")));
+        }
+        let programs = codec_programs(&cfg, archive);
+        let touches = match extract_touches(archive, arc_ini, &programs, out, a.entries.iter().map(|e| e.path.as_str())) {
+            Ok(t) => t,
+            Err(why) => return Ok(Err(why)),
+        };
+        // Its memory is the codecs', which the extraction itself waits for (src/guard.rs), as an
+        // early extraction does: 0 here, and what it holds shows in the free memory steps see.
+        let bytes = unpacked_size(&a);
+        let (need, disk, volume, heavy) = self.admit(out, &touches, Some((0, bytes)))?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let eopts = self.options(out.to_path_buf(), Some(out), cancel.clone());
+        std::fs::create_dir_all(&eopts.temp_dir)?;
+        let sink = self.sink.clone();
+        let handle = std::thread::spawn(move || extract::run(vec![a], &cfg, &eopts, &sink));
+        self.overlapped.push(Overlapped {
+            n: self.n,
+            program: archive.to_path_buf(),
+            args: String::new(),
+            job: Job::Extract { handle: Some(handle), cancel },
+            cpu: None,
+            started: std::time::Instant::now(),
+            touches,
+            need,
+            disk,
+            volume,
+            heavy,
+        });
+        Ok(Ok(()))
+    }
+
+    /// Logs how an extraction beside other steps did, and counts its files and problems as
+    /// `extract` does; an error (or a thread that panicked) fails the install, as there.
+    fn report_extract(&mut self, o: &Overlapped, done: Option<std::thread::Result<Result<Summary>>>) -> Result<()> {
+        let wall = o.started.elapsed().as_secs_f64();
+        let s = match done {
+            Some(Ok(r)) => r.with_context(|| format!("step {}: extract {}", o.n, o.program.display()))?,
+            _ => bail!("step {}: the extraction of {} stopped unexpectedly", o.n, o.program.display()),
+        };
+        let ok = s.problems.is_empty() && !s.cancelled;
+        events::info(self.sink, format!("step {} finished ({wall:.1}s){}", o.n, if ok { "" } else { " FAILED" }));
+        self.merge(s);
+        Ok(())
+    }
+
     fn kill_overlapped(&mut self) {
         for mut o in std::mem::take(&mut self.overlapped) {
-            let _ = o.child.kill();
-            let _ = o.child.wait();
+            match &mut o.job {
+                Job::Process(child) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                Job::Extract { handle, cancel } => {
+                    cancel.store(true, Ordering::Relaxed);
+                    if let Some(h) = handle.take() {
+                        let _ = h.join();
+                    }
+                }
+            }
         }
     }
 
@@ -3661,6 +3819,20 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
         if matches!(step, Step::Exec { .. }) {
             self.substitute_tools();
         }
+        // An archive an earlier step made (Call of Duty: Black Ops' 26 iw_XX.fgpack, each made by
+        // builder.exe and extracted right after) extracts beside the next steps when nothing in
+        // flight or to come meets it; else it runs alone, as before.
+        let mut extract_alone = None;
+        if let Step::Extract { archive, out, cfg, base: None } = step {
+            match self.overlap_extract(archive, out, cfg)? {
+                Ok(()) => {
+                    events::info(self.sink, format!("step {}: {step} (runs beside the next steps)", self.n));
+                    self.start_prefetches();
+                    return Ok(true);
+                }
+                Err(why) => extract_alone = Some(why),
+            }
+        }
         let alone = match step {
             Step::Exec { program, args, dir, wait: true } => match self.overlap_touches(program, args, dir) {
                 Ok(touches) => {
@@ -3672,7 +3844,8 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
                 Err(why) => why,
             },
             Step::Exec { wait: false, .. } => "the script doesn't wait for it".into(),
-            Step::Extract { .. } | Step::Rar { .. } | Step::SevenZip { .. } => "it unpacks an archive".into(),
+            Step::Extract { .. } => extract_alone.unwrap_or_else(|| "it unpacks part of an archive".into()),
+            Step::Rar { .. } | Step::SevenZip { .. } => "it unpacks an archive".into(),
         };
         // Everything else runs alone, after the tool steps still running.
         self.join_logged(&format!("step {}", self.n), &format!("runs alone: {alone}"))?;
@@ -5568,6 +5741,35 @@ mod tests {
         // full (those that are there are spelled out: `short_names_are_spelled_out`).
         assert_eq!(touches(CMD, r" /C del DATAPC~1.FOR", dir).unwrap_err(), r"C:\ab\2-a\inner_\DATAPC~1.FOR may be a short (8.3) name");
         assert!(touches(CMD, r" /C del x", r"C:\ab\NOGAME~1\Game").is_err());
+    }
+
+    #[test]
+    fn extracts_of_made_archives_run_beside_others() {
+        // Call of Duty: Black Ops: builder.exe makes iw_39.fgpack, which is extracted into main;
+        // then builder.exe makes iw_38.fgpack from its own folder.
+        let main = Path::new(r"C:\ab\2-a\main");
+        let (archive, ini, tool) = (main.join("iw_39.fgpack"), PathBuf::from(r"C:\Run\tmp\arc.ini"), PathBuf::from(r"C:\Run\tmp\cls-lolz.dll"));
+        let x = extract_touches(&archive, &ini, std::slice::from_ref(&tool), main, ["zone/english/a.ff", "b.ff"].into_iter()).unwrap();
+        assert_eq!(x.reads, [r"c:\ab\2-a\main\iw_39.fgpack", r"c:\run\tmp\arc.ini", r"c:\run\tmp\cls-lolz.dll"]);
+        assert_eq!(x.writes, [r"c:\ab\2-a\main\zone\english\a.ff", r"c:\ab\2-a\main\b.ff"]);
+        let next = touches(CMD, r" /C C:\Run\tmp\x.exe -f -d -s iw_38.x iw_38.fgpack.x iw_38.fgpack&&del iw_38.x&&rd /q /s iw_38", r"C:\ab\2-a\main").unwrap();
+        assert_eq!(x.conflict(&next), None);
+        // A step that makes the archive, deletes what it unpacks or its folder, or replaces a
+        // codec it runs, meets it.
+        let make = touches(CMD, r" /C C:\Run\tmp\x.exe -f -d -s iw_39.x iw_39.fgpack.x iw_39.fgpack", r"C:\ab\2-a\main").unwrap();
+        assert_eq!(x.conflict(&make).as_deref(), Some(r"c:\ab\2-a\main\iw_39.fgpack"));
+        let del = touches(CMD, r" /C del b.ff", r"C:\ab\2-a\main").unwrap();
+        assert_eq!(x.conflict(&del).as_deref(), Some(r"c:\ab\2-a\main\b.ff"));
+        let rd = touches(CMD, r" /C rd /q /s zone", r"C:\ab\2-a\main").unwrap();
+        assert!(x.conflict(&rd).is_some());
+        let codec = touches(CMD, r" /C copy /y C:\Run\tmp\new.dll C:\Run\tmp\cls-lolz.dll", r"C:\ab\2-a").unwrap();
+        assert_eq!(x.conflict(&codec).as_deref(), Some(r"c:\run\tmp\cls-lolz.dll"));
+        // Another archive unpacking the same file goes after it.
+        let y = extract_touches(&main.join("iw_38.fgpack"), &ini, &[], main, ["b.ff"].into_iter()).unwrap();
+        assert_eq!(x.conflict(&y).as_deref(), Some(r"c:\ab\2-a\main\b.ff"));
+        // A short (8.3) name, or a path that leaves the folder, keeps it alone.
+        assert!(extract_touches(&archive, &ini, &[], Path::new(r"C:\ab\NOGAME~1"), ["a"].into_iter()).unwrap_err().contains("short (8.3)"));
+        assert!(extract_touches(&archive, &ini, &[], main, ["../x"].into_iter()).is_err());
     }
 
     #[test]
