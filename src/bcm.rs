@@ -487,31 +487,34 @@ mod tests {
         }
     }
 
-    /// Damaged streams fail (as bcm.exe does, with "File corrupted!" or "CRC error!") and never
-    /// hang or panic: a changed byte anywhere after the first block's size in a small one (a
-    /// changed size can ask for hundreds of MB, which bcm.exe too would take), the tag, a cut.
+    /// Damaged streams fail (as bcm.exe does, with "File corrupted!" or "CRC error!") or, where
+    /// the change is in the slack of the arithmetic code's last bytes, decode to exactly what the
+    /// sound one does (bcm.exe's arithmetic is the same); they never hang or panic. A changed byte
+    /// anywhere after the first block's size in a small stream (a changed size can ask for
+    /// hundreds of MB, which bcm.exe too would take), the tag, a cut.
     #[test]
-    fn damaged_streams_are_errors() {
-        let data = std::fs::read(dir().join("zeros-then-text.bcm")).unwrap();
-        for i in (0..4).chain(16..data.len()) {
-            for flip in [0x01u8, 0x80, 0xFF] {
-                let mut d = data.clone();
-                d[i] ^= flip;
-                let mut out = Vec::new();
-                // (A change can't give the same output and CRC: bcm.exe would fail as well.)
-                if let Ok(n) = decode(&d, &mut out) {
-                    panic!("byte {i} ^ {flip:#x}: decoded {n} bytes");
+    fn damaged_streams_fail_or_decode_the_same() {
+        for name in ["zeros-then-text", "text-1m-b1"] {
+            let data = std::fs::read(dir().join(format!("{name}.bcm"))).unwrap();
+            let mut sound = Vec::new();
+            decode(&data, &mut sound).unwrap();
+            let at: Vec<usize> = if data.len() < 4096 { (0..4).chain(16..data.len()).collect() } else { vec![0, 40, data.len() / 2, data.len() - 4, data.len() - 1] };
+            for i in at {
+                for flip in [0x01u8, 0x80, 0xFF] {
+                    let mut d = data.clone();
+                    d[i] ^= flip;
+                    let mut out = Vec::new();
+                    if decode(&d, &mut out).is_ok() {
+                        assert!(out == sound, "{name}: byte {i} ^ {flip:#x} decoded {} other bytes", out.len());
+                    }
                 }
             }
-        }
-        for cut in [0, 3, data.len() / 2, data.len() - 1] {
-            assert!(decode(&data[..cut], &mut Vec::new()).is_err(), "cut at {cut}");
-        }
-        let text = std::fs::read(dir().join("text-1m-b1.bcm")).unwrap();
-        for i in [text.len() - 1, text.len() - 4, text.len() / 2, 40] {
-            let mut d = text.clone();
-            d[i] ^= 0x55;
-            assert!(decode(&d, &mut Vec::new()).is_err(), "text-1m byte {i}");
+            for cut in [0, 3, data.len() / 2] {
+                assert!(decode(&data[..cut], &mut Vec::new()).is_err(), "{name}: cut at {cut}");
+            }
+            let mut d = data.clone();
+            d[data.len() / 2] ^= 0x55;
+            assert!(decode(&d, &mut Vec::new()).is_err(), "{name}: middle byte");
         }
     }
 

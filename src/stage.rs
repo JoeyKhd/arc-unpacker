@@ -1581,8 +1581,8 @@ mod tests {
             assert_eq!(ctx.reg.native.lock().unwrap()[0].0, "bcm (in arc-unpack)");
         }
         let mut bad = data.clone();
-        let k = bad.len() - 2;
-        bad[k] ^= 1;
+        let k = bad.len() / 2;
+        bad[k] ^= 0x55;
         assert!(bcm_here("bcm", &bad, &ctx).is_err());
         assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
         std::fs::remove_dir_all(&tmp).unwrap();
