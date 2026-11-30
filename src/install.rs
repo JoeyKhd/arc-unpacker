@@ -5453,6 +5453,9 @@ mod tests {
         assert!(touches(CMD, x, &format!(r"{d}\NOTHER~1")).unwrap_err().ends_with("may be a short (8.3) name"));
         let short = short_path_name(&long);
         if short == long {
+            // (Not on GitHub's runners, whose %TEMP% is C:\Users\RUNNER~1\...: there it must
+            // run, or this test would pass without testing anything.)
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "no short (8.3) names on the way to {d} on a GitHub runner");
             eprintln!("no short (8.3) names on the way to {d}: the rest is skipped");
             return;
         }
