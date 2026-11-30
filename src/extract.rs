@@ -744,10 +744,8 @@ fn proxy_helper(dll: &Path) -> Option<PathBuf> {
 /// them itself for whole-archive jobs and starts them at any time, gets them preloaded with
 /// their channel claim hooked to take the same lock (unarc-host, guard::hook_channel_claims).
 /// A proxy that can't be hooked there (a packed DLL) is held alone by a whole-archive job: it
-/// waits until no other job uses it, and jobs using it wait for it. (Assetto Corsa:
-/// setup-fitgirl-08's srep stages started while 09 and 12 ran srep through unarc.dll, and 08's
-/// output ended early, at a different file each time.) Codecs with fixed-name temp files are
-/// held alone by any job (`SPILLING_PROXIES`). Per process: early extractions of later archives
+/// waits until no other job uses it, and jobs using it wait for it. Codecs with fixed-name temp
+/// files are held alone by any job (`SPILLING_PROXIES`). Per process: early extractions of later archives
 /// run in the same process.
 static PROXY_USE: Mutex<Vec<(String, usize, bool)>> = Mutex::new(Vec::new());
 static PROXY_FREED: std::sync::Condvar = std::sync::Condvar::new();
@@ -765,7 +763,14 @@ static PROXY_FREED: std::sync::Condvar = std::sync::Condvar::new();
 ///   `<TempPath>\srep-virtual-memory.tmp` (_fsopen "w+b", shared): two swapping at once corrupt
 ///   each other silently. Only blocks that will swap take `SREP_SWAP`, so the others still run
 ///   side by side.
-const SPILLING_PROXIES: [&str; 4] = ["cls-magic2l", "cls-magicl", "cls-precomp", SREP_SWAP];
+/// - cls-precompmt (Razor12911's multi-threaded precomp; reverse-engineered) works in
+///   `<cls-precompmt.ini [CLS] Temp, else its working folder>\cls-precompmt-tmp\<n>\`: it deletes
+///   and makes each thread's folder again every round, runs precomp64.exe there (fixed temp file
+///   names), and deletes the whole tree when it ends. It never reads precomp's exit code and
+///   takes a missing output as empty, so two instances cut each other's output short with no
+///   error: Assetto Corsa's setup-fitgirl-06, 08 and 11, extracted early side by side, ended
+///   early at a different file each time, and decoded fine alone.
+const SPILLING_PROXIES: [&str; 5] = ["cls-magic2l", "cls-magicl", "cls-precomp", "cls-precompmt", SREP_SWAP];
 
 /// The name a srep block that will swap holds exclusively (see `SPILLING_PROXIES`).
 const SREP_SWAP: &str = "srep-virtual-memory.tmp";
@@ -1728,6 +1733,25 @@ mod tests {
         assert_eq!(proxy_codecs(&unlisted, &cfg), ["cls-magic2l", "cls-precomp", "cls-srep", SREP_SWAP]);
         let listed = job(archive(vec![block("4x4:b128mb:mpzz+srep:m3f:mem1mb"), block("lzma")], None));
         assert_eq!(proxy_codecs(&listed, &cfg), ["cls-srep"]);
+    }
+
+    /// cls-precompmt has no helper program, but every instance clears the same work folders: a
+    /// job using it holds it alone (`SPILLING_PROXIES`; Assetto Corsa's 06, 08 and 11).
+    #[test]
+    fn precompmt_is_held_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("cls-precompmt.dll"), b"x").unwrap();
+        let cfg = Config { codec_dir: Some(dir.path().to_path_buf()), ..Config::default() };
+        let archive = Archive {
+            path: PathBuf::from("setup-fitgirl-08.bin"),
+            len: 1,
+            blocks: vec![DataBlock { method: "precompmt".into(), pos: 0, compsize: 1, first_entry: 0, entry_count: 0, origsize: 1 }],
+            entries: Vec::new(),
+            checksum: crate::format::Checksum::Unknown,
+            unlisted: None,
+        };
+        let job = Job { archive: Arc::new(archive), kind: JobKind::Block(0) };
+        assert_eq!(proxy_use(&job, &cfg), [("cls-precompmt".to_string(), true)]);
     }
 
     /// unarc.dll names folders too when extracting: they aren't counted as files.
