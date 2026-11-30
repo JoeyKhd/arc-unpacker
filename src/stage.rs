@@ -835,18 +835,18 @@ fn external_untee(spec: ExtSpec, mut input: Stream, ctx: &Ctx) -> Result<Stream>
                 }
             }
         }
-        // zstdrec: done here with the repack's libzstd.dll, on every core.
-        if let Some(dll) = crate::zstdrec::known(&spec.argv) {
-            // (zstdrec.exe can't run without it either: it crashes on its first record.)
-            ensure!(dll.is_file(), "{}: {} is missing (zstdrec.exe needs it)", spec.label, dll.display());
-            match crate::zstdrec::open(&dll) {
+        // zstdrec and oo2reck: done here with the repack's libzstd.dll or Oodle, on every core.
+        if let Some((tool, dll)) = crate::zstdrec::known(&spec.argv) {
+            // (The program can't run without it either: it crashes on its first record.)
+            ensure!(dll.is_file(), "{}: {} is missing ({} needs it)", spec.label, dll.display(), tool.exe());
+            match crate::zstdrec::open(tool, &dll) {
                 Ok(lib) => {
                     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
                     let (reg, native, label) = (ctx.reg.clone(), ctx.reg.native.clone(), format!("{} (in arc-unpack)", spec.label));
                     let report = move |cpu: f64, wall: f64| native.lock().unwrap().push((label.clone(), cpu, wall));
                     return Ok(crate::zstdrec::run(&lib, input, threads, move |l, f| reg.worker(l, f), report));
                 }
-                Err(e) => eprintln!("note: {}: {e:#}; zstdrec.exe decodes it", spec.label),
+                Err(e) => eprintln!("note: {}: {e:#}; {} decodes it", spec.label, tool.exe()),
             }
         }
         // xtool restores one chunk at a time: give whole chunks to several xtool processes.

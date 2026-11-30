@@ -13,6 +13,10 @@ pub mod install;
 pub mod lzma;
 pub mod memlimit;
 pub mod method;
+/// The caching allocator for Oodle, shared with the xtool plugin (oo2reck's Oodle runs here).
+#[cfg(windows)]
+#[path = "../xtool-timer/src/oodle_cache.rs"]
+pub mod oodle_cache;
 pub mod pascal;
 pub mod pcfsplit;
 pub mod perf;
