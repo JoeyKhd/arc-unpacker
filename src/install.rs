@@ -348,10 +348,19 @@ pub fn prepare_codecs(setup: &Path, cache_dir: &Path, sink: &Sink) -> Result<Pat
 /// through a link, `codecs\<key>` (its key is the SHA-1 of the repack's setup.exe, which any
 /// program can read) could lead to C:\Program Files\<Vendor>, whose `setup` folder would be
 /// deleted and filled, and that link would stay for every later install.
+///
+/// Only what isn't there passes unread: a link can be made that can't be read (its permissions
+/// and its folder's deny reading them, which they may for Everyone, administrators too) while a
+/// path through it still leads on, so one that can't be checked is an error too.
 fn no_links_below(root: &Path, path: &Path) -> Result<()> {
     for p in path.ancestors().take_while(|p| p.starts_with(root) && *p != root) {
-        if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
-            bail!("{} is a link to another place, which arc-unpack doesn't follow in its own folders: delete the link and try again", p.display());
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.file_type().is_symlink() => {
+                bail!("{} is a link to another place, which arc-unpack doesn't follow in its own folders: delete the link and try again", p.display())
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => bail!("{} can't be checked for a link to another place ({e}), so arc-unpack doesn't use it: delete it and try again", p.display()),
         }
     }
     Ok(())
@@ -4251,6 +4260,26 @@ mod tests {
         assert_eq!(std::fs::read(vendor.join("setup\\keep.txt")).unwrap(), b"keep");
         // (The cache folder itself may be one: whatever it leads to, nothing below it is a link.)
         no_links_below(&key, &key.join("setup")).unwrap();
+        // A link that can't be read (Everyone, administrators too, denied reading it and its
+        // folder's list) is still one to follow; it can't be checked, so it isn't followed either.
+        let codecs = cache.path().join("codecs");
+        let link_acl = |args: &[&str]| {
+            let out = std::process::Command::new(crate::sysdirs::system32().join("icacls.exe")).arg(&key).arg("/L").args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        link_acl(&["/deny", "*S-1-1-0:(RA,REA,RD)"]);
+        icacls(&codecs, &["/deny", "*S-1-1-0:(RD)"]);
+        let unreadable = std::fs::symlink_metadata(&key).is_err();
+        let through = key.join("setup\\keep.txt").is_file();
+        let checked = [no_links_below(cache.path(), &key.join("setup")).map_err(|e| format!("{e:#}")), fresh_dir(cache.path(), &key.join("setup")).map_err(|e| format!("{e:#}"))];
+        icacls(&codecs, &["/remove:d", "*S-1-1-0"]);
+        link_acl(&["/remove:d", "*S-1-1-0"]);
+        assert!(unreadable && through, "the link could be read, or not followed: the test shows nothing");
+        for e in checked {
+            let e = e.unwrap_err();
+            assert!(e.contains("0123456789ab can't be checked"), "{e}");
+        }
+        assert_eq!(std::fs::read(vendor.join("setup\\keep.txt")).unwrap(), b"keep");
         std::fs::remove_dir(&key).unwrap();
     }
 
