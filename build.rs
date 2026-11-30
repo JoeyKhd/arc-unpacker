@@ -19,6 +19,22 @@ fn main() {
         // uiautomationcore aren't KnownDLLs: a copy of one next to it would be loaded instead of
         // Windows' own. Its imports come from System32 only (LOAD_LIBRARY_SEARCH_SYSTEM32).
         println!("cargo:rustc-link-arg-bin=arc-unpack-gui=/DEPENDENTLOADFLAG:0x800");
+        // So do the helpers, run as administrator from folders any program of the user's can
+        // write to: cls-host and unarc-host from arc-unpack's cache in %LOCALAPPDATA%, the tool
+        // stand-in from the install's temporary folder, the uninstaller from the game folder
+        // (beside the game's own DLLs, and the version.dll or winmm.dll a mod loader puts there).
+        // Today they import KnownDLLs (kernel32, user32, shell32, advapi32), API sets, comctl32 v6
+        // (the uninstaller's manifest, side by side) and bcryptprimitives (loaded before them: a
+        // copy beside the tool isn't taken even without the flag), none of which a copy in their
+        // folder replaces; the flag keeps it so for imports to come. It sets "the default load
+        // flags used when the operating system resolves the statically linked imports of a
+        // module" (learn.microsoft.com, /DEPENDENTLOADFLAG): the program's own imports only. The
+        // codec DLLs cls-host and unarc-host load by full path (LoadLibraryExW with no flags) still
+        // find the DLLs they need as before, in the codec folder the hosts run in.
+        // (tests/load_flags.rs checks both.)
+        for bin in ["cls-host", "unarc-host", "arc-unpack-tool", "arc-unpack-uninstall"] {
+            println!("cargo:rustc-link-arg-bin={bin}=/DEPENDENTLOADFLAG:0x800");
+        }
         // The uninstaller asks for administrator rights itself, only when it needs them; its
         // dialogs need the current common controls.
         println!("cargo:rustc-link-arg-bin=arc-unpack-uninstall=/MANIFEST:EMBED");
