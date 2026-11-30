@@ -1006,6 +1006,11 @@ fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, en
         let w = ui.available_width() - 104.0;
         let edit = ui.add_enabled(enabled, egui::TextEdit::singleline(value).hint_text(hint).desired_width(w).margin(egui::vec2(10.0, 7.0)));
         changed |= edit.changed();
+        // Explorer's Copy as path (Ctrl+Shift+C) puts the path in double quotes, a character no
+        // Windows file name can have, so a pasted one would never be found.
+        if edit.changed() && value.contains('"') {
+            value.retain(|c| c != '"');
+        }
         if ui.add_enabled(enabled, egui::Button::new("Browse…")).clicked()
             && let Some(d) = rfd::FileDialog::new().pick_folder()
         {
