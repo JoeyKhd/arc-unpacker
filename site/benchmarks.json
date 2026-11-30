@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 139,
-  "overall_speedup": 1.74,
+  "repacks": 140,
+  "overall_speedup": 1.75,
   "best_speedup": 5.6,
-  "byte_identical": 139,
-  "own_installer_total_s": 57021.6,
-  "arc_unpacker_total_s": 32734.8
+  "byte_identical": 140,
+  "own_installer_total_s": 58958.7,
+  "arc_unpacker_total_s": 33644.7
  },
  "repacks": [
   {
@@ -623,6 +623,15 @@
    "arc_unpacker_s": 28.9,
    "speedup": 2.12,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "ELDEN RING",
+   "download_bytes": 52911222855,
+   "own_installer_s": 1937.1,
+   "arc_unpacker_s": 909.9,
+   "speedup": 2.13,
+   "arc_unpacker_version": "1.0.14-dev",
    "byte_identical": true
   },
   {
