@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 142,
-  "overall_speedup": 1.76,
+  "repacks": 143,
+  "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 142,
-  "own_installer_total_s": 60560.7,
-  "arc_unpacker_total_s": 34372.1
+  "byte_identical": 143,
+  "own_installer_total_s": 63273.4,
+  "arc_unpacker_total_s": 35669.0
  },
  "repacks": [
   {
@@ -641,6 +641,15 @@
    "arc_unpacker_s": 909.9,
    "speedup": 2.13,
    "arc_unpacker_version": "1.0.14-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Halo - Campaign Evolved",
+   "download_bytes": 60635355068,
+   "own_installer_s": 2712.7,
+   "arc_unpacker_s": 1296.9,
+   "speedup": 2.09,
+   "arc_unpacker_version": "1.0.14",
    "byte_identical": true
   },
   {
