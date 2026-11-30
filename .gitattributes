@@ -6,3 +6,5 @@
 *.xz binary
 *.bcm binary
 *.pcf binary
+testdata/hdiff13/*.old binary
+testdata/hdiff13/*.diff binary
