@@ -1076,6 +1076,23 @@ impl eframe::App for App {
                 if !self.progress.log.is_empty() {
                     ui.add_space(10.0);
                     egui::CollapsingHeader::new(format!("Log ({})", self.progress.log.len())).show(ui, |ui| {
+                        // All of it, as the terminal prints it (warning: and error: say what the
+                        // colours do). Dragging selects only what's in view: egui 0.37 follows a
+                        // selection on the labels in view only, and drops it when one of its ends
+                        // isn't (widgets/label.rs, text_selection/label_text_selection.rs).
+                        if ui.button("Copy log").clicked() {
+                            let lines: Vec<String> = self
+                                .progress
+                                .log
+                                .iter()
+                                .map(|(level, text)| match level {
+                                    Level::Info => text.clone(),
+                                    Level::Warn => format!("warning: {text}"),
+                                    Level::Error => format!("error: {text}"),
+                                })
+                                .collect();
+                            ui.ctx().copy_text(lines.join("\n"));
+                        }
                         for (level, text) in &self.progress.log {
                             let color = match level {
                                 Level::Info => ui.visuals().text_color(),
