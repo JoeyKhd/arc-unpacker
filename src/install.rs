@@ -756,7 +756,7 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
 
     let tools = by_role(Role::CodecTools);
     // (Taken out of the codec cache again when the install ends, whichever way it ends.)
-    let _tools_in_cache = opts.config.is_none().then(|| CodecTools::new(&codec_dir, &tools));
+    let _tools_in_cache = opts.config.is_none().then(|| CodecTools::new(&opts.cache_dir, &codec_dir, &tools));
     if !tools.is_empty() {
         sink(Event::Phase { name: "Extracting codec tools".into() });
         let s = run_role(&tools, &cfg, &codec_dir, true, opts, None, None, sink)?;
@@ -867,14 +867,17 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
 /// to the next install's check of the cache (`check_codec_cache`), which would extract the
 /// installer again every time, not only the first time.
 struct CodecTools {
+    /// arc-unpack's cache folder (`--cache-dir`), which holds the codec folder `dir`.
+    cache_dir: PathBuf,
     dir: PathBuf,
     files: Vec<PathBuf>,
 }
 
 impl CodecTools {
-    fn new(dir: &Path, archives: &[&ScannedArchive]) -> CodecTools {
+    fn new(cache_dir: &Path, dir: &Path, archives: &[&ScannedArchive]) -> CodecTools {
         let entries = archives.iter().flat_map(|a| a.archive.entries.iter().filter(|e| !e.is_dir));
-        CodecTools { dir: dir.to_path_buf(), files: entries.filter_map(|e| extract::safe_join(dir, &e.path).ok()).collect() }
+        let files = entries.filter_map(|e| extract::safe_join(dir, &e.path).ok()).collect();
+        CodecTools { cache_dir: cache_dir.to_path_buf(), dir: dir.to_path_buf(), files }
     }
 }
 
@@ -882,8 +885,11 @@ impl Drop for CodecTools {
     fn drop(&mut self) {
         let mut dirs = BTreeSet::new();
         for f in &self.files {
-            // Never through a link a program of the user's made in the cache meanwhile.
-            if no_links_below(&self.dir, f).is_ok() {
+            // Never through a link a program of the user's made in the cache meanwhile, on the
+            // way to the codec folder too: once the install's last codec has exited, nothing
+            // holds codecs\<key> open, and a junction put in its place (or in `setup`'s) would
+            // lead these deletes, as administrator, to the files of the same names elsewhere.
+            if f.starts_with(&self.cache_dir) && no_links_below(&self.cache_dir, f).is_ok() {
                 let _ = std::fs::remove_file(f);
                 dirs.extend(f.ancestors().skip(1).take_while(|d| d.starts_with(&self.dir) && *d != self.dir).map(Path::to_path_buf));
             }
@@ -4201,7 +4207,7 @@ mod tests {
         let entries = vec![entry("xtool3", true), entry("xtool3/xtool.exe", false), entry("xtool3/x/plugin.dll", false), entry("xtool/tool.exe", false)];
         let archive = Archive { path: PathBuf::new(), len: 0, blocks: Vec::new(), entries, checksum: crate::format::Checksum::Standard, unlisted: None };
         let tools = ScannedArchive { archive, role: Role::CodecTools, md5: None };
-        let tools_in_cache = CodecTools::new(&codec_dir, &[&tools]);
+        let tools_in_cache = CodecTools::new(root.path(), &codec_dir, &[&tools]);
         for f in ["xtool3\\xtool.exe", "xtool3\\x\\plugin.dll", "xtool\\tool.exe"] {
             std::fs::create_dir_all(codec_dir.join(f).parent().unwrap()).unwrap();
             std::fs::write(codec_dir.join(f), b"MZ tool").unwrap();
@@ -4212,6 +4218,33 @@ mod tests {
         // xtool\ is setup.exe's folder: only the tool's file left it.
         assert!(codec_dir.join("xtool\\xtool.exe").is_file());
         check_cache(root.path(), &sums).unwrap();
+    }
+
+    /// The codec tools go through no link, also none on the way to the codec folder: a
+    /// `codecs\<key>` swapped for a junction once the codecs have exited leaves the folder it
+    /// leads to as it was.
+    #[cfg(windows)]
+    #[test]
+    fn codec_tools_go_through_no_link() {
+        use crate::format::Entry;
+        let cache = tempfile::tempdir().unwrap();
+        let key = cache.path().join("codecs\\0123456789ab");
+        let codec_dir = key.join("setup\\tmp");
+        std::fs::create_dir_all(&codec_dir).unwrap();
+        let entries = vec![Entry { path: "xtool.exe".into(), size: 1, mtime: 0, is_dir: false, crc: 0 }];
+        let archive = Archive { path: PathBuf::new(), len: 0, blocks: Vec::new(), entries, checksum: crate::format::Checksum::Standard, unlisted: None };
+        let tools = ScannedArchive { archive, role: Role::CodecTools, md5: None };
+        let tools_in_cache = CodecTools::new(cache.path(), &codec_dir, &[&tools]);
+        std::fs::write(codec_dir.join("xtool.exe"), b"MZ tool").unwrap();
+        let elsewhere = cache.path().join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("setup\\tmp")).unwrap();
+        std::fs::write(elsewhere.join("setup\\tmp\\xtool.exe"), b"keep").unwrap();
+        std::fs::rename(&key, cache.path().join("moved")).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&key).arg(&elsewhere).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        drop(tools_in_cache);
+        assert_eq!(std::fs::read(elsewhere.join("setup\\tmp\\xtool.exe")).unwrap(), b"keep");
+        std::fs::remove_dir(&key).unwrap();
     }
 
     /// Each scripted install starts from an empty temporary folder of its own: what an earlier
