@@ -12,7 +12,7 @@ use crate::events::{self, Event, Sink};
 use crate::extract::{self, ExpectedMd5, Md5List, Options, Summary, human};
 use crate::format::Archive;
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -428,8 +428,8 @@ fn sha1_file(path: &Path) -> std::io::Result<[u8; 20]> {
 /// program's own folder first for the DLLs it needs, and a cls-*.dll in the codec folder is
 /// taken as a codec) would otherwise stay there for every later install from the same
 /// setup.exe, and a fresh download of the repack doesn't replace it. Checked when a run starts;
-/// codec tools a repack's archives unpack into the folder make the next run extract the
-/// installer again (as its first one did).
+/// the codec tools a repack's archives unpack into the folder are taken out again when the
+/// install ends (`CodecTools`).
 fn check_codec_cache(unpacked: &Path, originals: &Path, files: &[SetupFileSum]) -> Result<()> {
     // By lowercased path, as Windows compares names; where several files go to one path, the
     // last one written is what is there.
@@ -746,6 +746,8 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
     let codec_dir = cfg.codec_dir();
 
     let tools = by_role(Role::CodecTools);
+    // (Taken out of the codec cache again when the install ends, whichever way it ends.)
+    let _tools_in_cache = opts.config.is_none().then(|| CodecTools::new(&codec_dir, &tools));
     if !tools.is_empty() {
         sink(Event::Phase { name: "Extracting codec tools".into() });
         let s = run_role(&tools, &cfg, &codec_dir, true, opts, None, None, sink)?;
@@ -848,6 +850,42 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
         app: inno.as_ref().map(|i| i.app.clone()),
         ..Default::default()
     })
+}
+
+/// The files codec-tool archives (`Role::CodecTools`) put in the codec cache, removed again
+/// when this is dropped, at the end of the install. They come from the repack's archives on
+/// every install, so nothing is lost; left there, they would be files that aren't setup.exe's
+/// to the next install's check of the cache (`check_codec_cache`), which would extract the
+/// installer again every time, not only the first time.
+struct CodecTools {
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+}
+
+impl CodecTools {
+    fn new(dir: &Path, archives: &[&ScannedArchive]) -> CodecTools {
+        let entries = archives.iter().flat_map(|a| a.archive.entries.iter().filter(|e| !e.is_dir));
+        CodecTools { dir: dir.to_path_buf(), files: entries.filter_map(|e| extract::safe_join(dir, &e.path).ok()).collect() }
+    }
+}
+
+impl Drop for CodecTools {
+    fn drop(&mut self) {
+        let mut dirs = BTreeSet::new();
+        for f in &self.files {
+            // Never through a link a program of the user's made in the cache meanwhile.
+            if no_links_below(&self.dir, f).is_ok() {
+                let _ = std::fs::remove_file(f);
+                dirs.extend(f.ancestors().skip(1).take_while(|d| d.starts_with(&self.dir) && *d != self.dir).map(Path::to_path_buf));
+            }
+        }
+        // The folders they made, deepest first, when nothing else is left in them.
+        let mut dirs: Vec<PathBuf> = dirs.into_iter().collect();
+        dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+        for d in dirs {
+            let _ = std::fs::remove_dir(d);
+        }
+    }
 }
 
 /// The files (MD5-list keys) the game archives hold, so that a listed file that's missing
@@ -4088,6 +4126,30 @@ mod tests {
         deletable(&planted);
         fresh_dir(root.path(), &root.path().join("setup")).unwrap();
         assert_eq!(std::fs::read_dir(root.path().join("setup")).unwrap().count(), 0);
+    }
+
+    /// The codec tools a repack's archives put in the codec cache go again when the install
+    /// ends, so the next install finds the cache as setup.exe made it; nothing else goes.
+    #[test]
+    fn codec_tools_leave_the_cache_as_setup_made_it() {
+        use crate::format::Entry;
+        let (root, sums) = codec_cache(SETUP);
+        let codec_dir = root.path().join("setup\\tmp");
+        let entry = |p: &str, is_dir: bool| Entry { path: p.into(), size: 1, mtime: 0, is_dir, crc: 0 };
+        let entries = vec![entry("xtool3", true), entry("xtool3/xtool.exe", false), entry("xtool3/x/plugin.dll", false), entry("xtool/tool.exe", false)];
+        let archive = Archive { path: PathBuf::new(), len: 0, blocks: Vec::new(), entries, checksum: crate::format::Checksum::Standard, unlisted: None };
+        let tools = ScannedArchive { archive, role: Role::CodecTools, md5: None };
+        let tools_in_cache = CodecTools::new(&codec_dir, &[&tools]);
+        for f in ["xtool3\\xtool.exe", "xtool3\\x\\plugin.dll", "xtool\\tool.exe"] {
+            std::fs::create_dir_all(codec_dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(codec_dir.join(f), b"MZ tool").unwrap();
+        }
+        assert!(check_cache(root.path(), &sums).is_err());
+        drop(tools_in_cache);
+        assert!(!codec_dir.join("xtool3").exists());
+        // xtool\ is setup.exe's folder: only the tool's file left it.
+        assert!(codec_dir.join("xtool\\xtool.exe").is_file());
+        check_cache(root.path(), &sums).unwrap();
     }
 
     /// Each scripted install starts from an empty temporary folder of its own: what an earlier
