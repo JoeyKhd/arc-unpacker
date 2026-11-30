@@ -277,6 +277,11 @@ pub fn prepare_codecs(setup: &Path, cache_dir: &Path, sink: &Sink) -> Result<Pat
     let inno = crate::inno::Setup::parse(bytes).with_context(|| format!("read {}", setup.display()))?;
     let files = inno.extracted_files()?;
     let codec_dir = unpacked.join(codec_folder(&files));
+    // Nothing on the way to what the cache holds may be a link: arc-unpack deletes, writes and
+    // runs there as administrator (see `no_links_below`).
+    for p in [&unpacked, &originals, &work, &config, &root.join(".ready")] {
+        no_links_below(cache_dir, p)?;
+    }
     let reuse = root.join(".ready").is_file()
         && config.is_file()
         && match check_codec_cache(&unpacked, &originals, &files) {
@@ -292,8 +297,10 @@ pub fn prepare_codecs(setup: &Path, cache_dir: &Path, sink: &Sink) -> Result<Pat
     } else {
         events::info(sink, format!("extracting codecs from {}", setup.display()));
         let _ = std::fs::remove_file(root.join(".ready"));
-        let _ = std::fs::remove_dir_all(&unpacked);
-        let _ = std::fs::remove_dir_all(&originals);
+        // Into folders made just now: a file left there because it can't be deleted (any
+        // program of the user's can make a file of its own so) would run beside the codecs.
+        fresh_dir(cache_dir, &unpacked)?;
+        fresh_dir(cache_dir, &originals)?;
         let extracted = inno.extract_all(&unpacked)?;
         events::info(sink, format!("{} installer files extracted (SHA-1 verified)", extracted.len()));
         // The files edited next, as unpacked: what the next run checks and remakes them from.
@@ -333,6 +340,38 @@ pub fn prepare_codecs(setup: &Path, cache_dir: &Path, sink: &Sink) -> Result<Pat
         std::fs::write(root.join(".ready"), "")?;
     }
     Ok(config)
+}
+
+/// Errs when a folder or file on the way from `root` (not itself) to `path` is a link (a
+/// junction or symbolic link; mklink /J needs no administrator rights). arc-unpack's own folder
+/// is the user's, and arc-unpack deletes, writes and runs things there as administrator:
+/// through a link, `codecs\<key>` (its key is the SHA-1 of the repack's setup.exe, which any
+/// program can read) could lead to C:\Program Files\<Vendor>, whose `setup` folder would be
+/// deleted and filled, and that link would stay for every later install.
+fn no_links_below(root: &Path, path: &Path) -> Result<()> {
+    for p in path.ancestors().take_while(|p| p.starts_with(root) && *p != root) {
+        if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+            bail!("{} is a link to another place, which arc-unpack doesn't follow in its own folders: delete the link and try again", p.display());
+        }
+    }
+    Ok(())
+}
+
+/// Makes `dir` (in `cache_dir`, through no link) an empty folder made just now, or errs. What
+/// was in it is removed; what can't be removed (a file any program of the user's can make
+/// undeletable through its permissions, and keep there) is never used beside the files put
+/// there next.
+fn fresh_dir(cache_dir: &Path, dir: &Path) -> Result<()> {
+    no_links_below(cache_dir, dir)?;
+    if let Err(e) = std::fs::remove_dir_all(dir)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        bail!("{} holds files arc-unpack can't delete ({e}), so it isn't used: delete the folder and try again", dir.display());
+    }
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    }
+    std::fs::create_dir(dir).with_context(|| format!("create {}", dir.display()))
 }
 
 /// A file the installer unpacks into the codec cache's `setup` folder: its path there, size and
@@ -3996,6 +4035,73 @@ mod tests {
         assert!(!plugin.exists());
         remake_edited(&setup, &root.path().join("originals"), &sums, &root.path().join("work")).unwrap();
         assert_eq!(std::fs::read(&cls).unwrap(), made);
+    }
+
+    /// Runs Windows' icacls.exe on `path` with `args`.
+    #[cfg(windows)]
+    fn icacls(path: &Path, args: &[&str]) {
+        let out = std::process::Command::new(crate::sysdirs::system32().join("icacls.exe")).arg(path).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    /// Makes `file` one that can't be deleted, as any program can do to a file of its own: no
+    /// one (Everyone, S-1-1-0) may delete it, nor delete files in its folder. Undone by
+    /// `deletable`.
+    #[cfg(windows)]
+    fn undeletable(file: &Path) {
+        icacls(file, &["/deny", "*S-1-1-0:(D)"]);
+        icacls(file.parent().unwrap(), &["/deny", "*S-1-1-0:(DC)"]);
+        assert!(std::fs::remove_file(file).is_err(), "{} was deleted", file.display());
+    }
+
+    #[cfg(windows)]
+    fn deletable(file: &Path) {
+        icacls(file.parent().unwrap(), &["/remove:d", "*S-1-1-0"]);
+        icacls(file, &["/remove:d", "*S-1-1-0"]);
+    }
+
+    /// A file planted in the codec cache that can't be deleted makes the cache unusable, never a
+    /// file beside the codecs unpacked again (xtool loads every DLL in its folder).
+    #[cfg(windows)]
+    #[test]
+    fn a_codec_cache_with_a_file_that_cant_be_deleted_is_not_used() {
+        let (root, sums) = codec_cache(SETUP);
+        let planted = root.path().join("setup\\tmp\\xtool\\evil.dll");
+        std::fs::write(&planted, b"MZ planted").unwrap();
+        undeletable(&planted);
+        let e = format!("{:#}", check_cache(root.path(), &sums).unwrap_err());
+        assert!(e.contains("evil.dll is not one of setup.exe's files"), "{e}");
+        // What prepare_codecs does then, before it extracts setup.exe.
+        let e = format!("{:#}", fresh_dir(root.path(), &root.path().join("setup")).unwrap_err());
+        assert!(e.contains("holds files arc-unpack can't delete"), "{e}");
+        assert!(planted.is_file());
+        deletable(&planted);
+        fresh_dir(root.path(), &root.path().join("setup")).unwrap();
+        assert_eq!(std::fs::read_dir(root.path().join("setup")).unwrap().count(), 0);
+    }
+
+    /// A link in arc-unpack's folders is never followed, to delete or write: `codecs\<key>`
+    /// made a junction to another folder (C:\Program Files\<Vendor>, say) leaves that alone.
+    #[cfg(windows)]
+    #[test]
+    fn links_in_the_cache_are_not_followed() {
+        let cache = tempfile::tempdir().unwrap();
+        let (key, vendor) = (cache.path().join("codecs\\0123456789ab"), cache.path().join("vendor"));
+        std::fs::create_dir_all(vendor.join("setup")).unwrap();
+        std::fs::write(vendor.join("setup\\keep.txt"), b"keep").unwrap();
+        std::fs::create_dir(cache.path().join("codecs")).unwrap();
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&key).arg(&vendor).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        for path in [key.join("setup"), key.join("codecs.toml"), key.clone()] {
+            let e = format!("{:#}", no_links_below(cache.path(), &path).unwrap_err());
+            assert!(e.contains("0123456789ab is a link"), "{e}");
+        }
+        let e = format!("{:#}", fresh_dir(cache.path(), &key.join("setup")).unwrap_err());
+        assert!(e.contains("is a link"), "{e}");
+        assert_eq!(std::fs::read(vendor.join("setup\\keep.txt")).unwrap(), b"keep");
+        // (The cache folder itself may be one: whatever it leads to, nothing below it is a link.)
+        no_links_below(&key, &key.join("setup")).unwrap();
+        std::fs::remove_dir(&key).unwrap();
     }
 
     #[test]
