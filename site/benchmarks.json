@@ -1,7 +1,7 @@
 {
  "title": "FitGirl repack install times: own installer vs arc-unpacker",
  "url": "https://joeykhd.github.io/arc-unpacker/",
- "updated": "2026-11-29",
+ "updated": "2026-11-30",
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 129,
   "own_installer_total_s": 50100.2,
-  "arc_unpacker_total_s": 29054.3
+  "arc_unpacker_total_s": 29052.2
  },
  "repacks": [
   {
@@ -242,8 +242,8 @@
    "name": "Sniper Elite 3",
    "download_bytes": 9076613191,
    "own_installer_s": 693.8,
-   "arc_unpacker_s": 224.6,
-   "speedup": 3.09,
+   "arc_unpacker_s": 222.5,
+   "speedup": 3.12,
    "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
