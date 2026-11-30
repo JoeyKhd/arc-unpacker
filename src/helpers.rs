@@ -74,8 +74,54 @@ fn unpack(name: &'static str, bytes: &'static [u8]) -> Result<PathBuf> {
     // Keyed by content, so a changed helper never reuses a stale copy from another build.
     let digest = sha1_smol::Sha1::from(bytes).digest().to_string();
     let (path, file) = unpack_into(&crate::install::default_cache_dir().join("helpers"), &digest[..12], name, bytes, 50)?;
+    let path = held_path(&path, &file);
     held.push((name, path.clone(), file));
     Ok(path)
+}
+
+/// The path to start the held helper `file` (opened as `path`) by: the one Windows gives the
+/// open file, through no link. Every later start opens the helper by its path again, and a
+/// folder on `path` may be a junction (mklink /J needs no administrator rights) that a program
+/// of the user's points elsewhere once the helper is checked. The folders on this path are real
+/// ones that hold the open file, which NTFS doesn't let anyone rename or delete while it is
+/// open. (`path` if Windows can't say, as for a volume without a drive letter.)
+fn held_path(path: &Path, file: &File) -> PathBuf {
+    final_path(file).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// GetFinalPathNameByHandleW's path of the open `file`, without its `\\?\` prefix.
+#[cfg(windows)]
+fn final_path(file: &File) -> std::io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, VOLUME_NAME_DOS};
+    let mut buf = vec![0u16; 512];
+    loop {
+        // (With the drive letter, normalized: FILE_NAME_NORMALIZED is 0.)
+        // SAFETY: the handle is open for the call, and the buffer holds `buf.len()` characters.
+        let n = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, VOLUME_NAME_DOS) } as usize;
+        match n {
+            0 => return Err(std::io::Error::last_os_error()),
+            // Too small: `n` is the size it needs, with the terminating zero.
+            n if n >= buf.len() => buf.resize(n, 0),
+            n => {
+                buf.truncate(n);
+                break;
+            }
+        }
+    }
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let path = match buf.strip_prefix(wide(r"\\?\").as_slice()) {
+        Some(unc) if unc.starts_with(&wide(r"UNC\")) => [wide(r"\\").as_slice(), &unc[4..]].concat(),
+        Some(local) if local.get(1) == Some(&(b':' as u16)) => local.to_vec(),
+        _ => buf.clone(),
+    };
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(&path)))
+}
+
+#[cfg(not(windows))]
+fn final_path(_: &File) -> std::io::Result<PathBuf> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 /// Puts the helper `name` (`bytes`) in `base\<key>` and returns its path, with a handle that
@@ -381,6 +427,36 @@ mod tests {
         assert!(out.status.success(), "{out:?}");
         drop(file);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// A helper held through a folder that is a junction is started by its real path: the
+    /// junction can be pointed elsewhere once the helper is checked, its real folder can't.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_helper_starts_from_its_real_folder() {
+        let base = tempfile::tempdir().unwrap();
+        let (real, link, other) = (base.path().join("real"), base.path().join("link"), base.path().join("other"));
+        let junction = |to: &Path| {
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(to).output().unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        std::fs::create_dir_all(other.join("k")).unwrap();
+        std::fs::write(other.join("k").join("h.exe"), b"MZ other program").unwrap();
+        std::fs::create_dir(&real).unwrap();
+        junction(&real);
+        let (path, file) = super::unpack_into(&link, "k", "h.exe", b"MZ helper", 2).unwrap();
+        assert_eq!(path, link.join("k").join("h.exe"));
+        let held = super::held_path(&path, &file);
+        assert!(held.ends_with(Path::new("real").join("k").join("h.exe")) && held.is_absolute(), "{}", held.display());
+        assert!(!held.to_string_lossy().starts_with(r"\\?\"), "{}", held.display());
+        // The junction goes elsewhere; the real folder can't be renamed while the helper is held.
+        std::fs::remove_dir(&link).unwrap();
+        junction(&other);
+        assert_eq!(read(link.join("k").join("h.exe")), b"MZ other program");
+        assert_eq!(read(&held), b"MZ helper");
+        assert!(std::fs::rename(&real, base.path().join("moved")).is_err(), "renamed");
+        drop(file);
+        std::fs::remove_dir(&link).unwrap();
     }
 
     /// A helper that can't be put in place is an error that says why, never a path to a file
