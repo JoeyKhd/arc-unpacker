@@ -2777,6 +2777,13 @@ impl ScriptRunner<'_> {
             if self.opts.cancel.load(Ordering::Relaxed) {
                 return;
             }
+            // Not while Windows is short of commit: the rest start at a later call (one runs
+            // before and after every step). God of War III started 14 at once and ran out, and
+            // its codecs failed to allocate or start, so five archives were decoded twice.
+            let (_, total, commit) = crate::guard::memory_and_commit();
+            if total > 0 && commit < (2u64 << 30).max(total / 8) {
+                return;
+            }
             let (archive, stage, cfg_path) = (p.archive.clone(), p.stage.clone(), self.tmp.join(&p.cfg_rel));
             let (out, whole) = (p.out.clone(), p.base.is_none());
             let cfg = match self.config(&cfg_path) {

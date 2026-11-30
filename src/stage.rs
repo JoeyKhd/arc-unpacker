@@ -318,7 +318,10 @@ fn four_by_four(inner: Vec<Stage>, input: Stream, ctx: &Ctx, label: String) -> R
                 // don't all count the same free memory.
                 let block = (orig.max(packed) as u64).max(1 << 20);
                 let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-                let (available, _) = crate::guard::memory();
+                // Free RAM, or what Windows can still commit if less (each block may start a
+                // codec process: God of War III's mpz failed to start when commit ran out).
+                let (free, _, commit) = crate::guard::memory_and_commit();
+                let available = free.min(commit);
                 let others = FOUR_BY_FOUR_RESERVED.load(std::sync::atomic::Ordering::Relaxed);
                 ahead = four_by_four_workers(block, &inner, available.saturating_sub(others), crate::memlimit::get(), threads);
                 reserved = ReservedMemory::take(ahead as u64 * per_block_memory(block, &inner));
