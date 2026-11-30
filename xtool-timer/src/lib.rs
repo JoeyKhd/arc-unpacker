@@ -1,5 +1,5 @@
 //! A small plugin for xtool (the precompressor many repacks use). It registers no codecs; it
-//! only changes two things inside xtool's own process when xtool loads it.
+//! only changes a few things inside xtool's own process when xtool loads it.
 //!
 //! xtool loads every DLL next to it that exports `PrecompInit` and `PrecompCodec`. This one
 //! exports both and registers no codecs (xtool drops it from its table before decoding, because
@@ -29,7 +29,13 @@
 //! 3. **Oodle's memory kept between calls.** A caching allocator ([`oodle_cache`]) in the Oodle
 //!    library xtool loaded, so its Optimal levels stop mapping and unmapping tens of MB on every
 //!    stream. `ARC_UNPACK_NO_OODLE_CACHE` (set to anything) turns this off.
+//!
+//! 4. **GDeflate on every core.** In the xtool builds that make DirectStorage's GDeflate codec
+//!    with one thread (Euro Truck Simulator 2), the codec gets DirectStorage's default thread
+//!    count instead ([`gdeflate`]): the same bytes, made in parallel tiles.
+//!    `ARC_UNPACK_NO_GDEFLATE_THREADS` (set to anything) turns this off.
 
+mod gdeflate;
 mod oodle_cache;
 
 use core::ffi::c_void;
@@ -94,6 +100,9 @@ pub unsafe extern "system" fn DllMain(_module: *mut c_void, reason: u32, _reserv
             }
             if !env_set("ARC_UNPACK_NO_OODLE_CACHE") {
                 oodle_cache_in_loaded_oodle();
+            }
+            if !env_set("ARC_UNPACK_NO_GDEFLATE_THREADS") {
+                gdeflate::more_threads(0);
             }
         }
     }
