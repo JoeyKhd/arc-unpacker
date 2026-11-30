@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 141 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 142 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-11-30.
 
@@ -107,6 +107,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | The Killing Stone | 4.4 GB | 1 min 58 s | 1 min 04 s | **1.8×** | 1.0.7 |
 | Dark Souls Remastered | 4.3 GB | 4 min 00 s | 2 min 22 s | **1.7×** | 1.0.7 |
 | Football Manager 2023 | 2.3 GB | 2 min 40 s | 1 min 32 s | **1.7×** | 1.0.7 |
+| Resident Evil 4 (2023) | 52.1 GB | 13 min 16 s | 7 min 51 s | **1.7×** | 1.0.14 |
 | Stray | 5.0 GB | 4 min 04 s | 2 min 25 s | **1.7×** | 1.0.7 |
 | The Relic - First Guardian | 20.3 GB | 10 min 28 s | 6 min 08 s | **1.7×** | 1.0.7 |
 | The Rogue Prince of Persia | 0.5 GB | 41 s | 24 s | **1.7×** | 1.0.7 |
@@ -149,7 +150,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| **All 141 measured** | | **996 min 04 s** | **565 min 01 s** | **1.8×** | |
+| **All 142 measured** | | **1009 min 21 s** | **572 min 52 s** | **1.8×** | |
 
 ## Links
 

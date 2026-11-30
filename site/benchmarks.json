@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 141,
+  "repacks": 142,
   "overall_speedup": 1.76,
   "best_speedup": 5.6,
-  "byte_identical": 141,
-  "own_installer_total_s": 59764.2,
-  "arc_unpacker_total_s": 33901.3
+  "byte_identical": 142,
+  "own_installer_total_s": 60560.7,
+  "arc_unpacker_total_s": 34372.1
  },
  "repacks": [
   {
@@ -902,6 +902,15 @@
    "arc_unpacker_s": 92.5,
    "speedup": 1.73,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Resident Evil 4 (2023)",
+   "download_bytes": 52146322502,
+   "own_installer_s": 796.5,
+   "arc_unpacker_s": 470.8,
+   "speedup": 1.69,
+   "arc_unpacker_version": "1.0.14",
    "byte_identical": true
   },
   {
