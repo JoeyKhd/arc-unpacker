@@ -1053,18 +1053,68 @@ pub fn next_job_id() -> usize {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// MD5 of a file on disk.
+/// Files from this size on are read on a thread of their own (see `md5_of_file`).
+const READ_AHEAD_MIN: u64 = 16 << 20;
+
+/// MD5 of a file on disk. A big one is read on a second thread, a few chunks ahead of the
+/// hashing: MD5 runs at one core's speed, and each read made it wait in between (007 First
+/// Light's final check of chunk1.rpkg, 35.8 GB: 45 s at about 795 MB/s on one thread).
 pub fn md5_of_file(path: &Path) -> std::io::Result<[u8; 16]> {
     let mut f = File::open(path)?;
-    let mut ctx = md5::Context::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            return Ok(ctx.finalize().0);
+    if f.metadata()?.len() < READ_AHEAD_MIN {
+        let mut ctx = md5::Context::new();
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = f.read(&mut buf)?;
+            if n == 0 {
+                return Ok(ctx.finalize().0);
+            }
+            ctx.consume(&buf[..n]);
         }
-        ctx.consume(&buf[..n]);
     }
+    std::thread::scope(|s| {
+        // Three buffers: one being hashed, one read, one waiting. A failed read ends the file.
+        // (The channels live in here: returning early drops them before the reader is joined,
+        // so it ends wherever it waits.)
+        let (full_tx, full_rx) = bounded::<std::io::Result<(Vec<u8>, usize)>>(2);
+        let (free_tx, free_rx) = bounded::<Vec<u8>>(3);
+        for _ in 0..3 {
+            let _ = free_tx.send(vec![0u8; CHUNK]);
+        }
+        s.spawn(move || {
+            while let Ok(mut buf) = free_rx.recv() {
+                let r = read_full(&mut f, &mut buf);
+                let end = !matches!(r, Ok(n) if n > 0);
+                if full_tx.send(r.map(|n| (buf, n))).is_err() || end {
+                    return;
+                }
+            }
+        });
+        let mut ctx = md5::Context::new();
+        for r in &full_rx {
+            let (buf, n) = r?;
+            if n == 0 {
+                break;
+            }
+            ctx.consume(&buf[..n]);
+            let _ = free_tx.send(buf);
+        }
+        Ok(ctx.finalize().0)
+    })
+}
+
+/// Reads until `buf` is full or the file ends; how much it read.
+fn read_full(f: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(r) => n += r,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
 }
 
 /// Hashes the files of `entries` under `out` that the MD5 list names and that haven't been
@@ -1842,6 +1892,22 @@ mod tests {
         let made = pool.made.load(Ordering::Relaxed);
         assert!(made > 0 && made <= POOLED);
         assert_eq!(pool.rx.len(), made);
+    }
+
+    /// The MD5 of a file read ahead on a second thread is the file's, at every size around the
+    /// line and the chunk size; a missing file is still NotFound (the final check counts on it).
+    #[test]
+    fn md5_of_file_reads_ahead_and_still_hashes_right() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = READ_AHEAD_MIN as usize;
+        for n in [0, 5, line - 1, line, line + 7] {
+            let data: Vec<u8> = (0..n).map(|j| (j * 13 + j / 977) as u8).collect();
+            let path = dir.path().join(format!("{n}.bin"));
+            std::fs::write(&path, &data).unwrap();
+            assert_eq!(md5_of_file(&path).unwrap(), md5::compute(&data).0, "{n} bytes");
+        }
+        let missing = md5_of_file(&dir.path().join("none.bin")).unwrap_err();
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
     }
 
     const MTIME: u32 = 1_600_000_000;

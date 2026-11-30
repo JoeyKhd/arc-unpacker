@@ -4058,6 +4058,9 @@ fn check_md5_list(
             todo.push((key, x));
         }
     }
+    // Largest first: one thread hashes a file, so the biggest one decides when the check ends,
+    // and it shouldn't start after a thread's share of the others.
+    todo.sort_by_cached_key(|&(_, x)| std::cmp::Reverse(std::fs::metadata(path_of(x)).map(|m| m.len()).unwrap_or(0)));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let todo_ref = &todo;
@@ -4066,25 +4069,12 @@ fn check_md5_list(
             .map(|_| {
                 s.spawn(|| {
                     let mut out = Vec::new();
-                    let mut buf = vec![0u8; 1 << 20];
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         if i >= todo_ref.len() || cancel.load(Ordering::Relaxed) {
                             break;
                         }
-                        let x = todo_ref[i].1;
-                        let r = (|| -> std::io::Result<[u8; 16]> {
-                            let mut f = std::fs::File::open(path_of(x))?;
-                            let mut ctx = md5::Context::new();
-                            loop {
-                                let n = f.read(&mut buf)?;
-                                if n == 0 {
-                                    break;
-                                }
-                                ctx.consume(&buf[..n]);
-                            }
-                            Ok(ctx.finalize().0)
-                        })();
+                        let r = extract::md5_of_file(&path_of(todo_ref[i].1));
                         out.push((i, r.map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { String::new() } else { e.to_string() })));
                     }
                     out
