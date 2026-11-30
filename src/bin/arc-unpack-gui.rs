@@ -228,6 +228,12 @@ fn drop_zone(ui: &mut egui::Ui, active: bool) -> egui::Response {
 }
 
 fn main() -> eframe::Result {
+    // Started by a stand-in for FreeArc's unarc as arc-unpack's program (an install from this
+    // window runs it, never one found next to it): it extracts, with no window.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(code) = arc_unpack::tools::extract_main(&args) {
+        std::process::exit(code);
+    }
     arc_unpack::guard::kill_descendants_on_exit();
     arc_unpack::perf::tune_self();
     let flags = Flags::parse();

@@ -1147,24 +1147,90 @@ pub fn freearc_extract(archive: &Path, out: &Path, original: &Path) -> Result<St
     };
     let cfg = std::env::temp_dir().join(format!("arc-unpack-freearc-{}.toml", std::process::id()));
     std::fs::write(&cfg, toml)?;
-    let run = std::process::Command::new(&cli)
-        .arg("extract")
-        .arg("-c")
-        .arg(&cfg)
-        .arg("-o")
-        .arg(out)
-        .arg("--overwrite")
-        .arg("-j")
-        .arg("4")
-        .arg(archive)
-        .stdin(std::process::Stdio::null())
-        .output();
+    let run = std::process::Command::new(&cli).args(extract_args(&cfg, out, archive)).stdin(std::process::Stdio::null()).output();
     let _ = std::fs::remove_file(&cfg);
     let o = run?;
     let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
     ensure!(o.status.success(), "arc-unpack extract failed: {last}");
     Ok(format!("arc-unpack's engine: {last}"))
+}
+
+/// The command line `freearc_extract` starts arc-unpack's program with: `extract -c
+/// <codecs.toml> -o <folder> --overwrite -j 4 <archive>`.
+fn extract_args(cfg: &Path, out: &Path, archive: &Path) -> Vec<std::ffi::OsString> {
+    let words: [&std::ffi::OsStr; 9] = ["extract".as_ref(), "-c".as_ref(), cfg.as_os_str(), "-o".as_ref(), out.as_os_str(), "--overwrite".as_ref(), "-j".as_ref(), "4".as_ref(), archive.as_os_str()];
+    words.iter().map(|w| w.to_os_string()).collect()
+}
+
+/// arc-unpack-gui.exe as arc-unpack's program for the stand-ins of FreeArc's unarc
+/// (`install::cli_exe`), as arc-unpack.exe is: the window has no command line, so it takes
+/// exactly the one `freearc_extract` gives (`args`, without the program's name), extracts as
+/// `arc-unpack extract` does with it (src/main.rs, with its defaults) and returns the exit code.
+/// None for any other command line: the window opens.
+pub fn extract_main(args: &[std::ffi::OsString]) -> Option<i32> {
+    let (cfg, out, jobs, archive) = read_extract_args(args)?;
+    // (As arc-unpack does first: every codec process started dies with this one.)
+    crate::guard::kill_descendants_on_exit();
+    Some(extract_as_the_cli(&cfg, &out, jobs, &archive).unwrap_or_else(|e| {
+        eprintln!("error: {e:#}");
+        1
+    }))
+}
+
+/// `extract_args` read back: the config, the output folder, the jobs and the archive.
+fn read_extract_args(args: &[std::ffi::OsString]) -> Option<(PathBuf, PathBuf, usize, PathBuf)> {
+    let [cmd, c, cfg, o, out, overwrite, j, jobs, archive] = args else { return None };
+    if !(cmd == "extract" && c == "-c" && o == "-o" && overwrite == "--overwrite" && j == "-j") {
+        return None;
+    }
+    Some((cfg.into(), out.into(), jobs.to_str()?.parse().ok()?, archive.into()))
+}
+
+/// `arc-unpack extract -c <cfg> -o <out> --overwrite -j <jobs> <archive>`: what it prints, and its
+/// exit code (0, or 2 when a file has a problem).
+fn extract_as_the_cli(cfg: &Path, out: &Path, jobs: usize, archive: &Path) -> Result<i32> {
+    use crate::extract::human;
+    let cfg = crate::config::Config::load(cfg)?;
+    let archive = crate::format::Archive::open(archive).with_context(|| format!("reading {}", archive.display()))?;
+    crate::perf::tune_self();
+    let opts = crate::extract::Options {
+        out_dir: Some(out.to_path_buf()),
+        jobs,
+        writers: 8,
+        overwrite: true,
+        skip_missing: false,
+        stall_timeout: 600,
+        tune: true,
+        temp_dir: std::env::temp_dir(),
+        host_dir: std::env::current_exe()?.parent().map(PathBuf::from).unwrap_or_default(),
+        cancel: Default::default(),
+        heavy_jobs: 2,
+        done_dir: None,
+        md5: None,
+        md5_prefix: String::new(),
+        first_job_started: None,
+        publish: None,
+    };
+    let started = std::time::Instant::now();
+    let (sink, term) = crate::progress::terminal();
+    let s = crate::extract::run(vec![archive], &cfg, &opts, &sink);
+    term.finish();
+    let s = s?;
+    let secs = started.elapsed().as_secs_f64();
+    for n in &s.notes {
+        eprintln!("note: {n}");
+    }
+    let unverified = if s.files_unverified > 0 { format!(", {} complete but not CRC-checked", s.files_unverified) } else { String::new() };
+    println!("{} files CRC OK{unverified}, {} in {secs:.0}s ({}/s)", s.files_ok, human(s.bytes), human((s.bytes as f64 / secs.max(0.001)) as u64));
+    if !s.problems.is_empty() {
+        eprintln!("{} problem(s):", s.problems.len());
+        for p in &s.problems {
+            eprintln!("  {p}");
+        }
+        return Ok(2);
+    }
+    Ok(0)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1624,6 +1690,24 @@ pub fn delzo_parallel(fgu_path: &Path, dat: &Path, fat_path: &Path, original: &P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window takes exactly the command line the FreeArc stand-ins give arc-unpack's
+    /// program, and opens for any other.
+    #[test]
+    fn the_window_takes_the_standins_extract_command_line() {
+        use std::ffi::OsString;
+        let (cfg, out, archive) = (Path::new(r"C:\t\a.toml"), Path::new(r"C:\Games\G"), Path::new(r"C:\r\fg-01.bin"));
+        let args = extract_args(cfg, out, archive);
+        assert_eq!(read_extract_args(&args), Some((cfg.to_path_buf(), out.to_path_buf(), 4, archive.to_path_buf())));
+        let folder = [OsString::from(r"C:\Repacks\Game")];
+        for other in [&args[..8], &folder[..], &[][..]] {
+            assert_eq!(read_extract_args(other), None);
+        }
+        let mut changed = args.clone();
+        changed[5] = "--no-overwrite".into();
+        assert_eq!(read_extract_args(&changed), None);
+        assert_eq!(extract_main(&[OsString::from("--auto-install")]), None);
+    }
 
     #[test]
     fn hdiffpatch_directory_diffs() {

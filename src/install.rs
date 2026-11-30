@@ -1491,13 +1491,30 @@ fn exec_line(program: &Path, args: &str) -> (PathBuf, String) {
     (program.to_path_buf(), line)
 }
 
-/// arc-unpack's command-line program: this one, or the one next to the GUI.
+/// What a step's program is told about the stand-ins (`tools::substitute`): their list (`map`,
+/// None without stand-ins) and arc-unpack's program (`cli`, for the FreeArc ones,
+/// `tools::freearc_extract`), each only from here. The stand-in runs the program named in
+/// ARC_UNPACK_SELF as administrator: one inherited from the user's environment (HKCU\Environment,
+/// which any program of the user's can set) would run on every later install of a repack with
+/// FreeArc's unarc as a tool, also from a freshly downloaded arc-unpack.
+fn standin_env(cmd: &mut std::process::Command, map: Option<&Path>, cli: Option<PathBuf>) {
+    cmd.env_remove(crate::tools::MAP_ENV).env_remove(crate::tools::SELF_ENV);
+    if let Some(map) = map {
+        cmd.env(crate::tools::MAP_ENV, map);
+        if let Some(cli) = cli {
+            cmd.env(crate::tools::SELF_ENV, cli);
+        }
+    }
+}
+
+/// arc-unpack's program for the FreeArc stand-ins: this one, arc-unpack.exe or the window, which
+/// takes the stand-in's `extract` command line itself (`tools::extract_main`). Never one found
+/// elsewhere: an arc-unpack.exe next to the window in Downloads came from somewhere else, and,
+/// planted once, would run as administrator on every later install.
 fn cli_exe() -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?;
-    if me.file_name().is_some_and(|n| n.eq_ignore_ascii_case("arc-unpack.exe")) {
-        return Some(me);
-    }
-    Some(me.with_file_name("arc-unpack.exe")).filter(|p| p.is_file())
+    let name = me.file_name()?.to_string_lossy().to_ascii_lowercase();
+    ["arc-unpack.exe", "arc-unpack-gui.exe"].contains(&name.as_str()).then_some(me)
 }
 
 /// A cmd command line's `&&`-chained commands (quotes respected); None if it uses `&` alone.
@@ -3460,12 +3477,7 @@ impl ScriptRunner<'_> {
         let mut cmd = std::process::Command::new(exe);
         raw_arg(&mut cmd, &line);
         cmd.current_dir(dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        if let Some((_, map, _)) = &self.standins {
-            cmd.env(crate::tools::MAP_ENV, map);
-            if let Some(cli) = cli_exe() {
-                cmd.env(crate::tools::SELF_ENV, cli);
-            }
-        }
+        standin_env(&mut cmd, self.standins.as_ref().map(|(_, map, _)| map.as_path()), cli_exe());
         crate::stage::apply_child_flags(&mut cmd, self.opts.tune);
         cmd.spawn().with_context(|| format!("start {}", program.display()))
     }
@@ -4523,6 +4535,27 @@ mod tests {
         // A repack's own program of that name isn't Windows' cmd.exe; other programs keep their line.
         assert_eq!(exec_line(Path::new(r"C:\Run\tmp\cmd.exe"), " /C x").1, "/C x");
         assert_eq!(exec_line(Path::new(r"C:\Run\tmp\x.exe"), " -d a b").1, "-d a b");
+    }
+
+    /// A step's program gets the stand-ins' variables only from arc-unpack: an ARC_UNPACK_SELF
+    /// (or a list of stand-ins) from the user's environment never reaches it, also when no
+    /// program of arc-unpack's own is known (this test program is none).
+    #[test]
+    fn standins_learn_arc_unpacks_program_only_from_it() {
+        use crate::tools::{MAP_ENV, SELF_ENV};
+        assert_eq!(cli_exe(), None);
+        let envs = |map: Option<&Path>, cli: Option<PathBuf>| {
+            let mut cmd = std::process::Command::new("x.exe");
+            // As if inherited.
+            cmd.env(SELF_ENV, r"C:\Users\u\x.exe").env(MAP_ENV, r"C:\Users\u\map.txt");
+            standin_env(&mut cmd, map, cli);
+            let get = |k: &str| cmd.get_envs().find(|(n, _)| *n == k).and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
+            (get(MAP_ENV), get(SELF_ENV))
+        };
+        let (map, cli) = (Path::new(r"C:\run\tools.map"), PathBuf::from(r"C:\Downloads\arc-unpack.exe"));
+        assert_eq!(envs(None, Some(cli.clone())), (None, None));
+        assert_eq!(envs(Some(map), None), (Some(map.display().to_string()), None));
+        assert_eq!(envs(Some(map), Some(cli.clone())), (Some(map.display().to_string()), Some(cli.display().to_string())));
     }
 
     /// With /D, cmd runs the steps' lines as before, quotes and all (`cmd /?`: the line after
