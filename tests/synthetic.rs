@@ -401,9 +401,10 @@ fn replay_decodes_lzma_to_its_end() {
     assert!(!replay("marked.in", Some(data.len() + 1)).status.success());
 }
 
-/// ARC_UNPACK_TEE_DIR saves the built-in LZMA's input too, whole and named like a codec's
-/// (ranked by the codec processes that decode before it), plus `-size<bytes>` when the LZMA is
-/// told its decoded size, and `replay` decodes the copy as the install did.
+/// --tee-dir saves the built-in LZMA's input too, whole and named like a codec's (ranked by the
+/// codec processes that decode before it), plus `-size<bytes>` when the LZMA is told its decoded
+/// size, and `replay` decodes the copy as the install did. (This development build takes
+/// ARC_UNPACK_TEE_DIR from the environment as well.)
 #[test]
 fn tee_dir_saves_lzma_input() {
     let env = Env::new();
@@ -421,10 +422,10 @@ fn tee_dir_saves_lzma_input() {
         let dir = env.p(if only.is_some() { "tee-only" } else { "tee-all" });
         std::fs::create_dir_all(&dir).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_arc-unpack"));
-        cmd.current_dir(env.dir.path()).env("ARC_UNPACK_TEE_DIR", &dir).args(["test", "t.arc", "-c", "codecs.toml"]);
+        cmd.current_dir(env.dir.path()).args(["test", "t.arc", "-c", "codecs.toml"]);
         match only {
-            Some(o) => cmd.env("ARC_UNPACK_TEE_ONLY", o),
-            None => cmd.env_remove("ARC_UNPACK_TEE_ONLY"),
+            Some(o) => cmd.env("ARC_UNPACK_TEE_DIR", &dir).env("ARC_UNPACK_TEE_ONLY", o),
+            None => cmd.arg("--tee-dir").arg(&dir).env_remove("ARC_UNPACK_TEE_DIR").env_remove("ARC_UNPACK_TEE_ONLY"),
         };
         let o = cmd.output().unwrap();
         assert!(o.status.success(), "{}", text(&o));

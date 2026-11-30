@@ -146,7 +146,7 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
                 let params = *params;
                 let (mut w, r) = pipe(8);
                 let size = if i == 0 { final_size } else { None };
-                // ARC_UNPACK_TEE_DIR: its input is saved like a codec's (ranked like the next
+                // --tee-dir: its input is saved like a codec's (ranked like the next
                 // codec process: 0 when none decodes before it), so `replay` can time it alone;
                 // the name also carries the size it is told, which `replay --size` needs.
                 let (stream, teed) = tee_stage(&label, rank, false, size, stream)?;
@@ -159,7 +159,7 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
                     if teed {
                         // Told the size, it stops at the last byte, maybe before the end marker:
                         // the rest goes into the copy too, so it is the whole input.
-                        io::copy(&mut input, &mut io::sink()).context("reading the rest of the LZMA input into ARC_UNPACK_TEE_DIR")?;
+                        io::copy(&mut input, &mut io::sink()).context("reading the rest of the LZMA input into its copy (--tee-dir)")?;
                     }
                     w.finish()?;
                     if let (Some(c0), Some(c1)) = (c0, crate::perf::thread_cpu_seconds()) {
@@ -724,8 +724,8 @@ impl Read for ChildOut {
     }
 }
 
-/// Debugging aid: `ARC_UNPACK_TEE_XTOOL=<file>` also writes xtool's input stream to a file, so
-/// xtool can be replayed on its own afterwards.
+/// Benchmarking aid (`tee_if_requested`): a stage's input also written to a file, so the stage
+/// can be replayed on its own afterwards.
 struct Tee {
     inner: Stream,
     copy: io::BufWriter<std::fs::File>,
@@ -743,14 +743,35 @@ impl Read for Tee {
     }
 }
 
+/// The folder `--tee-dir` names (`set_tee_dir`).
+static TEE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// `--tee-dir <dir>` (`install`, `test`, `extract`): every codec's input is saved in `dir`
+/// (`tee_if_requested`).
+pub fn set_tee_dir(dir: PathBuf) {
+    let _ = TEE_DIR.set(dir);
+}
+
+/// ARC_UNPACK_TEE_DIR or ARC_UNPACK_TEE_XTOOL from the environment, only in a development
+/// build: one that carries no helpers (`carries_helpers`, `helpers::embedded`). A release build
+/// runs as administrator with the user's environment, which any program of the user's can set
+/// (HKCU\Environment): ARC_UNPACK_TEE_XTOOL=C:\Windows\System32\drivers\<a driver>.sys there,
+/// set once, would have the next install with an xtool stage overwrite that file with the
+/// stage's input, ARC_UNPACK_TEE_DIR=C:\Windows fill the system drive. It takes `--tee-dir`
+/// from its command line instead.
+fn tee_var(name: &str, carries_helpers: bool) -> Option<std::ffi::OsString> {
+    if carries_helpers { None } else { std::env::var_os(name) }
+}
+
 /// Benchmarking aids: a copy of a codec's input, so the codec can be replayed alone.
-/// `ARC_UNPACK_TEE_XTOOL=<file>`: xtool's input. `ARC_UNPACK_TEE_DIR=<dir>`: every codec's
+/// `--tee-dir <dir>` (or, in a development build, `ARC_UNPACK_TEE_DIR=<dir>`): every codec's
 /// input, and the built-in LZMA's, as `<dir>\<rank>-<label>-<id>.in` (rank: how many codec
 /// processes decode before it in the chain, so 0 for the first); `ARC_UNPACK_TEE_ONLY=<text>`
 /// limits that to stages whose label contains the text. An LZMA told its decoded size (the first
 /// method of a block's chain or of a 4x4 block's: it decodes last and stops at that size) is
 /// saved as `<rank>-<label>-<id>-size<bytes>.in`: `replay --size <bytes>` decodes it as the
 /// install did. Without `-size`, the install's LZMA read up to its end marker, as replay does.
+/// In a development build, `ARC_UNPACK_TEE_XTOOL=<file>`: xtool's input.
 fn tee_if_requested(spec: &ExtSpec, input: Stream) -> Result<Stream> {
     let is_xtool = Path::new(&spec.argv[0]).file_name().is_some_and(|n| {
         let n = n.to_string_lossy().to_ascii_lowercase();
@@ -762,13 +783,15 @@ fn tee_if_requested(spec: &ExtSpec, input: Stream) -> Result<Stream> {
 /// `tee_if_requested` for any stage, by its label, rank and the decoded size it is told (only
 /// an LZMA is); true when it saves a copy.
 fn tee_stage(label: &str, rank: usize, is_xtool: bool, size: Option<u64>, input: Stream) -> Result<(Stream, bool)> {
-    let path = match (std::env::var_os("ARC_UNPACK_TEE_DIR"), std::env::var_os("ARC_UNPACK_TEE_XTOOL")) {
+    let carries_helpers = crate::helpers::embedded();
+    let dir = TEE_DIR.get().cloned().or_else(|| tee_var("ARC_UNPACK_TEE_DIR", carries_helpers).map(PathBuf::from));
+    let path = match (dir, tee_var("ARC_UNPACK_TEE_XTOOL", carries_helpers)) {
         // `ARC_UNPACK_TEE_ONLY=<text>`: only stages whose label contains it.
         (Some(_), _) if std::env::var("ARC_UNPACK_TEE_ONLY").is_ok_and(|only| !label.contains(only.as_str())) => return Ok((input, false)),
         (Some(dir), _) => {
             let name: String = label.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
             let size = size.map(|s| format!("-size{s}")).unwrap_or_default();
-            PathBuf::from(dir).join(format!("{}-{}-{}-{}{size}.in", rank, name, std::process::id(), unique()))
+            dir.join(format!("{}-{}-{}-{}{size}.in", rank, name, std::process::id(), unique()))
         }
         (None, Some(path)) if is_xtool => PathBuf::from(path),
         _ => return Ok((input, false)),
@@ -1219,6 +1242,15 @@ pub(crate) fn unique() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build that carries its helpers (a release, run as administrator) takes no file or folder
+    /// to write codec inputs to from the environment; a development build does.
+    #[test]
+    fn only_development_builds_tee_where_the_environment_says() {
+        // (PATH is set in every test run; the TEE variables are looked up the same way.)
+        assert_eq!(tee_var("PATH", true), None);
+        assert_eq!(tee_var("PATH", false), std::env::var_os("PATH"));
+    }
 
     /// A reader that hands out at most 3 bytes per read, as a pipe may.
     struct Trickle(io::Cursor<Vec<u8>>);

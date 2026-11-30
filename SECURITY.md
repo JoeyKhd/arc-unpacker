@@ -34,7 +34,7 @@ The install script's own calls are limited (it may write and delete only in the 
 
 Problems in arc-unpack's own code. For example:
 
-- **Writing or deleting outside these places:** the game folder, the staging folder next to it (`<game folder>.arc-unpack-staging`), `%LOCALAPPDATA%\arc-unpack` (or `--cache-dir`) and its own `arc-unpack-*` and `arcunp-*` files and folders in `%TEMP%`, apart from the shortcuts and the Settings → Apps entry it makes.
+- **Writing or deleting outside these places:** the game folder, the staging folder next to it (`<game folder>.arc-unpack-staging`), `%LOCALAPPDATA%\arc-unpack` (or `--cache-dir`) and its own `arc-unpack-*` and `arcunp-*` files and folders in `%TEMP%`, apart from the shortcuts and the Settings → Apps entry it makes and the folder a `--tee-dir` on its command line names (a release build takes no such folder from the environment).
 - **Starting other programs** than the repack's own, arc-unpack's own programs and helpers, the Windows programs above and signed runtime installers.
 - **Path handling:** archive paths that get past its checks (it refuses `..`, absolute paths, drive letters, alternate data streams and device names), or install-script calls that get past the limits above.
 - **The uninstaller** (`uninstall.exe` and its list `uninstall.dat` in the game folder): removing anything the install didn't add, or anything outside the game folder other than the shortcuts and Start menu folders it made.

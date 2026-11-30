@@ -32,7 +32,7 @@ enum Cmd {
         config: Option<PathBuf>,
     },
     /// Benchmarking: decode a file through a method chain from a config, e.g. a codec's input
-    /// saved with ARC_UNPACK_TEE_DIR through that codec alone. Prints time, size and MD5.
+    /// saved with --tee-dir through that codec alone. Prints time, size and MD5.
     #[command(hide = true)]
     Replay {
         /// codecs.toml with the method
@@ -133,6 +133,9 @@ struct RunArgs {
     /// Skip blocks whose methods have no decoder instead of refusing to start.
     #[arg(long)]
     skip_missing: bool,
+    /// Benchmarking: save every codec's input in this folder, for `replay`.
+    #[arg(long, hide = true, value_name = "FOLDER")]
+    tee_dir: Option<PathBuf>,
 }
 
 fn main() {
@@ -443,6 +446,9 @@ struct InstallArgs {
     /// Wait for Enter before exiting (used when relaunched in its own elevated window).
     #[arg(long, hide = true)]
     keep_open: bool,
+    /// Benchmarking: save every codec's input in this folder, for `replay`.
+    #[arg(long, hide = true, value_name = "FOLDER")]
+    tee_dir: Option<PathBuf>,
 }
 
 fn install(a: InstallArgs) -> Result<()> {
@@ -464,6 +470,9 @@ fn install(a: InstallArgs) -> Result<()> {
         if let Some(gb) = a.memory_limit {
             args.extend(["--memory-limit".into(), gb.to_string()]);
         }
+        if let Some(d) = &a.tee_dir {
+            args.extend(["--tee-dir".into(), abs(d).display().to_string()]);
+        }
         for (flag, on) in
             [("--no-verify", a.no_verify), ("--overwrite", a.overwrite), ("--no-tune", a.no_tune), ("--no-script", a.no_script), ("--runtimes", a.runtimes), ("--no-uninstaller", a.no_uninstaller), ("--shortcuts", a.shortcuts)]
         {
@@ -484,6 +493,9 @@ fn install(a: InstallArgs) -> Result<()> {
         ]);
         let code = arc_unpack::guard::relaunch_elevated(&args)?;
         std::process::exit(code);
+    }
+    if let Some(d) = &a.tee_dir {
+        arc_unpack::stage::set_tee_dir(abs(d));
     }
     if !a.no_tune {
         perf::tune_self();
@@ -583,6 +595,9 @@ fn install(a: InstallArgs) -> Result<()> {
 }
 
 fn go(run: RunArgs, out: Option<PathBuf>, overwrite: bool, writers: usize) -> Result<()> {
+    if let Some(d) = &run.tee_dir {
+        arc_unpack::stage::set_tee_dir(std::path::absolute(d)?);
+    }
     let cfg = load_config(run.config.as_ref())?;
     let archives = open_all(&run.archives)?;
     if !run.no_tune {
