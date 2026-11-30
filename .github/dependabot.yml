@@ -28,3 +28,9 @@ updates:
       interval: monthly
     commit-message:
       prefix: "⬆️"
+  - package-ecosystem: npm
+    directory: "/site"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "⬆️"
