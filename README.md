@@ -58,7 +58,7 @@ cargo test --release     # unit and end-to-end tests
 $env:ARC_UNPACK_TEST_UNARC_DLL = '<a repack's unarc.dll>'; cargo test --release --test synthetic unarc -- --ignored
 ```
 
-Requires Rust 1.85+ with the `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc` targets, and the MSVC build tools.
+Requires Rust 1.95+ with the `x86_64-pc-windows-msvc` and `i686-pc-windows-msvc` targets, and the MSVC build tools.
 
 ## Acknowledgements
 
