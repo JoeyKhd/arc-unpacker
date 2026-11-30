@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 129,
-  "overall_speedup": 1.72,
+  "repacks": 130,
+  "overall_speedup": 1.73,
   "best_speedup": 5.6,
-  "byte_identical": 129,
-  "own_installer_total_s": 50100.2,
-  "arc_unpacker_total_s": 29075.0
+  "byte_identical": 130,
+  "own_installer_total_s": 50718.8,
+  "arc_unpacker_total_s": 29333.2
  },
  "repacks": [
   {
@@ -461,6 +461,15 @@
    "arc_unpacker_s": 216.8,
    "speedup": 2.4,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Ghost of Tsushima DC",
+   "download_bytes": 47081122504,
+   "own_installer_s": 618.6,
+   "arc_unpacker_s": 258.2,
+   "speedup": 2.4,
+   "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
   {
