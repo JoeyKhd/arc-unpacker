@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 136,
   "own_installer_total_s": 54959.9,
-  "arc_unpacker_total_s": 31300.5
+  "arc_unpacker_total_s": 31298.4
  },
  "repacks": [
   {
@@ -59,6 +59,15 @@
    "byte_identical": true
   },
   {
+   "name": "Farming Simulator 22",
+   "download_bytes": 20699852305,
+   "own_installer_s": 519.7,
+   "arc_unpacker_s": 134.2,
+   "speedup": 3.87,
+   "arc_unpacker_version": "1.0.13-dev",
+   "byte_identical": true
+  },
+  {
    "name": "God of War",
    "download_bytes": 30822491228,
    "own_installer_s": 805.1,
@@ -92,15 +101,6 @@
    "arc_unpacker_s": 97.9,
    "speedup": 3.84,
    "arc_unpacker_version": "1.0.7",
-   "byte_identical": true
-  },
-  {
-   "name": "Farming Simulator 22",
-   "download_bytes": 20699852305,
-   "own_installer_s": 519.7,
-   "arc_unpacker_s": 136.3,
-   "speedup": 3.81,
-   "arc_unpacker_version": "1.0.13-dev",
    "byte_identical": true
   },
   {
