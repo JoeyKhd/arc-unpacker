@@ -1587,6 +1587,13 @@ fn resolve_in(dir: &Path, word: &str) -> PathBuf {
 /// paths compare equal. Lowercase after uppercase: NTFS compares names in capitals, where ſ is
 /// S (lowercase alone would keep ſ and s apart).
 fn path_key(p: &Path) -> Option<String> {
+    let out = plain_path(p)?;
+    Some(out.to_string_lossy().to_uppercase().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_string())
+}
+
+/// `p` as `path_key` reads it, in its own case: `.`/`..` resolved, no trailing spaces or dots
+/// in a name.
+fn plain_path(p: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
@@ -1607,7 +1614,62 @@ fn path_key(p: &Path) -> Option<String> {
             c => out.push(c),
         }
     }
-    Some(out.to_string_lossy().to_uppercase().to_lowercase().replace('/', "\\").trim_end_matches('\\').to_string())
+    Some(out)
+}
+
+/// `path_key` of `p` with its short (8.3) names spelled out (`spelled_out`), when it has a ~ and
+/// they can be, and the key of the file or folder spelled out last (whose name was read for
+/// that). Otherwise its own key, ~ and all. On GitHub's runners %TEMP% is
+/// C:\Users\RUNNER~1\AppData\Local\Temp: a cache, game or repack folder given through a short
+/// name puts a ~ in every path of its steps (before, every one of them ran alone for it:
+/// `touch_key`).
+fn long_key(p: &Path) -> Option<(String, Option<String>)> {
+    let key = path_key(p)?;
+    if key.contains('~')
+        && let Some((long, last)) = plain_path(p).as_deref().and_then(spelled_out)
+        && let (Some(k), Some(l)) = (path_key(&long), path_key(&last))
+    {
+        return Some((k, Some(l)));
+    }
+    Some((key, None))
+}
+
+/// `p` (`plain_path`) as Windows will find it: GetLongPathNameW (which looks a short name up in
+/// its folder, and leaves other names as they are) on its part up to its last name with a ~, and
+/// the rest after it as it is; with that part, spelled out. None for no ~, or when that part
+/// isn't there (a short name of nothing yet) or Windows doesn't say.
+fn spelled_out(p: &Path) -> Option<(PathBuf, PathBuf)> {
+    let parts: Vec<_> = p.components().collect();
+    let last = parts.iter().rposition(|c| c.as_os_str().to_string_lossy().contains('~'))?;
+    let head = long_path_name(&parts[..=last].iter().collect::<PathBuf>())?;
+    let mut long = head.clone();
+    long.extend(&parts[last + 1..]);
+    Some((long, head))
+}
+
+#[cfg(windows)]
+fn long_path_name(p: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+    let mut buf = vec![0u16; 512];
+    // (Twice at most: the second time as long as the first one asked for.)
+    for _ in 0..2 {
+        // SAFETY: `wide` ends with a zero, and the buffer holds `buf.len()` characters.
+        let n = unsafe { GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        match n {
+            0 => return None,
+            // Too small: `n` is the size it needs, with the terminating zero.
+            n if n >= buf.len() => buf.resize(n, 0),
+            n => return Some(PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))),
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn long_path_name(_: &Path) -> Option<PathBuf> {
+    None
 }
 
 /// Whether two `path_key`s meet: the same file, or one inside the other's folder.
@@ -1627,6 +1689,10 @@ struct Touches {
     reads: Vec<String>,
     /// Files read now to tell the rest (builder.exe's map): no step in flight may change them.
     settled: Vec<String>,
+    /// Files and folders a short (8.3) name in its paths was spelled out to (`long_key`): that
+    /// name is theirs only while they are there, so no step in flight may delete or rename them
+    /// (`may_rename`), and nothing before it in its line.
+    named: Vec<String>,
     /// del/copy wildcards `<folder>\<prefix>*` (see `glob_of`), as (folder, lowercase prefix):
     /// every file in the folder whose name may match, now or once another step made it. Files
     /// it changes (del) or reads (copy).
@@ -1643,6 +1709,7 @@ impl Touches {
         self.writes.extend(other.writes);
         self.reads.extend(other.reads);
         self.settled.extend(other.settled);
+        self.named.extend(other.named);
         self.globs.extend(other.globs);
         self.memory.extend(other.memory);
         self.disk.extend(other.disk);
@@ -1651,6 +1718,18 @@ impl Touches {
     /// Whether this step may create, change or delete the file or folder `path`.
     fn may_change(&self, path: &str) -> bool {
         self.writes.iter().any(|w| meets(w, path)) || self.globs.iter().any(|g| glob_meets(g, path))
+    }
+
+    /// Whether this step may delete, rename or replace the file or folder `entry` itself: a
+    /// write of it or of a folder it is in, or a wildcard that may find it or a folder it is in.
+    /// Not what it writes inside it (`may_change`): a file made in a folder leaves the folder's
+    /// names, its short one too, as they are (on GitHub's runners every step writes inside
+    /// C:\Users\RUNNER~1).
+    fn may_rename(&self, entry: &str) -> bool {
+        let finds = |(folder, prefix): &(String, String)| {
+            entry.strip_prefix(folder.as_str()).and_then(|r| r.strip_prefix('\\')).is_some_and(|r| may_match(r.split('\\').next().unwrap_or_default(), prefix))
+        };
+        self.writes.iter().any(|w| meets(w, entry) && w.len() <= entry.len()) || self.globs.iter().any(finds)
     }
 
     /// What keeps this step and `other` from running at the same time, if anything: a file or
@@ -1731,8 +1810,8 @@ fn globs_meet(g: &(String, String), h: &(String, String)) -> bool {
 /// lines). It stays a wildcard: cmd lists the files when it runs, so a file another step makes
 /// or deletes meanwhile, before or after this step in the script, would change what it finds;
 /// any step that may touch such a name meets it instead. Other wildcards (?, a * elsewhere)
-/// are Err.
-fn glob_of(dir: &Path, word: &str) -> Result<(String, String), String> {
+/// are Err. (`named`: see `touch_key`.)
+fn glob_of(dir: &Path, word: &str, named: &mut Vec<String>) -> Result<(String, String), String> {
     let other = || format!("a wildcard other than name* ({word})");
     let (folder, name) = match word.rfind('\\') {
         Some(0) => return Err(other()),
@@ -1743,7 +1822,7 @@ fn glob_of(dir: &Path, word: &str) -> Result<(String, String), String> {
     if word[..word.len() - name.len()].contains(['*', '?']) {
         return Err(other());
     }
-    Ok((touch_key(&folder)?, prefix.to_ascii_lowercase()))
+    Ok((touch_key(&folder, named)?, prefix.to_ascii_lowercase()))
 }
 
 /// How a program touches files, for running its steps beside others (see `step_touches`).
@@ -2167,25 +2246,38 @@ fn kind_once(known: &mut HashMap<ToolFile, Option<ToolKind>>, tool: &Path, class
 }
 
 /// Err when a step in flight (`in_flight`: its number and what it touches) may still change a
-/// file this step read to tell what it touches (`Touches::settled`, builder.exe's map): what it
-/// read may not be what it will find, so it runs alone, after them.
+/// file this step read to tell what it touches (`Touches::settled`, builder.exe's map), or
+/// delete or rename one a short name of its paths was spelled out to (`Touches::named`): what it
+/// read may not be what it will find, so it runs alone, after them. (Meeting them is not
+/// enough: it would wait for the one it meets, then start beside the others as told before.)
 fn settled_beside<'a>(t: &Touches, in_flight: impl IntoIterator<Item = (usize, &'a Touches)>) -> Result<(), String> {
     for (n, o) in in_flight {
         if let Some(s) = t.settled.iter().find(|s| o.may_change(s)) {
             let name = s.rsplit('\\').next().unwrap_or(s);
             return Err(format!("step {n} may still change {name}, which tells what this step touches"));
         }
+        if let Some(e) = t.named.iter().find(|e| o.may_rename(e)) {
+            let name = e.rsplit('\\').next().unwrap_or(e);
+            return Err(format!("step {n} may still delete or rename {name}, whose short (8.3) name this step uses"));
+        }
     }
     Ok(())
 }
 
-/// `path_key`, or why the path can't be compared. Not a path with a ~ in it: it may be an 8.3
-/// short name (DATAPC~1.FOR), another name of a file another step names in full, which no
-/// comparison of names would catch.
-fn touch_key(p: &Path) -> Result<String, String> {
-    let k = path_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))?;
+/// `path_key` with short names spelled out (`long_key`), or why the path can't be compared;
+/// what was spelled out goes in `named` (`Touches::named`). Not a path that still has a ~ in
+/// it: an 8.3 short name of nothing yet (DATAPC~1.FOR), which a file another step makes and
+/// names in full may get, or a long name with a ~, which may be such a name once its file is
+/// gone; no comparison of names would catch either.
+fn touch_key(p: &Path, named: &mut Vec<String>) -> Result<String, String> {
+    let (k, last) = long_key(p).ok_or_else(|| format!("{} goes above its drive", p.display()))?;
     if k.contains('~') {
         return Err(format!("{} may be a short (8.3) name", p.display()));
+    }
+    if let Some(l) = last
+        && !named.contains(&l)
+    {
+        named.push(l);
     }
     Ok(k)
 }
@@ -2224,7 +2316,7 @@ fn cmd_quoted_line(line: &str, names_program: &dyn Fn(&str) -> bool) -> Result<S
 /// Whether cmd, run in `dir`, may find a program named `text` (for `cmd_quoted_line`): it looks
 /// in its folder and then on PATH, for the name as it is and with each PATHEXT extension.
 /// Yes when any of those exists, or a step in flight may make one (`in_flight_may_change`, given
-/// a `path_key`).
+/// a `path_key` with short names spelled out, as theirs are: `long_key`).
 fn cmd_may_find(text: &str, dir: &Path, in_flight_may_change: &dyn Fn(&str) -> bool) -> bool {
     let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     let p = Path::new(text);
@@ -2234,7 +2326,7 @@ fn cmd_may_find(text: &str, dir: &Path, in_flight_may_change: &dyn Fn(&str) -> b
     }
     bases.iter().any(|b| {
         let names = std::iter::once(b.clone()).chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| PathBuf::from(format!("{}{e}", b.display()))));
-        names.into_iter().any(|c| c.exists() || path_key(&c).is_none_or(|k| in_flight_may_change(&k)))
+        names.into_iter().any(|c| c.exists() || long_key(&c).is_none_or(|(k, _)| in_flight_may_change(&k)))
     })
 }
 
@@ -2302,6 +2394,12 @@ fn step_touches(
             let name = p.rsplit('\\').next().unwrap_or(p);
             return Err(format!("an earlier command of its line may change {name}, which tells what a later one touches"));
         }
+        // So is what a short name of a command was spelled out to (`Touches::named`): an
+        // earlier command that deletes or renames it may leave that name to another file.
+        if let Some(e) = s.named.iter().find(|e| t.may_rename(e)) {
+            let name = e.rsplit('\\').next().unwrap_or(e);
+            return Err(format!("an earlier command of its line may delete or rename {name}, whose short (8.3) name a later one uses"));
+        }
         t.absorb(s);
     }
     Ok(t)
@@ -2323,7 +2421,7 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
     // the program still meets it. It is settled too: it was told by its file just now, so a
     // step in flight that may still replace it (`copy /y x_new.exe x.exe`) sends this one to
     // run alone, told again after them (this step would run the new program).
-    let key = touch_key(tool)?;
+    let key = touch_key(tool, &mut t.named)?;
     t.reads.push(key.clone());
     t.settled.push(key);
     // Every other word that isn't a switch counts as a file it changes, as the tool sees it:
@@ -2335,7 +2433,7 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
             return Err(format!("a wildcard given to a tool ({w})"));
         }
         if !switch && !w.eq_ignore_ascii_case("nul") {
-            t.writes.push(touch_key(&resolve_in(dir, w))?);
+            t.writes.push(touch_key(&resolve_in(dir, w), &mut t.named)?);
         }
     }
     Ok(())
@@ -2360,13 +2458,13 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     // (Its program is read and settled as any tool's: see `tool_touches`. It streams, so the
     // step's floor is all it may take: `STEP_FLOOR`.)
     t.memory.push(Need::Bytes(0, Vec::new()));
-    let key = touch_key(tool)?;
+    let key = touch_key(tool, &mut t.named)?;
     t.reads.push(key.clone());
     t.settled.push(key);
-    t.writes.push(touch_key(&out)?);
-    t.settled.push(touch_key(&map)?);
-    t.reads.push(touch_key(&map)?);
-    t.reads.push(touch_key(&with(".sml"))?);
+    t.writes.push(touch_key(&out, &mut t.named)?);
+    t.settled.push(touch_key(&map, &mut t.named)?);
+    t.reads.push(touch_key(&map, &mut t.named)?);
+    t.reads.push(touch_key(&with(".sml"), &mut t.named)?);
     // What it writes, X, is the listed files at their offsets with X.sml's bytes between them
     // (`tools::MAP_LISTED`), so it ends with the file at the largest offset and what of X.sml
     // follows it: `Disk::Built`, two files' sizes, not every listed one's.
@@ -2377,7 +2475,7 @@ fn builder_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
             return Err(format!("a wildcard in {}", map.display()));
         }
         let p = resolve_in(dir, &n);
-        t.reads.push(touch_key(&p)?);
+        t.reads.push(touch_key(&p, &mut t.named)?);
         if offset == end {
             last.push(p);
         }
@@ -2425,15 +2523,15 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
                 continue;
             }
             if part.contains(['*', '?']) {
-                t.globs.push(glob_of(dir, part)?);
+                t.globs.push(glob_of(dir, part, &mut t.named)?);
             } else {
-                t.writes.push(touch_key(&resolve_in(dir, part))?);
+                t.writes.push(touch_key(&resolve_in(dir, part), &mut t.named)?);
             }
         }
     }
     if let (true, [old, new]) = (matches!(cmd, "ren" | "rename"), files.as_slice()) {
         let old = resolve_in(dir, old);
-        t.writes.push(touch_key(&old.parent().unwrap_or(dir).join(new))?);
+        t.writes.push(touch_key(&old.parent().unwrap_or(dir).join(new), &mut t.named)?);
     }
     if cmd == "copy" && files.iter().any(|w| w.starts_with('+') || w.ends_with('+')) {
         // (`copy a + b` with no destination writes a's name here: which word is which isn't
@@ -2452,10 +2550,10 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
                 if src.is_dir() {
                     return Err(format!("copy {word} copies a folder's files into the working folder"));
                 }
-                t.settled.push(touch_key(&src)?);
+                t.settled.push(touch_key(&src, &mut t.named)?);
             }
             let name = Path::new(part).file_name().ok_or_else(|| format!("{cmd} {word} (no name to put here)"))?;
-            t.writes.push(touch_key(&dir.join(name))?);
+            t.writes.push(touch_key(&dir.join(name), &mut t.named)?);
         }
     }
     // What it may write (`Disk`): copy as much as its sources hold (every name but the last, or
@@ -2466,7 +2564,7 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
         let mut paths = Vec::new();
         for part in sources.iter().flat_map(|w| w.split('+')).filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("nul")) {
             if part.contains(['*', '?']) {
-                let (folder, prefix) = glob_of(dir, part)?;
+                let (folder, prefix) = glob_of(dir, part, &mut t.named)?;
                 t.disk.push(Disk::Glob(folder, prefix));
             } else {
                 paths.push(resolve_in(dir, part));
@@ -5092,7 +5190,7 @@ mod tests {
     #[test]
     fn builder_steps_read_what_their_maps_list() {
         let tmp = tempfile::tempdir().unwrap();
-        // (Its long name: a ~ in a path keeps a step alone.)
+        // (Its long name: the steps' keys spell out short names, `key` below doesn't.)
         let long = std::fs::canonicalize(tmp.path()).unwrap();
         let dir = PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"));
         let map = |name: &str, files: &[&str]| {
@@ -5246,9 +5344,9 @@ mod tests {
         assert_eq!(step(r" /C copy ..\parts\037-7 x").writes, [r"c:\ab\9-a\parts\037-7", r"c:\ab\9-a\temp2\x"]);
         // A folder copied so puts all its files here; a + of its own leaves the destination
         // to cmd; a name with no name part.
-        // Not in %TEMP%: on GitHub's runners that is C:\Users\RUNNER~1\..., a short (8.3) name,
-        // which runs alone for that reason before the folder is looked at.
-        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        // (In %TEMP%, which on GitHub's runners is C:\Users\RUNNER~1\...: that short name is
+        // spelled out before the folder is looked at.)
+        let tmp = tempfile::tempdir().unwrap();
         let folder = format!(r#" /C copy "{}""#, tmp.path().display());
         assert!(touches(CMD, &folder, dir).unwrap_err().contains("copies a folder's files"));
         for line in [r" /C copy a + b", r" /C copy a+ b", r" /C copy ..", r" /C move C:\"] {
@@ -5315,9 +5413,82 @@ mod tests {
         assert!(cmd_may_find("my tool", dir.path(), &nothing));
         assert!(!cmd_may_find("del /f /q X.forge", dir.path(), &nothing));
         assert!(!cmd_may_find("other tool", dir.path(), &nothing));
-        // One a step in flight may make counts too.
-        let making = Touches { writes: vec![path_key(&dir.path().join("other tool.exe")).unwrap()], ..Default::default() };
+        // One a step in flight may make counts too (its key as steps have it: with the short
+        // names %TEMP% may have spelled out, `long_key`).
+        let making = Touches { writes: vec![long_key(&dir.path().join("other tool.exe")).unwrap().0], ..Default::default() };
         assert!(cmd_may_find("other tool", dir.path(), &|k: &str| making.may_change(k)));
+    }
+
+    /// GetShortPathNameW's form of `p`: its short (8.3) names, where they were made.
+    #[cfg(windows)]
+    fn short_path_name(p: &Path) -> PathBuf {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+        let mut buf = vec![0u16; 1024];
+        // SAFETY: `wide` ends with a zero, and the buffer holds `buf.len()` characters.
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        assert!(n > 0 && n < buf.len(), "GetShortPathNameW {}: {}", p.display(), std::io::Error::last_os_error());
+        PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn short_names_are_spelled_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A game folder with spaces in its name, by its long name (%TEMP% may have short ones).
+        let long = long_path_name(tmp.path()).unwrap().join("Game Folder With Spaces");
+        std::fs::create_dir(&long).unwrap();
+        for f in ["data file.forge", "save~old.dat"] {
+            std::fs::write(long.join(f), b"x").unwrap();
+        }
+        let d = long.to_string_lossy().into_owned();
+        let tool_line = r"C:\Run\tmp\x.exe -d -s a.forge2 a.forge.x a.forge";
+        let x = &format!(" /C {tool_line}");
+        // Whatever the volume makes: a long name with a ~ still runs alone (once its file is
+        // gone, it may be another one's short name), and so does a short-looking name of
+        // nothing, as a file or as a folder.
+        assert_eq!(touches(CMD, r" /C del save~old.dat", &d).unwrap_err(), format!(r"{d}\save~old.dat may be a short (8.3) name"));
+        assert!(touches(CMD, r" /C del NOTHER~1.FOR", &d).unwrap_err().ends_with("may be a short (8.3) name"));
+        assert!(touches(CMD, x, &format!(r"{d}\NOTHER~1")).unwrap_err().ends_with("may be a short (8.3) name"));
+        let short = short_path_name(&long);
+        if short == long {
+            eprintln!("no short (8.3) names on the way to {d}: the rest is skipped");
+            return;
+        }
+        // Reached through its short names (C:\Users\RUNNER~1\... on GitHub's runners), it runs
+        // beside others as by its long name: the same keys, with what was spelled out noted.
+        let s = short.to_string_lossy().into_owned();
+        let (by_short, by_long) = (touches(CMD, x, &s).unwrap(), touches(CMD, x, &d).unwrap());
+        assert_eq!(by_short.writes, by_long.writes);
+        assert_eq!((by_short.named.len(), by_long.named.len()), (1, 0));
+        assert!(path_key(&long).unwrap().starts_with(&by_short.named[0]));
+        assert_eq!(long_key(&short.join(r"new\..\later.dat")).unwrap().0, path_key(&long.join("later.dat")).unwrap(), "a name not there yet stays");
+        // What a short name stands for was read now: a step in flight that may delete or rename
+        // it, or a folder it is in, sends the step to run alone. One that writes inside it
+        // doesn't, nor one told by the long name (it only meets the rename, and waits for it).
+        let entry = Path::new(&by_short.named[0]);
+        let (name, parent) = (entry.file_name().unwrap().to_string_lossy(), entry.parent().unwrap().to_string_lossy());
+        let ren = touches(CMD, &format!(r#" /C ren "{name}" other"#), &parent).unwrap();
+        assert!(settled_beside(&by_short, [(5, &ren)]).unwrap_err().starts_with(&format!("step 5 may still delete or rename {name}, ")));
+        let rd = touches(CMD, &format!(r#" /C rd /q /s "{parent}""#), r"C:\").unwrap();
+        assert!(settled_beside(&by_short, [(6, &rd)]).is_err());
+        assert_eq!(settled_beside(&by_short, [(7, &by_long)]), Ok(()));
+        assert_eq!(settled_beside(&by_long, [(5, &ren)]), Ok(()));
+        assert!(by_long.conflict(&ren).is_some());
+        // So does a line that renames it before a command told by its short name; renaming it
+        // after is fine.
+        let entry = entry.display();
+        assert!(touches(CMD, &format!(r#" /C ren "{entry}" other&&{tool_line}"#), &s).unwrap_err().starts_with("an earlier command of its line may delete or rename "));
+        assert!(touches(CMD, &format!(r#"{x}&&ren "{entry}" other"#), &s).is_ok());
+        // One file by two names: a del through its short name meets a tool given its long one.
+        let file = short_path_name(&long.join("data file.forge"));
+        let alias = file.file_name().unwrap().to_string_lossy();
+        if alias != "data file.forge" {
+            let del = touches(CMD, &format!(" /C del {alias}"), &d).unwrap();
+            let tool = touches(CMD, r#" /C C:\Run\tmp\x.exe -d -s a b "data file.forge""#, &d).unwrap();
+            assert_eq!(del.conflict(&tool), path_key(&long.join("data file.forge")));
+        }
     }
 
     const CMD: &str = r"C:\Windows\system32\cmd.exe";
@@ -5382,9 +5553,10 @@ mod tests {
         // A tool gets the whole word, and its runtime's \" isn't cmd's.
         assert_eq!(touches(CMD, r" /C C:\Run\tmp\x.exe -d -s old+1.dat d n", dir).unwrap().writes, [r"c:\ab\2-a\inner_\old+1.dat", r"c:\ab\2-a\inner_\d", r"c:\ab\2-a\inner_\n"]);
         assert_eq!(touches(r"C:\Run\tmp\x.exe", r#" -d -s "a\" b c"#, dir).unwrap_err(), "a backslash before a quote");
-        // An 8.3 name may be another name of a file another step names in full.
+        // An 8.3 name of nothing yet may become another name of a file another step names in
+        // full (those that are there are spelled out: `short_names_are_spelled_out`).
         assert_eq!(touches(CMD, r" /C del DATAPC~1.FOR", dir).unwrap_err(), r"C:\ab\2-a\inner_\DATAPC~1.FOR may be a short (8.3) name");
-        assert!(touches(CMD, r" /C del x", r"C:\PROGRA~1\Game").is_err());
+        assert!(touches(CMD, r" /C del x", r"C:\ab\NOGAME~1\Game").is_err());
     }
 
     #[test]
