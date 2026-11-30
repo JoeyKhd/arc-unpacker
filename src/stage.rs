@@ -874,6 +874,17 @@ fn external_untee(spec: ExtSpec, mut input: Stream, ctx: &Ctx) -> Result<Stream>
                 }
             }
         }
+        // pZLib v3 (NFS: Most Wanted): the same, its records in the same groups.
+        let pz_workers = crate::xtsplit::pzlib_workers();
+        if pz_workers > 1 && crate::xtsplit::is_pzlib_stream_decode(&spec.argv) {
+            match crate::xtsplit::probe_pzlib(input)? {
+                crate::xtsplit::Plan::Split { header, rest } => return pzlib_split(spec, header, rest, pz_workers, ctx),
+                crate::xtsplit::Plan::Single { reason, replay } => {
+                    eprintln!("note: {}: not split ({reason}); one pZLib decodes it", spec.label);
+                    input = replay;
+                }
+            }
+        }
         // Fast path: stdin -> codec -> stdout, read directly by the next stage.
         let (ahead_in, ahead_out) = if ctx.readahead { barrier_codec(&spec) } else { (0, 0) };
         if ahead_in > 0 {
@@ -1274,7 +1285,37 @@ fn xtool_split_old(spec: ExtSpec, header: Vec<u8>, rest: Stream, workers: usize,
         })
     };
     let (reg, reg2) = (ctx.reg.clone(), ctx.reg.clone());
-    crate::xtsplit::run_old(header, rest, workers, spawn, move || reg.kill_all(), move |label, f| reg2.worker(label, f), &spec.label)
+    crate::xtsplit::run_old(crate::xtsplit::Layout::OldXtool, header, rest, workers, spawn, move || reg.kill_all(), move |label, f| reg2.worker(label, f), &spec.label)
+}
+
+/// Decodes a pZLib v3 stream with up to `workers` processes (see `xtsplit::PZLIB_V3`), each with
+/// twice its share of the CPUs as its thread count (at least 2, at most 32: it is 32-bit, so the
+/// original's t100p never gives it more under WOW64), as for the 2018 XTool.
+fn pzlib_split(spec: ExtSpec, header: Vec<u8>, rest: Stream, workers: usize, ctx: &Ctx) -> Result<Stream> {
+    let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    let k = (cpus * 2).div_ceil(workers.max(1)).clamp(2, cpus.max(2)).min(32);
+    let mut base = spec.clone();
+    base.argv = crate::xtsplit::pzlib_threads_args(&spec.argv, k);
+    base.label = format!("{} (split)", spec.label);
+    // Each its own folder, whatever a config says (it writes no files).
+    base.workdir = None;
+    let ctx2 = ctx.clone();
+    let spawn = move |_item: u64| -> Result<crate::xtsplit::Worker> {
+        let own_dir = own_workdir(&base, &ctx2)?;
+        let mut cmd = command(&base, Path::new(""), Path::new(""), workdir_of(&base, &own_dir), ctx2.tune);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let sp = spawn_child(&base, cmd, &ctx2)?;
+        let (label, tail) = (base.label.clone(), sp.stderr_tail.clone());
+        Ok(crate::xtsplit::Worker {
+            stdin: sp.stdin.unwrap(),
+            stdout: sp.stdout.unwrap(),
+            child: sp.child,
+            exit_error: Box::new(move |status| exit_error(&label, status, &tail)),
+            keep: Box::new(own_dir),
+        })
+    };
+    let (reg, reg2) = (ctx.reg.clone(), ctx.reg.clone());
+    crate::xtsplit::run_old(crate::xtsplit::Layout::PzlibV3, header, rest, workers, spawn, move || reg.kill_all(), move |label, f| reg2.worker(label, f), &spec.label)
 }
 
 /// The extension written right after a placeholder in a command ("{output}.mp3" -> ".mp3").
