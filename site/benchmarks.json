@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 129,
   "own_installer_total_s": 50100.2,
-  "arc_unpacker_total_s": 29056.5
+  "arc_unpacker_total_s": 29075.1
  },
  "repacks": [
   {
@@ -239,15 +239,6 @@
    "byte_identical": true
   },
   {
-   "name": "Sniper Elite 3",
-   "download_bytes": 9076613191,
-   "own_installer_s": 693.8,
-   "arc_unpacker_s": 226.7,
-   "speedup": 3.06,
-   "arc_unpacker_version": "1.0.12-dev",
-   "byte_identical": true
-  },
-  {
    "name": "The First Berserker - Khazan",
    "download_bytes": 20647211128,
    "own_installer_s": 531.1,
@@ -308,6 +299,15 @@
    "arc_unpacker_s": 38.1,
    "speedup": 2.76,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Sniper Elite 3",
+   "download_bytes": 9076613191,
+   "own_installer_s": 693.8,
+   "arc_unpacker_s": 245.3,
+   "speedup": 2.83,
+   "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
   {

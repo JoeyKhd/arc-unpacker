@@ -33,7 +33,6 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | BALL x PIT | 0.4 GB | 50 s | 16 s | **3.1×** | 1.0.5 |
 | Mr. Prepper | 2.2 GB | 1 min 39 s | 32 s | **3.1×** | 1.0.7 |
 | Slime Rancher 2 | 1.7 GB | 2 min 29 s | 48 s | **3.1×** | 1.0.7 |
-| Sniper Elite 3 | 9.1 GB | 11 min 34 s | 3 min 47 s | **3.1×** | 1.0.12-dev |
 | The First Berserker - Khazan | 20.6 GB | 8 min 51 s | 2 min 52 s | **3.1×** | 1.0.11 |
 | Bendy and the Dark Revival | 3.0 GB | 1 min 40 s | 33 s | **3.0×** | 1.0.7 |
 | BLACKWOOD | 6.6 GB | 2 min 43 s | 55 s | **3.0×** | 1.0.10 |
@@ -41,6 +40,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Cities - Skylines | 7.6 GB | 3 min 51 s | 1 min 23 s | **2.8×** | 1.0.7 |
 | Neighbours Back From Hell | 0.7 GB | 33 s | 12 s | **2.8×** | 1.0.7 |
 | Shipping Store Simulator 2037 | 2.0 GB | 1 min 45 s | 38 s | **2.8×** | 1.0.7 |
+| Sniper Elite 3 | 9.1 GB | 11 min 34 s | 4 min 05 s | **2.8×** | 1.0.12-dev |
 | Spider-Man - Shattered Dimensions | 4.4 GB | 2 min 35 s | 56 s | **2.8×** | 1.0.7 |
 | ATOM RPG | 5.5 GB | 2 min 37 s | 59 s | **2.7×** | 1.0.7 |
 | Cuphead | 4.3 GB | 2 min 34 s | 57 s | **2.7×** | 1.0.7 |
@@ -137,7 +137,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| **All 129 measured** | | **835 min 00 s** | **484 min 16 s** | **1.7×** | |
+| **All 129 measured** | | **835 min 00 s** | **484 min 35 s** | **1.7×** | |
 
 ## Links
 
