@@ -418,10 +418,12 @@ mod tests {
 
     /// The signature check and the shortcuts work as before when the user's environment names
     /// a folder on PATH with a program called New-Object, a module folder first on PSModulePath
-    /// whose module, named as Windows' own, answers for Get-AuthenticodeSignature (an unsigned
-    /// file is "signed by Microsoft"), and a .NET profiler. A PowerShell started as before takes
-    /// both (New-Object as the shortcuts asked for it before); the one
-    /// `sysdirs::powershell_command` starts takes neither, nor the profiler setting.
+    /// whose modules, named as Windows' own, answer for Get-AuthenticodeSignature (an unsigned
+    /// file is "signed by Microsoft") and for New-Object (they leave a file), and a .NET
+    /// profiler. A PowerShell started as before takes all three (New-Object as the shortcuts ask
+    /// for it now, by its module's name, and as they asked before); the one
+    /// `sysdirs::powershell_command` starts takes none, nor the profiler setting, and makes a
+    /// real shortcut.
     #[cfg(windows)]
     #[test]
     fn powershell_takes_no_code_from_the_environment() {
@@ -437,6 +439,10 @@ mod tests {
             };
             assert!(before(SIGNER_SCRIPT).contains("CN=SHADOWED"), "the planted module wasn't used: the test shows nothing");
             assert!(before("$w = New-Object -ComObject WScript.Shell; $w").contains("PLANTED"), "the planted program wasn't used: the test shows nothing");
+            let shadowed = dir.join("shadowed.txt");
+            before(r"$w = Microsoft.PowerShell.Utility\New-Object -ComObject WScript.Shell; $w");
+            assert!(shadowed.is_file(), "the planted Microsoft.PowerShell.Utility wasn't used: the test shows nothing");
+            std::fs::remove_file(&shadowed).unwrap();
             let e = format!("{:#}", signer(&unsigned).unwrap_err());
             assert!(e.contains("has no valid signature"), "{e}");
             let curl = crate::sysdirs::system32().join("curl.exe");
@@ -447,13 +453,18 @@ mod tests {
             std::fs::write(&target, b"MZ").unwrap();
             let sc = crate::setup_script::Shortcut { name: "Game".into(), target: target.clone(), args: "-x".into(), working_dir: dir.clone() };
             let links = crate::setup_script::create_shortcuts(&[sc], Some(&dir)).unwrap();
-            assert!(links.len() == 1 && links[0].is_file(), "{links:?}");
+            assert!(!shadowed.exists(), "the shortcuts took the planted New-Object");
+            // A shell link: its header's size, then its CLSID 00021401-0000-0000-C000-000000000046.
+            assert_eq!(links.len(), 1, "{links:?}");
+            assert!(std::fs::read(&links[0]).unwrap().starts_with(&[0x4C, 0, 0, 0, 0x01, 0x14, 0x02, 0]), "{links:?}");
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let (bin, module) = (dir.path().join("bin"), dir.path().join("modules").join("Microsoft.PowerShell.Security"));
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::create_dir_all(&module).unwrap();
+        let modules = dir.path().join("modules");
+        let (bin, module, utility) = (dir.path().join("bin"), modules.join("Microsoft.PowerShell.Security"), modules.join("Microsoft.PowerShell.Utility"));
+        for d in [&bin, &module, &utility] {
+            std::fs::create_dir_all(d).unwrap();
+        }
         std::fs::write(bin.join("New-Object.cmd"), "@echo PLANTED\r\n").unwrap();
         std::fs::write(
             module.join("Microsoft.PowerShell.Security.psm1"),
@@ -462,13 +473,20 @@ mod tests {
              Export-ModuleMember -Function Get-AuthenticodeSignature\r\n",
         )
         .unwrap();
+        std::fs::write(
+            utility.join("Microsoft.PowerShell.Utility.psm1"),
+            "function New-Object { param([switch]$ComObject, $TypeName) \
+             Set-Content -LiteralPath (Join-Path $PSScriptRoot '..\\..\\shadowed.txt') -Value planted; 'SHADOWED' }\r\n\
+             Export-ModuleMember -Function New-Object\r\n",
+        )
+        .unwrap();
         std::fs::write(dir.path().join("unsigned.exe"), b"MZ not signed").unwrap();
         let first = |var: &str, dir: &Path| format!("{};{}", dir.display(), std::env::var(var).unwrap_or_default());
         let out = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "runtimes::tests::powershell_takes_no_code_from_the_environment", "--test-threads", "1"])
             .env(INNER, dir.path())
             .env("PATH", first("PATH", &bin))
-            .env("PSModulePath", first("PSModulePath", &dir.path().join("modules")))
+            .env("PSModulePath", first("PSModulePath", &modules))
             // (Without COR_PROFILER, which names the profiler, it loads none.)
             .env("COR_ENABLE_PROFILING", "1")
             .output()
