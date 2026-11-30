@@ -2723,7 +2723,7 @@ impl ScriptRunner<'_> {
     fn seven_zip(&mut self, archive: &Path, out: &Path, password: &str) -> bool {
         let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let started = std::time::Instant::now();
-        match crate::sevenz::extract(archive, out, password, &self.opts.cancel) {
+        match crate::sevenz::extract(archive, out, (!password.is_empty()).then_some(password), &self.opts.cancel) {
             Ok(r) => {
                 let mb = r.bytes as f64 / 1e6;
                 events::info(self.sink, format!("{name} (7z): {} files, {mb:.1} MB in {:.0}s", r.files, started.elapsed().as_secs_f64()));

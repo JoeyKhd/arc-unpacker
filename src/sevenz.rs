@@ -26,12 +26,13 @@ pub struct Report {
 }
 
 /// Unpacks `archive` into `out`. An error means ISDone would have returned FALSE (archive missing
-/// or unreadable, a method it doesn't know, a file it couldn't create).
-pub fn extract(archive: &Path, out: &Path, password: &str, cancel: &AtomicBool) -> Result<Report> {
+/// or unreadable, a method it doesn't know, a file it couldn't create). `password` is the script's,
+/// `None` when it gives an empty one (the archive isn't encrypted).
+pub fn extract(archive: &Path, out: &Path, password: Option<&str>, cancel: &AtomicBool) -> Result<Report> {
     if !archive.is_file() {
         bail!("{} is missing", archive.display());
     }
-    let mut reader = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::from(password))
+    let mut reader = sevenz_rust2::ArchiveReader::open(archive, password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from))
         .map_err(|e| anyhow::anyhow!("{}", describe(&e)))
         .with_context(|| format!("open {}", archive.display()))?;
     let mut report = Report::default();
@@ -205,7 +206,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let archive = sample(dir.path());
         let out = dir.path().join("out");
-        let r = extract(&archive, &out, "", &AtomicBool::new(false)).unwrap();
+        let r = extract(&archive, &out, None, &AtomicBool::new(false)).unwrap();
         assert_eq!(r.files, 3, "{r:?}");
         assert!(r.problems.is_empty());
         assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"hello 7z");
@@ -221,17 +222,17 @@ mod tests {
         let out = dir.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(out.join("a.txt"), b"an older and longer file").unwrap();
-        extract(&archive, &out, "", &AtomicBool::new(false)).unwrap();
+        extract(&archive, &out, None, &AtomicBool::new(false)).unwrap();
         assert_eq!(std::fs::read(out.join("a.txt")).unwrap(), b"hello 7z");
     }
 
     #[test]
     fn a_missing_or_broken_archive_fails() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(extract(&dir.path().join("none.7z"), dir.path(), "", &AtomicBool::new(false)).is_err());
+        assert!(extract(&dir.path().join("none.7z"), dir.path(), None, &AtomicBool::new(false)).is_err());
         let bad = dir.path().join("bad.7z");
         std::fs::write(&bad, b"not a 7z archive at all").unwrap();
-        assert!(extract(&bad, dir.path(), "", &AtomicBool::new(false)).is_err());
+        assert!(extract(&bad, dir.path(), None, &AtomicBool::new(false)).is_err());
     }
 
     #[test]
