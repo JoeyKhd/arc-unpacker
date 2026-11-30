@@ -2553,6 +2553,11 @@ fn builtin_touches(t: &mut Touches, cmd: &str, words: &[String], dir: &Path) -> 
                 t.settled.push(touch_key(&src, &mut t.named)?);
             }
             let name = Path::new(part).file_name().ok_or_else(|| format!("{cmd} {word} (no name to put here)"))?;
+            // A short (8.3) name puts the file here under its long name, and here the short one
+            // may be another file's.
+            if name.to_string_lossy().contains('~') {
+                return Err(format!("{cmd} {word} names the file here after a short (8.3) name's long one"));
+            }
             t.writes.push(touch_key(&dir.join(name), &mut t.named)?);
         }
     }
@@ -5491,6 +5496,12 @@ mod tests {
             let del = touches(CMD, &format!(" /C del {alias}"), &d).unwrap();
             let tool = touches(CMD, r#" /C C:\Run\tmp\x.exe -d -s a b "data file.forge""#, &d).unwrap();
             assert_eq!(del.conflict(&tool), path_key(&long.join("data file.forge")));
+            // A copy given only its source's short name makes the long one here, while here that
+            // short name may be another file's ("data file two.forge" above the game folder).
+            let above = long.parent().unwrap();
+            std::fs::write(above.join("data file two.forge"), b"x").unwrap();
+            let copy = touches(CMD, &format!(r#" /C copy "Game Folder With Spaces\{alias}""#), &above.to_string_lossy());
+            assert!(copy.unwrap_err().contains("short (8.3)"));
         }
     }
 
