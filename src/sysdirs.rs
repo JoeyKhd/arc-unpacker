@@ -59,6 +59,47 @@ pub fn powershell() -> PathBuf {
     system32().join("WindowsPowerShell").join("v1.0").join("powershell.exe")
 }
 
+/// Windows PowerShell, to start with nothing from the user's environment but the folders of
+/// their profile (the arguments are the caller's).
+///
+/// It runs as administrator with the user's environment, and Windows PowerShell 5.1 takes code
+/// from places that environment names: a command such as New-Object or
+/// Get-AuthenticodeSignature is a program of that name on PATH (the user's
+/// %LOCALAPPDATA%\Microsoft\WindowsApps is on it), or a module's in a folder on PSModulePath
+/// (the user's Documents\WindowsPowerShell\Modules comes first), before it is Windows' own; and
+/// COR_ENABLE_PROFILING with COR_PROFILER_PATH loads a DLL into its .NET runtime. Any program of
+/// the user's can set those for the user (HKCU\Environment) or write in those folders, once:
+/// what a shortcut runs, or which runtime installer counts as signed by Microsoft, would be
+/// theirs, run as administrator. So PATH holds System32's folders only, PSModulePath only
+/// PowerShell's own modules (then it adds Program Files' and leaves out the user's Documents),
+/// and of the rest only the temporary folder and the profile's folders and names remain, from
+/// which Windows names a shortcut's folders as before.
+pub fn powershell_command() -> std::process::Command {
+    const PROFILE: [&str; 14] = [
+        "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "PUBLIC", "ALLUSERSPROFILE",
+        "ProgramData", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+    ];
+    let (sys, win) = (system32(), windows());
+    let mut c = std::process::Command::new(powershell());
+    c.env_clear();
+    c.env("SystemRoot", &win).env("windir", &win).env("ComSpec", cmd());
+    if let Some(drive) = win.components().next().filter(|p| matches!(p, std::path::Component::Prefix(_))) {
+        c.env("SystemDrive", drive.as_os_str());
+    }
+    let ps_home = sys.join("WindowsPowerShell").join("v1.0");
+    c.env("PATH", std::env::join_paths([sys.clone(), sys.join("Wbem"), ps_home.clone()]).unwrap_or_default());
+    c.env("PATHEXT", ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC");
+    c.env("PSModulePath", ps_home.join("Modules"));
+    let temp = std::env::temp_dir();
+    c.env("TEMP", &temp).env("TMP", &temp);
+    for k in PROFILE {
+        if let Some(v) = std::env::var_os(k) {
+            c.env(k, v);
+        }
+    }
+    c
+}
+
 /// explorer.exe.
 pub fn explorer() -> PathBuf {
     windows().join("explorer.exe")

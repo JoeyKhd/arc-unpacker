@@ -350,12 +350,20 @@ fn download(url: &str, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The subject of a file's Authenticode signer certificate, if the signature is valid.
+/// What `signer` asks PowerShell: the signer's subject, or INVALID and why. (The command by its
+/// module's name: PowerShell then loads that module, not first every module on its path to find
+/// the one that has it.)
+const SIGNER_SCRIPT: &str = concat!(
+    r"$s = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:ARC_UNPACK_SIGNED_FILE; ",
+    "if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject } else { 'INVALID ' + $s.Status }"
+);
+
+/// The subject of a file's Authenticode signer certificate, if the signature is valid. (From a
+/// PowerShell that takes no code from the user's environment, which could otherwise answer for
+/// Get-AuthenticodeSignature: see `sysdirs::powershell_command`.)
 fn signer(path: &Path) -> Result<String> {
-    let script = "$s = Get-AuthenticodeSignature -LiteralPath $env:ARC_UNPACK_SIGNED_FILE; \
-                  if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject } else { 'INVALID ' + $s.Status }";
-    let out = std::process::Command::new(crate::sysdirs::powershell())
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    let out = crate::sysdirs::powershell_command()
+        .args(["-NoProfile", "-NonInteractive", "-Command", SIGNER_SCRIPT])
         .env("ARC_UNPACK_SIGNED_FILE", path)
         .output()
         .context("start powershell.exe to check the signature")?;
@@ -385,6 +393,72 @@ mod tests {
         assert_eq!(label(Kind::Vc { year: 2019, x64: true }), "Visual C++ 2015-2022 x64");
         assert_eq!(label(Kind::Vc { year: 2010, x64: false }), "Visual C++ 2010 x86");
         assert_eq!(silent_args(Kind::Vc { year: 2022, x64: true }), &["/install", "/quiet", "/norestart"]);
+    }
+
+    /// Set (to the test's folder) in the run of this test program that
+    /// `powershell_takes_no_code_from_the_environment` starts.
+    #[cfg(windows)]
+    const INNER: &str = "ARC_UNPACK_TEST_POWERSHELL_INNER";
+
+    /// The signature check and the shortcuts work as before when the user's environment names
+    /// a folder on PATH with a program called New-Object, a module folder first on PSModulePath
+    /// whose module, named as Windows' own, answers for Get-AuthenticodeSignature (an unsigned
+    /// file is "signed by Microsoft"), and a .NET profiler. A PowerShell started as before takes
+    /// both (New-Object as the shortcuts asked for it before); the one
+    /// `sysdirs::powershell_command` starts takes neither, nor the profiler setting.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_takes_no_code_from_the_environment() {
+        use std::process::Command;
+        let text = |o: std::process::Output| String::from_utf8_lossy(&o.stdout).trim().to_string();
+        if let Some(dir) = std::env::var_os(INNER).map(PathBuf::from) {
+            let unsigned = dir.join("unsigned.exe");
+            let before = |script: &str| {
+                // (Bypass: so that the module is taken also where scripts aren't allowed.)
+                let mut ps = Command::new(crate::sysdirs::powershell());
+                ps.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+                text(ps.env("ARC_UNPACK_SIGNED_FILE", &unsigned).output().unwrap())
+            };
+            assert!(before(SIGNER_SCRIPT).contains("CN=SHADOWED"), "the planted module wasn't used: the test shows nothing");
+            assert!(before("$w = New-Object -ComObject WScript.Shell; $w").contains("PLANTED"), "the planted program wasn't used: the test shows nothing");
+            let e = format!("{:#}", signer(&unsigned).unwrap_err());
+            assert!(e.contains("has no valid signature"), "{e}");
+            let curl = crate::sysdirs::system32().join("curl.exe");
+            assert!(signer(&curl).unwrap().contains("O=Microsoft Corporation"));
+            let seen = crate::sysdirs::powershell_command().args(["-NoProfile", "-NonInteractive", "-Command", "'[' + $env:COR_ENABLE_PROFILING + ']'"]).output().unwrap();
+            assert_eq!(text(seen), "[]");
+            let target = dir.join("game.exe");
+            std::fs::write(&target, b"MZ").unwrap();
+            let sc = crate::setup_script::Shortcut { name: "Game".into(), target: target.clone(), args: "-x".into(), working_dir: dir.clone() };
+            let links = crate::setup_script::create_shortcuts(&[sc], Some(&dir)).unwrap();
+            assert!(links.len() == 1 && links[0].is_file(), "{links:?}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, module) = (dir.path().join("bin"), dir.path().join("modules").join("Microsoft.PowerShell.Security"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(bin.join("New-Object.cmd"), "@echo PLANTED\r\n").unwrap();
+        std::fs::write(
+            module.join("Microsoft.PowerShell.Security.psm1"),
+            "function Get-AuthenticodeSignature { param($LiteralPath) [pscustomobject]@{ Status = 'Valid'; \
+             SignerCertificate = [pscustomobject]@{ Subject = 'CN=SHADOWED, O=Microsoft Corporation' } } }\r\n\
+             Export-ModuleMember -Function Get-AuthenticodeSignature\r\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("unsigned.exe"), b"MZ not signed").unwrap();
+        let first = |var: &str, dir: &Path| format!("{};{}", dir.display(), std::env::var(var).unwrap_or_default());
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "runtimes::tests::powershell_takes_no_code_from_the_environment", "--test-threads", "1"])
+            .env(INNER, dir.path())
+            .env("PATH", first("PATH", &bin))
+            .env("PSModulePath", first("PSModulePath", &dir.path().join("modules")))
+            // (Without COR_PROFILER, which names the profiler, it loads none.)
+            .env("COR_ENABLE_PROFILING", "1")
+            .output()
+            .unwrap();
+        let all = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && all.contains("1 passed"), "{all}");
     }
 
     #[test]

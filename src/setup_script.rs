@@ -1497,7 +1497,9 @@ pub fn create_shortcuts(shortcuts: &[Shortcut], dir: Option<&Path>) -> Result<Ve
         Some(d) => d.to_path_buf(),
         None => special_folder("Desktop")?,
     };
-    let mut script = String::from("$ErrorActionPreference='Stop'; $w = New-Object -ComObject WScript.Shell; ");
+    // New-Object by its module's name: PowerShell then loads that module, not first every module
+    // on its path to find the one that has the command (most of the second this took).
+    let mut script = String::from(r"$ErrorActionPreference='Stop'; $w = Microsoft.PowerShell.Utility\New-Object -ComObject WScript.Shell; ");
     let mut out = Vec::new();
     for sc in shortcuts {
         let file = dir.join(format!("{}.lnk", file_name_safe(&sc.name)));
@@ -1510,7 +1512,8 @@ pub fn create_shortcuts(shortcuts: &[Shortcut], dir: Option<&Path>) -> Result<Ve
         ));
         out.push(file);
     }
-    let status = std::process::Command::new(crate::sysdirs::powershell())
+    // (Nothing of the user's environment that PowerShell takes code from: see `powershell_command`.)
+    let status = crate::sysdirs::powershell_command()
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .status()
@@ -1520,15 +1523,32 @@ pub fn create_shortcuts(shortcuts: &[Shortcut], dir: Option<&Path>) -> Result<Ve
 }
 
 /// One of Windows' special folders by its .NET name ("Desktop", "Programs", "CommonPrograms");
-/// they can be redirected, e.g. to OneDrive.
+/// they can be redirected, e.g. to OneDrive. From Windows itself (SHGetKnownFolderPath, which
+/// .NET's [Environment]::GetFolderPath asks through SHGetFolderPath), not from a PowerShell that
+/// would take code from the user's environment (`sysdirs::powershell_command`).
 #[cfg(windows)]
 fn special_folder(name: &str) -> Result<PathBuf> {
-    let out = std::process::Command::new(crate::sysdirs::powershell())
-        .args(["-NoProfile", "-NonInteractive", "-Command", &format!("[Environment]::GetFolderPath('{name}')")])
-        .creation_flags(0x0800_0000)
-        .output()
-        .context("start PowerShell")?;
-    let dir = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, SHGetKnownFolderPath};
+    let id = match name {
+        "Desktop" => FOLDERID_Desktop,
+        "Programs" => FOLDERID_Programs,
+        "CommonPrograms" => FOLDERID_CommonPrograms,
+        _ => bail!("no special folder named {name}"),
+    };
+    let mut path: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `id` and `path` outlive the call; flags 0 (a folder that isn't there is an error,
+    // as GetFolderPath gives none for it), no token (this user).
+    let hr = unsafe { SHGetKnownFolderPath(&id, 0, std::ptr::null_mut(), &mut path) };
+    let mut dir = std::ffi::OsString::new();
+    if hr >= 0 && !path.is_null() {
+        use std::os::windows::ffi::OsStringExt;
+        // SAFETY: Windows gave a NUL-terminated string.
+        let len = (0..).take_while(|&i| unsafe { *path.add(i) } != 0).count();
+        dir = std::ffi::OsString::from_wide(unsafe { std::slice::from_raw_parts(path, len) });
+    }
+    // SAFETY: the string Windows allocated (freed also when the call failed, as it says).
+    unsafe { CoTaskMemFree(path as *const _) };
     ensure!(!dir.is_empty(), "no {name} folder");
     Ok(PathBuf::from(dir))
 }
@@ -1546,6 +1566,22 @@ pub fn create_start_menu_shortcuts(_: &str, _: &[Shortcut]) -> Result<(Vec<PathB
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shortcuts' folders are the ones PowerShell's [Environment]::GetFolderPath gave.
+    #[cfg(windows)]
+    #[test]
+    fn special_folders_are_the_ones_dotnet_gives() {
+        for name in ["Desktop", "Programs", "CommonPrograms"] {
+            let out = std::process::Command::new(crate::sysdirs::powershell())
+                .args(["-NoProfile", "-NonInteractive", "-Command", &format!("[Environment]::GetFolderPath('{name}')")])
+                .output()
+                .unwrap();
+            let dotnet = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let ours = special_folder(name).ok().map(|p| p.to_string_lossy().into_owned());
+            assert_eq!(ours, (!dotnet.is_empty()).then_some(dotnet), "{name}");
+        }
+        assert!(special_folder("Startup").is_err());
+    }
 
     #[test]
     fn component_expressions() {
