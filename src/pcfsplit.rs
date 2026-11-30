@@ -374,7 +374,7 @@ fn parse048(f: &mut Fields) -> std::result::Result<Head, Stop> {
                 }
             }
             // fread_skip: the lines' padding to 4 bytes after every complete line.
-            let data = if bmp == 0 || width % 4 == 0 { unc } else { unc + (unc / width) * (4 - width % 4) };
+            let data = if bmp == 0 || width.is_multiple_of(4) { unc } else { unc + (unc / width) * (4 - width % 4) };
             Ok(head(data, 12 + hl + comp))
         }
         // ZIP, GZip
