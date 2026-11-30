@@ -4,3 +4,4 @@
 *.exe binary
 *.bin binary
 *.xz binary
+*.bcm binary
