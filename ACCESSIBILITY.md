@@ -12,6 +12,7 @@ The window is drawn by [egui](https://github.com/emilk/egui) (through eframe 0.3
 
 - **Screen readers.** eframe's AccessKit support is built in (its `accesskit` feature, in `Cargo.toml`). It describes the window's buttons, checkboxes, radio buttons, text fields and text to Windows UI Automation, which screen readers such as Narrator and NVDA use. The hints some controls show when the mouse rests on them are passed on as their description, except one (see below). Not tested with a screen reader.
 - **Keyboard.** Tab and Shift+Tab move between controls; Space or Enter presses the focused button or ticks the focused checkbox (egui's defaults). Folder paths can be typed into the **Repack** and **Install to** fields. The **Limit RAM to** number takes a typed value (see below for the arrow keys). There is no shortcut key for **Install**. The order Tab takes through the controls is not tested.
+- **Copy and paste.** Ctrl+C, Ctrl+X and Ctrl+V use Windows' clipboard (eframe's `clipboard` feature, in `Cargo.toml`): a path copied in Explorer can be pasted into a folder field, and the window's text (messages, errors, the **Log**) can be selected by dragging the mouse over it and copied with Ctrl+C.
 - **Size.** The window follows Windows' display scale (Settings → System → Display → Scale) on each monitor. Ctrl + Plus and Ctrl + Minus make everything larger or smaller, and Ctrl + 0 goes back (egui's defaults). The window doesn't keep that size for the next start.
 - **No drag-and-drop needed.** **Browse…** next to each folder field opens Windows' own folder picker. Clicking the drop area opens it too.
 
@@ -30,7 +31,6 @@ In a terminal it draws progress bars that redraw in place. When its error output
 
 ## Known limitations
 
-- **Copy and paste stay inside the window.** It is built without eframe's clipboard support, so Ctrl+C and Ctrl+V don't reach other programs: a path copied in Explorer can't be pasted into a folder field (use **Browse…**), and the **Log** can't be copied out. A screenshot works, or the command line, whose terminal text can be copied.
 - **Contrast themes and light mode aren't followed.** The window always uses its own dark colours (light text on near-black, with a green accent). Windows' contrast themes don't change them.
 - **Windows' text size setting isn't followed** (Settings → Accessibility → Text size): the window's text sizes are fixed. The display scale, or Ctrl + Plus, makes it larger.
 - **The contrast of the dimmer grey text** (hints, the CPU and RAM line, finished steps) hasn't been measured.
