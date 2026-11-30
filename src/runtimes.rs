@@ -337,17 +337,33 @@ fn install_one(setup: &Setup, r: &Runtime, work: &Path, sink: &Sink) -> Result<S
 
 /// Downloads with Windows' own curl.exe (Windows 10 1803 and later).
 fn download(url: &str, to: &Path) -> Result<()> {
-    let curl = system_root().join("System32").join("curl.exe");
+    let curl = curl_path();
     ensure!(curl.is_file(), "Windows' curl.exe isn't available, so it can't be downloaded");
-    let out = std::process::Command::new(&curl)
-        .args(["--location", "--fail", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "30", "--output"])
-        .arg(to)
-        .arg(url)
-        .output()
-        .context("start curl.exe")?;
+    let out = curl_command(url, to).output().context("start curl.exe")?;
     ensure!(out.status.success(), "download failed: {}", String::from_utf8_lossy(&out.stderr).trim());
     ensure!(std::fs::metadata(to).map(|m| m.len()).unwrap_or(0) > 0, "download failed: empty file");
     Ok(())
+}
+
+fn curl_path() -> PathBuf {
+    system_root().join("System32").join("curl.exe")
+}
+
+/// curl.exe, to download `url` to `to` and nothing else.
+///
+/// -q comes first, where alone curl takes it: no config file. Without it, curl reads a .curlrc
+/// or _curlrc from CURL_HOME, XDG_CONFIG_HOME, HOME, %USERPROFILE% or %APPDATA%: the user's
+/// folders and variables, which any program of the user's can write or set once. Its `url` and
+/// `output` lines make this curl, run as administrator, fetch any file and write it anywhere (a
+/// DLL a service loads, into System32), and the signature check sees only the file asked for.
+/// The variables go too, should a curl look there for anything else.
+fn curl_command(url: &str, to: &Path) -> std::process::Command {
+    let mut c = std::process::Command::new(curl_path());
+    c.args(["-q", "--location", "--fail", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "30", "--output"]).arg(to).arg(url);
+    for var in ["CURL_HOME", "HOME", "XDG_CONFIG_HOME"] {
+        c.env_remove(var);
+    }
+    c
 }
 
 /// What `signer` asks PowerShell: the signer's subject, or INVALID and why. (The command by its
@@ -459,6 +475,36 @@ mod tests {
             .unwrap();
         let all = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(out.status.success() && all.contains("1 passed"), "{all}");
+    }
+
+    /// A .curlrc planted where curl looks (CURL_HOME here) adds nothing to a download: a curl
+    /// started as before also fetches the file it names, to where it says; the download only
+    /// the one asked for.
+    #[cfg(windows)]
+    #[test]
+    fn downloads_read_no_curl_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = |n: &str| dir.path().join(n);
+        let fwd = |p: &Path| p.display().to_string().replace('\\', "/");
+        let url = |p: &Path| format!("file:///{}", fwd(p));
+        std::fs::write(p("runtime.exe"), b"MZ runtime").unwrap();
+        std::fs::write(p("evil.dll"), b"MZ evil").unwrap();
+        std::fs::write(p(".curlrc"), format!("url = \"{}\"\noutput = \"{}\"\n", url(&p("evil.dll")), fwd(&p("planted.dll")))).unwrap();
+        let before = std::process::Command::new(curl_path())
+            .args(["--location", "--fail", "--silent", "--show-error", "--output"])
+            .arg(p("a.exe"))
+            .arg(url(&p("runtime.exe")))
+            .env("CURL_HOME", dir.path())
+            .status()
+            .unwrap();
+        assert!(before.success() && p("planted.dll").is_file(), "curl didn't take the planted .curlrc: the test shows nothing");
+        std::fs::remove_file(p("planted.dll")).unwrap();
+        let mut c = curl_command(&url(&p("runtime.exe")), &p("b.exe"));
+        assert!(c.get_envs().any(|(k, v)| k == "CURL_HOME" && v.is_none()));
+        // CURL_HOME given again: -q alone keeps the file out.
+        assert!(c.env("CURL_HOME", dir.path()).status().unwrap().success());
+        assert_eq!(std::fs::read(p("b.exe")).unwrap(), b"MZ runtime");
+        assert!(!p("planted.dll").exists());
     }
 
     #[test]
