@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 140,
-  "overall_speedup": 1.75,
+  "repacks": 141,
+  "overall_speedup": 1.76,
   "best_speedup": 5.6,
-  "byte_identical": 140,
-  "own_installer_total_s": 58958.7,
-  "arc_unpacker_total_s": 33644.7
+  "byte_identical": 141,
+  "own_installer_total_s": 59764.2,
+  "arc_unpacker_total_s": 33901.3
  },
  "repacks": [
   {
@@ -254,6 +254,15 @@
    "arc_unpacker_s": 31.5,
    "speedup": 3.13,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Resonance - A Plague Tale Legacy",
+   "download_bytes": 34159234941,
+   "own_installer_s": 805.5,
+   "arc_unpacker_s": 256.6,
+   "speedup": 3.14,
+   "arc_unpacker_version": "1.0.14-dev",
    "byte_identical": true
   },
   {
