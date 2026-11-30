@@ -1,0 +1,1178 @@
+{
+ "title": "FitGirl repack install times: own installer vs arc-unpacker",
+ "url": "https://joeykhd.github.io/arc-unpacker/",
+ "updated": "2026-11-29",
+ "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
+ "conditions": "file cache flushed; 1 ms system timer",
+ "summary": {
+  "repacks": 129,
+  "overall_speedup": 1.72,
+  "best_speedup": 5.6,
+  "byte_identical": 129,
+  "own_installer_total_s": 50100.2,
+  "arc_unpacker_total_s": 29054.3
+ },
+ "repacks": [
+  {
+   "name": "Pro Evolution Soccer 2017",
+   "download_bytes": 9408451794,
+   "own_installer_s": 1104.3,
+   "arc_unpacker_s": 197.1,
+   "speedup": 5.6,
+   "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "Blitzkrieg 3",
+   "download_bytes": 1695644566,
+   "own_installer_s": 103.1,
+   "arc_unpacker_s": 19.1,
+   "speedup": 5.4,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Octopath Traveler",
+   "download_bytes": 1811705188,
+   "own_installer_s": 184.1,
+   "arc_unpacker_s": 39.8,
+   "speedup": 4.63,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Spintires - MudRunner",
+   "download_bytes": 916009285,
+   "own_installer_s": 147.1,
+   "arc_unpacker_s": 34,
+   "speedup": 4.33,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Hollow Knight - Silksong",
+   "download_bytes": 1761772069,
+   "own_installer_s": 115.9,
+   "arc_unpacker_s": 29.9,
+   "speedup": 3.88,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Minecraft - Bedrock Edition",
+   "download_bytes": 663348365,
+   "own_installer_s": 142.3,
+   "arc_unpacker_s": 36.4,
+   "speedup": 3.91,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Crusader Kings 3",
+   "download_bytes": 5952911144,
+   "own_installer_s": 375.9,
+   "arc_unpacker_s": 97.9,
+   "speedup": 3.84,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Void Reaver",
+   "download_bytes": 2118162290,
+   "own_installer_s": 78.1,
+   "arc_unpacker_s": 21.1,
+   "speedup": 3.7,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Sid Meier's Civilization 6",
+   "download_bytes": 9626546667,
+   "own_installer_s": 390.9,
+   "arc_unpacker_s": 109.9,
+   "speedup": 3.56,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Batman - Arkham City",
+   "download_bytes": 13487918886,
+   "own_installer_s": 746.8,
+   "arc_unpacker_s": 221.2,
+   "speedup": 3.38,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Hearts of Iron IV",
+   "download_bytes": 4603713818,
+   "own_installer_s": 339.7,
+   "arc_unpacker_s": 99.7,
+   "speedup": 3.41,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Prototype",
+   "download_bytes": 5435340463,
+   "own_installer_s": 193,
+   "arc_unpacker_s": 57.4,
+   "speedup": 3.36,
+   "arc_unpacker_version": "1.0.9-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Splinter Cell - Blacklist",
+   "download_bytes": 13467096136,
+   "own_installer_s": 462.9,
+   "arc_unpacker_s": 136.7,
+   "speedup": 3.39,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Chained Beasts",
+   "download_bytes": 465202564,
+   "own_installer_s": 30.2,
+   "arc_unpacker_s": 9.2,
+   "speedup": 3.28,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Factorio",
+   "download_bytes": 4948784368,
+   "own_installer_s": 597.3,
+   "arc_unpacker_s": 180.5,
+   "speedup": 3.31,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "SURI - The Seventh Note",
+   "download_bytes": 1838796884,
+   "own_installer_s": 92.6,
+   "arc_unpacker_s": 27.8,
+   "speedup": 3.33,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Assetto Corsa",
+   "download_bytes": 7342571230,
+   "own_installer_s": 649.5,
+   "arc_unpacker_s": 202.7,
+   "speedup": 3.2,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Call of Duty - Black Ops",
+   "download_bytes": 13483336622,
+   "own_installer_s": 979.1,
+   "arc_unpacker_s": 308.7,
+   "speedup": 3.17,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Castlevania - Belmont's Curse",
+   "download_bytes": 5087637284,
+   "own_installer_s": 220.4,
+   "arc_unpacker_s": 68.1,
+   "speedup": 3.24,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Left 4 Dead 2",
+   "download_bytes": 10178524916,
+   "own_installer_s": 332.1,
+   "arc_unpacker_s": 104.1,
+   "speedup": 3.19,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Probably Stolen",
+   "download_bytes": 609411203,
+   "own_installer_s": 28.6,
+   "arc_unpacker_s": 9,
+   "speedup": 3.18,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Witch's Bakery",
+   "download_bytes": 2278786493,
+   "own_installer_s": 39.3,
+   "arc_unpacker_s": 12.2,
+   "speedup": 3.22,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "BALL x PIT",
+   "download_bytes": 395363208,
+   "own_installer_s": 49.8,
+   "arc_unpacker_s": 16.2,
+   "speedup": 3.07,
+   "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "Mr. Prepper",
+   "download_bytes": 2237979234,
+   "own_installer_s": 98.7,
+   "arc_unpacker_s": 31.5,
+   "speedup": 3.13,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Slime Rancher 2",
+   "download_bytes": 1696565893,
+   "own_installer_s": 149,
+   "arc_unpacker_s": 48.4,
+   "speedup": 3.08,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Sniper Elite 3",
+   "download_bytes": 9076613191,
+   "own_installer_s": 693.8,
+   "arc_unpacker_s": 224.6,
+   "speedup": 3.09,
+   "arc_unpacker_version": "1.0.12-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "The First Berserker - Khazan",
+   "download_bytes": 20647211128,
+   "own_installer_s": 531.1,
+   "arc_unpacker_s": 171.5,
+   "speedup": 3.1,
+   "arc_unpacker_version": "1.0.11",
+   "byte_identical": true
+  },
+  {
+   "name": "Bendy and the Dark Revival",
+   "download_bytes": 2951960580,
+   "own_installer_s": 99.6,
+   "arc_unpacker_s": 33.1,
+   "speedup": 3.01,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "BLACKWOOD",
+   "download_bytes": 6564829588,
+   "own_installer_s": 162.6,
+   "arc_unpacker_s": 54.7,
+   "speedup": 2.97,
+   "arc_unpacker_version": "1.0.10",
+   "byte_identical": true
+  },
+  {
+   "name": "Crysis 3 Remastered",
+   "download_bytes": 12461538493,
+   "own_installer_s": 336.9,
+   "arc_unpacker_s": 115.6,
+   "speedup": 2.91,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Cities - Skylines",
+   "download_bytes": 7552669423,
+   "own_installer_s": 231.3,
+   "arc_unpacker_s": 82.9,
+   "speedup": 2.79,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Neighbours Back From Hell",
+   "download_bytes": 690808147,
+   "own_installer_s": 33.4,
+   "arc_unpacker_s": 11.9,
+   "speedup": 2.81,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Shipping Store Simulator 2037",
+   "download_bytes": 2014980246,
+   "own_installer_s": 105.3,
+   "arc_unpacker_s": 38.1,
+   "speedup": 2.76,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Spider-Man - Shattered Dimensions",
+   "download_bytes": 4389183811,
+   "own_installer_s": 155.3,
+   "arc_unpacker_s": 55.6,
+   "speedup": 2.79,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "ATOM RPG",
+   "download_bytes": 5459245381,
+   "own_installer_s": 156.8,
+   "arc_unpacker_s": 58.9,
+   "speedup": 2.66,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Cuphead",
+   "download_bytes": 4329591865,
+   "own_installer_s": 153.9,
+   "arc_unpacker_s": 57,
+   "speedup": 2.7,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Enshrouded",
+   "download_bytes": 25334968308,
+   "own_installer_s": 294.4,
+   "arc_unpacker_s": 110.7,
+   "speedup": 2.66,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Hazard Levels",
+   "download_bytes": 6286639558,
+   "own_installer_s": 133.1,
+   "arc_unpacker_s": 49.1,
+   "speedup": 2.71,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Far Cry 3 - Duology",
+   "download_bytes": 6272595409,
+   "own_installer_s": 760.8,
+   "arc_unpacker_s": 292.8,
+   "speedup": 2.6,
+   "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "Flick",
+   "download_bytes": 2070401097,
+   "own_installer_s": 54.1,
+   "arc_unpacker_s": 20.6,
+   "speedup": 2.63,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Hollow Knight",
+   "download_bytes": 1058904287,
+   "own_installer_s": 83.9,
+   "arc_unpacker_s": 32.9,
+   "speedup": 2.55,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Outer Wilds",
+   "download_bytes": 2522809664,
+   "own_installer_s": 120.6,
+   "arc_unpacker_s": 46.1,
+   "speedup": 2.62,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Transport Fever 3",
+   "download_bytes": 20658110658,
+   "own_installer_s": 390.9,
+   "arc_unpacker_s": 152,
+   "speedup": 2.57,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Dice Hoarder",
+   "download_bytes": 1548077358,
+   "own_installer_s": 123.5,
+   "arc_unpacker_s": 48.5,
+   "speedup": 2.55,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Farming Simulator 17",
+   "download_bytes": 3479992859,
+   "own_installer_s": 332.7,
+   "arc_unpacker_s": 130.9,
+   "speedup": 2.54,
+   "arc_unpacker_version": "1.0.12-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Halls of Torment",
+   "download_bytes": 864859128,
+   "own_installer_s": 34.5,
+   "arc_unpacker_s": 14,
+   "speedup": 2.46,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Stardew Valley",
+   "download_bytes": 384055715,
+   "own_installer_s": 36.3,
+   "arc_unpacker_s": 14.8,
+   "speedup": 2.45,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Ticket to Ride",
+   "download_bytes": 733667990,
+   "own_installer_s": 45.2,
+   "arc_unpacker_s": 17.9,
+   "speedup": 2.53,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Batman - Arkham Asylum GotY",
+   "download_bytes": 5144855350,
+   "own_installer_s": 787.5,
+   "arc_unpacker_s": 323.2,
+   "speedup": 2.44,
+   "arc_unpacker_version": "1.0.10-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Farming Simulator 22",
+   "download_bytes": 20699852305,
+   "own_installer_s": 519.7,
+   "arc_unpacker_s": 216.8,
+   "speedup": 2.4,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Mad Max",
+   "download_bytes": 4035008013,
+   "own_installer_s": 431.1,
+   "arc_unpacker_s": 179,
+   "speedup": 2.41,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Persona 3 Reload",
+   "download_bytes": 12276661826,
+   "own_installer_s": 218.5,
+   "arc_unpacker_s": 90.6,
+   "speedup": 2.41,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "GTA - The Original Trilogy",
+   "download_bytes": 6820067535,
+   "own_installer_s": 279.2,
+   "arc_unpacker_s": 121,
+   "speedup": 2.31,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "over the hill",
+   "download_bytes": 2089637358,
+   "own_installer_s": 215.4,
+   "arc_unpacker_s": 95.4,
+   "speedup": 2.26,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Silver Pines",
+   "download_bytes": 2085303593,
+   "own_installer_s": 148.4,
+   "arc_unpacker_s": 63.9,
+   "speedup": 2.32,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Dinkum",
+   "download_bytes": 858204201,
+   "own_installer_s": 66.9,
+   "arc_unpacker_s": 30.1,
+   "speedup": 2.22,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Max Payne 3 - Complete Edition",
+   "download_bytes": 14904125354,
+   "own_installer_s": 653.8,
+   "arc_unpacker_s": 296.4,
+   "speedup": 2.21,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Penguin Colony",
+   "download_bytes": 1194618399,
+   "own_installer_s": 65.6,
+   "arc_unpacker_s": 30.3,
+   "speedup": 2.17,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Shambles - Sons of Apocalypse",
+   "download_bytes": 1156327509,
+   "own_installer_s": 35.9,
+   "arc_unpacker_s": 16.4,
+   "speedup": 2.19,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Solo Leveling - ARISE OVERDRIVE",
+   "download_bytes": 17889779339,
+   "own_installer_s": 746.4,
+   "arc_unpacker_s": 345.3,
+   "speedup": 2.16,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Assassin's Creed Black Flag Resynced",
+   "download_bytes": 41970553171,
+   "own_installer_s": 1254.3,
+   "arc_unpacker_s": 608.3,
+   "speedup": 2.06,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "BOXROOM",
+   "download_bytes": 1309592255,
+   "own_installer_s": 61.4,
+   "arc_unpacker_s": 28.9,
+   "speedup": 2.12,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "God of War III Remastered",
+   "download_bytes": 30047634400,
+   "own_installer_s": 373.8,
+   "arc_unpacker_s": 175.1,
+   "speedup": 2.13,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Rocksmith 2014 Remastered",
+   "download_bytes": 11712449414,
+   "own_installer_s": 319.4,
+   "arc_unpacker_s": 149.4,
+   "speedup": 2.14,
+   "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "Sekiro - Shadows Die Twice",
+   "download_bytes": 9451359690,
+   "own_installer_s": 406.1,
+   "arc_unpacker_s": 189.8,
+   "speedup": 2.14,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Sleeping Dogs Pack",
+   "download_bytes": 10370738692,
+   "own_installer_s": 428,
+   "arc_unpacker_s": 202,
+   "speedup": 2.12,
+   "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "Ancient Wars - Sparta HD",
+   "download_bytes": 5057301219,
+   "own_installer_s": 66.8,
+   "arc_unpacker_s": 34.2,
+   "speedup": 1.95,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Fish and Hike",
+   "download_bytes": 942881760,
+   "own_installer_s": 57.1,
+   "arc_unpacker_s": 28.2,
+   "speedup": 2.02,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Football Manager 27 [FitGirl HV Repack]",
+   "download_bytes": 4700755496,
+   "own_installer_s": 407.7,
+   "arc_unpacker_s": 204.4,
+   "speedup": 1.99,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Frontier - Path of Shadows",
+   "download_bytes": 721719372,
+   "own_installer_s": 104.7,
+   "arc_unpacker_s": 52.2,
+   "speedup": 2.01,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Hozy",
+   "download_bytes": 5222902923,
+   "own_installer_s": 151.2,
+   "arc_unpacker_s": 74.7,
+   "speedup": 2.02,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Resident Evil 2",
+   "download_bytes": 18533939713,
+   "own_installer_s": 422.1,
+   "arc_unpacker_s": 210.9,
+   "speedup": 2.0,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Blood of Dawnwalker",
+   "download_bytes": 48623380139,
+   "own_installer_s": 492.2,
+   "arc_unpacker_s": 251.1,
+   "speedup": 1.96,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "BRAVELY DEFAULT FLYING FAIRY HD Remaster",
+   "download_bytes": 4596116835,
+   "own_installer_s": 166.5,
+   "arc_unpacker_s": 86.7,
+   "speedup": 1.92,
+   "arc_unpacker_version": "1.0.10",
+   "byte_identical": true
+  },
+  {
+   "name": "Cricket 19",
+   "download_bytes": 12293756799,
+   "own_installer_s": 1632.8,
+   "arc_unpacker_s": 872.1,
+   "speedup": 1.87,
+   "arc_unpacker_version": "1.0.11-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Dispatch",
+   "download_bytes": 12976448653,
+   "own_installer_s": 182.7,
+   "arc_unpacker_s": 97,
+   "speedup": 1.88,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Goat Simulator 3",
+   "download_bytes": 5487944220,
+   "own_installer_s": 198.5,
+   "arc_unpacker_s": 107,
+   "speedup": 1.86,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Need for Speed - Payback [FitGirl HV Repack]",
+   "download_bytes": 14346386120,
+   "own_installer_s": 153.2,
+   "arc_unpacker_s": 82,
+   "speedup": 1.87,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Revenge of the Mage",
+   "download_bytes": 6060755413,
+   "own_installer_s": 224.9,
+   "arc_unpacker_s": 117.4,
+   "speedup": 1.92,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Spider-man Remastered",
+   "download_bytes": 50874803147,
+   "own_installer_s": 766,
+   "arc_unpacker_s": 398.2,
+   "speedup": 1.92,
+   "arc_unpacker_version": "1.0.11",
+   "byte_identical": true
+  },
+  {
+   "name": "Witch Cabin Cleanup",
+   "download_bytes": 2384914276,
+   "own_installer_s": 38.8,
+   "arc_unpacker_s": 20.7,
+   "speedup": 1.87,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Assassins's Creed 4 - Black Flag",
+   "download_bytes": 9263078760,
+   "own_installer_s": 587.6,
+   "arc_unpacker_s": 319.2,
+   "speedup": 1.84,
+   "arc_unpacker_version": "1.0.11",
+   "byte_identical": true
+  },
+  {
+   "name": "Car Mechanic Simulator 2021",
+   "download_bytes": 10811351766,
+   "own_installer_s": 460.4,
+   "arc_unpacker_s": 250.7,
+   "speedup": 1.84,
+   "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "Fran Bow",
+   "download_bytes": 904232494,
+   "own_installer_s": 118.7,
+   "arc_unpacker_s": 65.7,
+   "speedup": 1.81,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Frontier Paladin",
+   "download_bytes": 8747626158,
+   "own_installer_s": 314.9,
+   "arc_unpacker_s": 171,
+   "speedup": 1.84,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Frontier Tale",
+   "download_bytes": 626941242,
+   "own_installer_s": 49.7,
+   "arc_unpacker_s": 27.2,
+   "speedup": 1.83,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Moadra",
+   "download_bytes": 3311137934,
+   "own_installer_s": 50.3,
+   "arc_unpacker_s": 27.7,
+   "speedup": 1.82,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Need for Speed - Most Wanted",
+   "download_bytes": 3564622630,
+   "own_installer_s": 169.1,
+   "arc_unpacker_s": 92.2,
+   "speedup": 1.83,
+   "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "Serious Sam Fusion",
+   "download_bytes": 4581165432,
+   "own_installer_s": 149,
+   "arc_unpacker_s": 82.8,
+   "speedup": 1.8,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Killing Stone",
+   "download_bytes": 4396728507,
+   "own_installer_s": 117.8,
+   "arc_unpacker_s": 63.8,
+   "speedup": 1.85,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Dark Souls Remastered",
+   "download_bytes": 4259682908,
+   "own_installer_s": 240.2,
+   "arc_unpacker_s": 142.4,
+   "speedup": 1.69,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Football Manager 2023",
+   "download_bytes": 2334178354,
+   "own_installer_s": 160.1,
+   "arc_unpacker_s": 92.5,
+   "speedup": 1.73,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Stray",
+   "download_bytes": 5020139597,
+   "own_installer_s": 244.5,
+   "arc_unpacker_s": 145,
+   "speedup": 1.69,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Relic - First Guardian",
+   "download_bytes": 20294069626,
+   "own_installer_s": 627.9,
+   "arc_unpacker_s": 367.8,
+   "speedup": 1.71,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Rogue Prince of Persia",
+   "download_bytes": 460417505,
+   "own_installer_s": 41.3,
+   "arc_unpacker_s": 24.4,
+   "speedup": 1.69,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "AI LIMIT",
+   "download_bytes": 14847193133,
+   "own_installer_s": 283.4,
+   "arc_unpacker_s": 174.8,
+   "speedup": 1.62,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Call of Duty - MW4",
+   "download_bytes": 68282578774,
+   "own_installer_s": 1369,
+   "arc_unpacker_s": 834.2,
+   "speedup": 1.64,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "GTA IV - Complete Edition",
+   "download_bytes": 14600352728,
+   "own_installer_s": 382.1,
+   "arc_unpacker_s": 232,
+   "speedup": 1.65,
+   "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "Hades",
+   "download_bytes": 9215762494,
+   "own_installer_s": 360.5,
+   "arc_unpacker_s": 222,
+   "speedup": 1.62,
+   "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "MGS 4 - Master Collection Version",
+   "download_bytes": 18458045462,
+   "own_installer_s": 479.9,
+   "arc_unpacker_s": 307.7,
+   "speedup": 1.56,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Takeover 2",
+   "download_bytes": 4153196228,
+   "own_installer_s": 194.9,
+   "arc_unpacker_s": 118.7,
+   "speedup": 1.64,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Wicked Seed",
+   "download_bytes": 6462822789,
+   "own_installer_s": 329.6,
+   "arc_unpacker_s": 206.8,
+   "speedup": 1.59,
+   "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "Kerbal Space Program",
+   "download_bytes": 1495841817,
+   "own_installer_s": 203,
+   "arc_unpacker_s": 137.5,
+   "speedup": 1.48,
+   "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "Motorcycle Ride - Infinity",
+   "download_bytes": 2975340036,
+   "own_installer_s": 104.8,
+   "arc_unpacker_s": 68.9,
+   "speedup": 1.52,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "The Sims 3",
+   "download_bytes": 16486835283,
+   "own_installer_s": 942.4,
+   "arc_unpacker_s": 637.8,
+   "speedup": 1.48,
+   "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "771 - Smile and Work",
+   "download_bytes": 734609133,
+   "own_installer_s": 23.9,
+   "arc_unpacker_s": 16.9,
+   "speedup": 1.41,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Bloodborne",
+   "download_bytes": 15138495521,
+   "own_installer_s": 644,
+   "arc_unpacker_s": 452.1,
+   "speedup": 1.42,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Mortal Shell II",
+   "download_bytes": 56160984898,
+   "own_installer_s": 859.8,
+   "arc_unpacker_s": 605.1,
+   "speedup": 1.42,
+   "arc_unpacker_version": "1.0.11",
+   "byte_identical": true
+  },
+  {
+   "name": "Red Dead Redemption",
+   "download_bytes": 6433842730,
+   "own_installer_s": 317.9,
+   "arc_unpacker_s": 222,
+   "speedup": 1.43,
+   "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "007 First Light",
+   "download_bytes": 38805165230,
+   "own_installer_s": 841.9,
+   "arc_unpacker_s": 649.5,
+   "speedup": 1.3,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "BrokenLore - DON'T LIE",
+   "download_bytes": 4697087306,
+   "own_installer_s": 177.2,
+   "arc_unpacker_s": 140.9,
+   "speedup": 1.26,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Dune - Awakening",
+   "download_bytes": 24178191165,
+   "own_installer_s": 947.8,
+   "arc_unpacker_s": 745,
+   "speedup": 1.27,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "ENTITY - THE BLACK DAY",
+   "download_bytes": 30773778257,
+   "own_installer_s": 1020.5,
+   "arc_unpacker_s": 783.2,
+   "speedup": 1.3,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Euro Truck Simulator 2",
+   "download_bytes": 18215580016,
+   "own_installer_s": 679.9,
+   "arc_unpacker_s": 527.8,
+   "speedup": 1.29,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Grand Theft Auto V Legacy",
+   "download_bytes": 57652983295,
+   "own_installer_s": 1904,
+   "arc_unpacker_s": 1468.5,
+   "speedup": 1.3,
+   "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "GTA Trilogy - Definitive Edition",
+   "download_bytes": 24489654297,
+   "own_installer_s": 588.5,
+   "arc_unpacker_s": 455,
+   "speedup": 1.29,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Metal Gear Solid V - TPP",
+   "download_bytes": 11642705284,
+   "own_installer_s": 493.2,
+   "arc_unpacker_s": 392.7,
+   "speedup": 1.26,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Nocturnal 2",
+   "download_bytes": 784805338,
+   "own_installer_s": 40.7,
+   "arc_unpacker_s": 31.4,
+   "speedup": 1.3,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Palworld",
+   "download_bytes": 25417803293,
+   "own_installer_s": 648.4,
+   "arc_unpacker_s": 512.6,
+   "speedup": 1.26,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "RimWorld",
+   "download_bytes": 517145162,
+   "own_installer_s": 62.6,
+   "arc_unpacker_s": 49.3,
+   "speedup": 1.27,
+   "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "One More Night",
+   "download_bytes": 9575152534,
+   "own_installer_s": 359.9,
+   "arc_unpacker_s": 290.7,
+   "speedup": 1.24,
+   "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "REANIMAL",
+   "download_bytes": 10240724218,
+   "own_installer_s": 433.7,
+   "arc_unpacker_s": 376.3,
+   "speedup": 1.15,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Tokyo Xtreme Racer",
+   "download_bytes": 8273692201,
+   "own_installer_s": 214.1,
+   "arc_unpacker_s": 172.4,
+   "speedup": 1.24,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Unravel Two",
+   "download_bytes": 3571912212,
+   "own_installer_s": 200.9,
+   "arc_unpacker_s": 167.7,
+   "speedup": 1.2,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Beast of Reincarnation",
+   "download_bytes": 22619196232,
+   "own_installer_s": 916.2,
+   "arc_unpacker_s": 845.2,
+   "speedup": 1.08,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Need for Speed Heat",
+   "download_bytes": 19700453612,
+   "own_installer_s": 953.8,
+   "arc_unpacker_s": 831.7,
+   "speedup": 1.15,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Red Dead Redemption 2",
+   "download_bytes": 73906425861,
+   "own_installer_s": 2588.5,
+   "arc_unpacker_s": 2288.9,
+   "speedup": 1.13,
+   "arc_unpacker_version": "1.0.11",
+   "byte_identical": true
+  },
+  {
+   "name": "Saloon Simulator",
+   "download_bytes": 7626511872,
+   "own_installer_s": 338.9,
+   "arc_unpacker_s": 307.7,
+   "speedup": 1.1,
+   "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Grand Theft Auto V Enhanced",
+   "download_bytes": 42434812336,
+   "own_installer_s": 2065.5,
+   "arc_unpacker_s": 2157.4,
+   "speedup": 0.96,
+   "arc_unpacker_version": "1.0.8",
+   "byte_identical": true
+  }
+ ]
+}

@@ -229,11 +229,11 @@ def doc_rows(rows, names):
     return out
 
 
-def unpaired_rows(rows, names, measured_ids):
-    """Rows for repacks arc-unpack installed but whose own installer has no usable timing (it
-    failed, or its run was set aside to be timed again): arc-unpack's time, a dash for the rest.
+def unpaired(rows, names, measured_ids):
+    """Repacks arc-unpack installed but whose own installer has no usable timing (it failed, or
+    its run was set aside to be timed again): (name, packed bytes, arc-unpack seconds, version).
     Without these such a repack would vanish from the table."""
-    lines = []
+    out = []
     for rid in sorted({r["repack"] for r in rows} - measured_ids, key=lambda i: (names.get(i) or i).lower()):
         mine = [r for r in rows if r["repack"] == rid]
         vs = [r["version"] for r in mine if r["tool"] == "arc-unpack" and r.get("ok")]
@@ -241,8 +241,13 @@ def unpaired_rows(rows, names, measured_ids):
             continue
         v = max(vs, key=version_key)
         a = statistics.median([r["seconds"] for r in mine if r["tool"] == "arc-unpack" and r["version"] == v and r.get("ok")])
-        lines.append(f"| {display(names.get(rid) or rid[:12])} | {mine[0]['packed_bytes'] / 1e9:.1f} GB | – | {fmt_time(a)} | – | {v} |")
-    return lines
+        out.append((display(names.get(rid) or rid[:12]), mine[0]["packed_bytes"], a, v))
+    return out
+
+
+def unpaired_rows(rows, names, measured_ids):
+    """unpaired() as table lines: arc-unpack's time, a dash for the rest."""
+    return [f"| {n} | {b / 1e9:.1f} GB | – | {fmt_time(a)} | – | {v} |" for n, b, a, v in unpaired(rows, names, measured_ids)]
 
 
 def display(name):
@@ -293,30 +298,108 @@ def doc_table(out, pending=()):
     return "\n".join(lines)
 
 
+SITE_URL = "https://joeykhd.github.io/arc-unpacker/"
+REPO_URL = "https://github.com/JoeyKhd/arc-unpacker"
+
+
+def fmt_long(s):
+    s = round(s)
+    return f"{s // 3600} h {s % 3600 // 60:02d} min" if s >= 3600 else fmt_time(s)
+
+
+def write_site(repo, rows, out, others):
+    """The benchmark page, site/index.html (from site/template.html), with the table already in
+    the HTML so search engines and LLMs read it without running the sort script, and the same
+    results as site/benchmarks.json and site/llms.txt, plus site/sitemap.xml."""
+    import html
+    site = repo / "site"
+    n = len(out)
+    so, sa = sum(x[3] for x in out), sum(x[4] for x in out)
+    overall, best = f"{so / sa:.1f}", f"{max(x[0] for x in out):.1f}"
+    same = sum(1 for x in out if x[6])
+    identical = "with byte-identical results in every one" if same == n else f"with byte-identical results in {same} of {n}"
+    machine, conditions = rows[0]["machine"], rows[0].get("conditions", "")
+    updated = max(r["date"] for r in rows)[:10]
+    versions = sorted({x[5] for x in out} | {x[3] for x in others}, key=version_key)
+    rank = {v: i for i, v in enumerate(versions)}
+    e = html.escape
+    right, wide = 'class="text-right"', 'class="hidden text-right sm:table-cell"'
+
+    def row(name, packed, o, a, speed, v):
+        return "".join([
+            f'        <tr><th scope="row" class="text-left font-medium">{e(name)}</th>',
+            f'<td class="text-right font-semibold text-green-400" data-v="{speed:.3f}">{speed:.1f}×</td>' if speed else f'<td {right} data-v="-1">–</td>',
+            f'<td {right} data-v="{o:.1f}">{fmt_time(o)}</td>' if o is not None else f'<td {right} data-v="-1">–</td>',
+            f'<td {right} data-v="{a:.1f}">{fmt_time(a)}</td>',
+            f'<td {wide} data-v="{packed}">{packed / 1e9:.1f} GB</td>',
+            f'<td {wide} data-v="{rank[v]}">{e(v)}</td></tr>',
+        ])
+
+    body = [row(name, packed, o, a, speed, v) for speed, name, packed, o, a, v, _ in out]
+    body += [row(name, packed, None, a, None, v) for name, packed, a, v in others]
+    jsonld = {
+        "@context": "https://schema.org", "@type": "Dataset",
+        "name": "FitGirl repack install times: own installer vs arc-unpacker",
+        "description": f"Install times of {n} FitGirl repacks with their own installer and with arc-unpacker, a free "
+                       f"Windows tool that installs them {overall}x faster overall (up to {best}x), {identical}.",
+        "url": SITE_URL, "dateModified": updated,
+        "variableMeasured": ["install time with the repack's own installer", "install time with arc-unpacker", "speed-up"],
+        "distribution": [{"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": SITE_URL + "benchmarks.json"},
+                         {"@type": "DataDownload", "encodingFormat": "text/plain", "contentUrl": SITE_URL + "llms.txt"}],
+        "about": {"@type": "SoftwareApplication", "name": "arc-unpacker", "operatingSystem": "Windows",
+                  "applicationCategory": "UtilitiesApplication", "url": REPO_URL,
+                  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}},
+    }
+    fill = {
+        "OVERALL": overall, "BEST": best, "N": str(n), "IDENTICAL": identical, "ROWS": "\n".join(body),
+        "TOTAL_ORIG": fmt_long(so), "TOTAL_ARC": fmt_long(sa), "MACHINE": e(machine), "CONDITIONS": e(conditions),
+        "UPDATED": updated, "JSONLD": json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/"),
+    }
+    page = (site / "template.html").read_text(encoding="utf-8")
+    for k, v in fill.items():
+        page = page.replace("{{" + k + "}}", v)
+    (site / "index.html").write_text(page, encoding="utf-8", newline="\n")
+
+    data = {
+        "title": "FitGirl repack install times: own installer vs arc-unpacker", "url": SITE_URL, "updated": updated,
+        "machine": machine, "conditions": conditions,
+        "summary": {"repacks": n, "overall_speedup": round(so / sa, 2), "best_speedup": round(max(x[0] for x in out), 2),
+                    "byte_identical": same, "own_installer_total_s": round(so, 1), "arc_unpacker_total_s": round(sa, 1)},
+        "repacks": [{"name": name, "download_bytes": packed, "own_installer_s": round(o, 1), "arc_unpacker_s": round(a, 1),
+                     "speedup": round(speed, 2), "arc_unpacker_version": v, "byte_identical": bool(same_)}
+                    for speed, name, packed, o, a, v, same_ in out]
+                   + [{"name": name, "download_bytes": packed, "own_installer_s": None, "arc_unpacker_s": round(a, 1),
+                       "speedup": None, "arc_unpacker_version": v, "byte_identical": None} for name, packed, a, v in others],
+    }
+    (site / "benchmarks.json").write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+    lines = [f"| {name} | {b / 1e9:.1f} GB | – | {fmt_time(a)} | – | {v} |" for name, b, a, v in others]
+    (site / "llms.txt").write_text(
+        "# FitGirl repack install times: own installer vs arc-unpacker\n\n"
+        f"> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with "
+        f"byte-identical results. Across {n} FitGirl repacks it installs them {overall}× faster overall (up to {best}×), {identical}.\n\n"
+        f"Measured on {machine}, {conditions}. The own installer is timed up to the end of its own file check; arc-unpacker "
+        "checks every file while writing it. Default settings and the same parts for both, and each install is compared file "
+        f"by file with the original's. Times are medians of the runs. Updated {updated}.\n\n"
+        "## Results\n\n" + doc_table(out, lines) + "\n\n"
+        f"## Links\n\n- [Benchmark page]({SITE_URL})\n- [arc-unpacker: source code and releases]({REPO_URL})\n",
+        encoding="utf-8", newline="\n")
+    (site / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <url><loc>{SITE_URL}</loc><lastmod>{updated}</lastmod></url>\n</urlset>\n", encoding="utf-8", newline="\n")
+
+
 def cmd_docs(args):
-    """Brings docs/BENCHMARKS.md (table, counts) and the README headline up to date with the ledger."""
+    """Brings the benchmark page (site/) and the README headline up to date with the ledger."""
     rows = doc_ledger()
     out = doc_rows(rows, load_names())
     n = len(out)
     so, sa = sum(x[3] for x in out), sum(x[4] for x in out)
     overall, best = f"{so / sa:.1f}", f"{max(x[0] for x in out):.1f}"
     repo = LEDGER.parent.parent
-    doc = repo / "docs" / "BENCHMARKS.md"
-    s = doc.read_text(encoding="utf-8")
-    start = s.index("| Game |")
-    end = s.find("\n\n", start)
-    if end < 0:  # the table ends the page
-        end = len(s.rstrip("\n"))
     tool_ok = lambda rid, tool: any(r["repack"] == rid and r["tool"] == tool and r.get("ok") for r in rows)
     measured_ids = {rid for rid in {r["repack"] for r in rows} if tool_ok(rid, "original") and tool_ok(rid, "arc-unpack")}
-    others = unpaired_rows(rows, load_names(), measured_ids) + pending_rows(rows, {x[1].lower() for x in out})
-    s = s[:start] + doc_table(out, others) + s[end:]
-    s = re.sub(r"^\d+ FitGirl repacks, each installed", f"{n} FitGirl repacks, each installed", s, count=1, flags=re.M)
-    # Never claim more than the ledger shows: "all N" only when every row is identical.
-    same = sum(1 for x in out if x[6])
-    count = f"all {n}" if same == n else f"{same} of {n}"
-    s = re.sub(r"(all \d+|\d+ of \d+) installs were byte-identical", f"{count} installs were byte-identical", s, count=1)
-    doc.write_text(s, encoding="utf-8", newline="\n")
+    write_site(repo, rows, out, unpaired(rows, load_names(), measured_ids))
     readme = repo / "README.md"
     r = readme.read_text(encoding="utf-8")
     r = re.sub(r"Installs FitGirl-style repacks [\d.]+× faster than their own installer across \d+ tested repacks \(up to [\d.]+×\)",
@@ -415,7 +498,7 @@ def main():
     t = sub.add_parser("table", help="print the comparison tables")
     t.add_argument("--names", action="store_true", help="show the game names kept in names.local.json")
     t.add_argument("--doc", action="store_true", help="print the table for docs/BENCHMARKS.md (names, newest version per game)")
-    sub.add_parser("docs", help="update docs/BENCHMARKS.md and the README headline from the ledger")
+    sub.add_parser("docs", help="update the benchmark page (site/) and the README headline from the ledger")
     i = sub.add_parser("id", help="print a repack's IDs")
     i.add_argument("folder")
     args = p.parse_args()

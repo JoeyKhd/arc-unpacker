@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+/* The page and its sort script; the build runs in site/. */
+@source "../template.html";
+@source "../index.html";
+
+@layer components {
+  /* Table cells, and the heading buttons that sort them (a mark shows the sorted column). On a
+     phone, game names and headings wrap so the times and the speed-up fit beside them. */
+  #results { @apply text-xs sm:text-sm; }
+  #results th, #results td { @apply px-1.5 py-2.5 whitespace-nowrap sm:px-3; }
+  #results tbody th { @apply min-w-28 whitespace-normal sm:whitespace-nowrap; }
+  #results thead th { @apply p-0 font-medium whitespace-normal sm:whitespace-nowrap; }
+  .sort {
+    @apply flex w-full items-center gap-1 px-1.5 py-2.5 text-left leading-tight hover:text-white sm:px-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
+  }
+  #results thead th.text-right .sort { @apply justify-end text-right; }
+  #results th[aria-sort] .sort::after { content: "↕"; @apply text-neutral-600; }
+  #results th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-400; }
+  #results th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-400; }
+  #results tbody tr:hover { @apply bg-neutral-900/60; }
+}

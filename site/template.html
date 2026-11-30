@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FitGirl repack install times: own installer vs arc-unpacker ({{OVERALL}}× faster)</title>
+<meta name="description" content="Benchmarks of {{N}} FitGirl repacks: arc-unpacker installs them {{OVERALL}}× faster than their own installer (up to {{BEST}}×), with byte-identical results.">
+<link rel="canonical" href="https://joeykhd.github.io/arc-unpacker/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://joeykhd.github.io/arc-unpacker/">
+<meta property="og:title" content="FitGirl repacks install {{OVERALL}}× faster with arc-unpacker">
+<meta property="og:description" content="{{N}} FitGirl repacks timed with their own installer and with arc-unpacker. Up to {{BEST}}× faster, byte-identical results.">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="alternate" type="text/plain" href="llms.txt" title="The results as plain text">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{{JSONLD}}</script>
+</head>
+<body class="bg-[#0a0a0a] text-neutral-100 antialiased">
+<main class="mx-auto max-w-5xl px-4 py-10 sm:py-14">
+  <a href="https://github.com/JoeyKhd/arc-unpacker" class="inline-flex items-center gap-3 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400">
+    <img src="logo.svg" alt="" width="40" height="40" class="size-10">
+    <span class="text-lg font-semibold tracking-tight">arc-unpacker</span>
+  </a>
+
+  <h1 class="mt-10 text-3xl font-bold tracking-tight sm:text-4xl">FitGirl repack install times</h1>
+  <p class="mt-3 max-w-3xl text-neutral-400">Each repack installed with its own installer and with arc-unpacker, on the same PC. arc-unpacker installs them <strong class="font-semibold text-neutral-100">{{OVERALL}}× faster</strong> overall ({{N}} repacks, up to {{BEST}}×), {{IDENTICAL}}.</p>
+
+  <div class="mt-8 overflow-x-auto rounded-lg border border-neutral-800">
+    <table id="results" class="w-full text-sm tabular-nums">
+      <caption class="sr-only">Install time of each FitGirl repack with its own installer and with arc-unpacker. Select a column heading to sort.</caption>
+      <thead class="bg-neutral-900 text-neutral-300">
+        <tr>
+          <th scope="col" class="text-left" aria-sort="none"><button type="button" class="sort">Game</button></th>
+          <th scope="col" class="text-right" aria-sort="descending"><button type="button" class="sort">Faster</button></th>
+          <th scope="col" class="text-right" aria-sort="none"><button type="button" class="sort">Own installer</button></th>
+          <th scope="col" class="text-right" aria-sort="none"><button type="button" class="sort">arc-unpacker</button></th>
+          <th scope="col" class="hidden text-right sm:table-cell" aria-sort="none"><button type="button" class="sort">Download</button></th>
+          <th scope="col" class="hidden text-right sm:table-cell" aria-sort="none"><button type="button" class="sort">Version</button></th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-neutral-800/70">
+{{ROWS}}
+      </tbody>
+      <tfoot class="border-t border-neutral-700 bg-neutral-900 font-semibold">
+        <tr>
+          <th scope="row" class="text-left">All {{N}} measured</th>
+          <td class="text-right text-green-400">{{OVERALL}}×</td>
+          <td class="text-right">{{TOTAL_ORIG}}</td>
+          <td class="text-right">{{TOTAL_ARC}}</td>
+          <td class="hidden sm:table-cell"></td>
+          <td class="hidden sm:table-cell"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  <p class="mt-5 max-w-3xl text-xs leading-relaxed text-neutral-500">Measured on {{MACHINE}}, {{CONDITIONS}}. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs; "Version" is the arc-unpacker version last measured. Updated {{UPDATED}}.</p>
+</main>
+<script src="sort.js" defer></script>
+</body>
+</html>

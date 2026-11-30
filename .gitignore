@@ -6,3 +6,5 @@
 __pycache__/
 /bench/results
 /bench/*.local.json
+/site/node_modules
+/site/style.css

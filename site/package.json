@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "Builds the benchmark page's CSS (the page itself is written by bench/ledger.py docs).",
+  "scripts": {
+    "build": "tailwindcss -i src/input.css -o style.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
+  }
+}
