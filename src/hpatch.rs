@@ -524,7 +524,7 @@ mod tests {
             groups.push((v & 0x7f) as u8);
             v >>= 7;
         }
-        let mut out = vec![v as u8 | (tag << (8 - bits)) | ((!groups.is_empty() as u8) << (7 - bits))];
+        let mut out = vec![v as u8 | ((tag as u16) << (8 - bits)) as u8 | ((!groups.is_empty() as u8) << (7 - bits))];
         while let Some(g) = groups.pop() {
             out.push(g | ((!groups.is_empty() as u8) << 7));
         }
