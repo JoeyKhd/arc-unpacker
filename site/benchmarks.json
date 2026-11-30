@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 136,
+  "repacks": 137,
   "overall_speedup": 1.76,
   "best_speedup": 5.6,
-  "byte_identical": 136,
-  "own_installer_total_s": 54959.9,
-  "arc_unpacker_total_s": 31298.4
+  "byte_identical": 137,
+  "own_installer_total_s": 54998.0,
+  "arc_unpacker_total_s": 31315.8
  },
  "repacks": [
   {
@@ -551,6 +551,15 @@
    "arc_unpacker_s": 30.1,
    "speedup": 2.22,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Gym Manager",
+   "download_bytes": 1418897443,
+   "own_installer_s": 38.1,
+   "arc_unpacker_s": 17.4,
+   "speedup": 2.19,
+   "arc_unpacker_version": "1.0.13-dev",
    "byte_identical": true
   },
   {
