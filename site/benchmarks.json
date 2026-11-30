@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 133,
-  "overall_speedup": 1.75,
+  "repacks": 134,
+  "overall_speedup": 1.74,
   "best_speedup": 5.6,
-  "byte_identical": 133,
-  "own_installer_total_s": 52510.4,
-  "arc_unpacker_total_s": 30054.6
+  "byte_identical": 134,
+  "own_installer_total_s": 52820.8,
+  "arc_unpacker_total_s": 30300.8
  },
  "repacks": [
   {
@@ -1100,6 +1100,15 @@
    "arc_unpacker_s": 392.7,
    "speedup": 1.26,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Mixtape",
+   "download_bytes": 9089559723,
+   "own_installer_s": 310.4,
+   "arc_unpacker_s": 246.2,
+   "speedup": 1.26,
+   "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
   {
