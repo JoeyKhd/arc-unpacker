@@ -187,7 +187,17 @@ fn unpack_in(dir: &Path, name: &str, bytes: &[u8], tries: u32) -> Result<(PathBu
             if let Some(e) = error {
                 return Err(blocked(&path, &format!("it could not be put in place ({e})")));
             }
-            match open_checked(&path, bytes) {
+            // Another arc-unpack putting the helper in place at this moment holds it shortly in a
+            // way the share mode can't open it alongside (its rename over the file opens that
+            // with DELETE access, seen in CI with 8 threads at once): try again for a few
+            // seconds too.
+            let checked = (0..tries).find_map(|i| {
+                if i > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                open_checked(&path, bytes)
+            });
+            match checked {
                 Some(file) => file,
                 None if path.is_file() => anyhow::bail!("{} is not arc-unpack's own copy, and it can't be replaced", path.display()),
                 None => return Err(blocked(&path, "it was removed right after it was written")),
