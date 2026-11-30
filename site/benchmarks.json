@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 132,
-  "overall_speedup": 1.73,
+  "repacks": 133,
+  "overall_speedup": 1.75,
   "best_speedup": 5.6,
-  "byte_identical": 132,
-  "own_installer_total_s": 51705.3,
-  "arc_unpacker_total_s": 29847.0
+  "byte_identical": 133,
+  "own_installer_total_s": 52510.4,
+  "arc_unpacker_total_s": 30054.6
  },
  "repacks": [
   {
@@ -47,6 +47,15 @@
    "arc_unpacker_s": 34,
    "speedup": 4.33,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "God of War",
+   "download_bytes": 30822491228,
+   "own_installer_s": 805.1,
+   "arc_unpacker_s": 207.6,
+   "speedup": 3.88,
+   "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
   {
