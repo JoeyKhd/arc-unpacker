@@ -711,11 +711,12 @@ impl Read for ChildOut {
             self.checked = true;
             let status = self.child.lock().unwrap().wait()?;
             if !status.success() {
-                let msg = if self.reg.is_aborted() {
-                    format!("{} stopped after another stage failed", self.label)
-                } else {
-                    format!("{:#}", exit_error(&self.label, status, &self.tail))
-                };
+                // Its own status and last message also when another stage gave up first: an
+                // in-process stage before it fails as soon as this one stops reading, so the
+                // error that started it all would otherwise be lost (Pro Evolution Soccer 2017's
+                // srep).
+                let own = format!("{:#}", exit_error(&self.label, status, &self.tail));
+                let msg = if self.reg.is_aborted() { format!("{} stopped after another stage failed ({own})", self.label) } else { own };
                 self.reg.kill_all();
                 return Err(io::Error::other(msg));
             }

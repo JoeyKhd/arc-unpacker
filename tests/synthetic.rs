@@ -899,6 +899,19 @@ fn dead_downstream_stage_does_not_hang() {
     assert!(text(&o).contains("failing before reading"), "{}", text(&o));
 }
 
+/// When the stage that dies comes after an in-process one, its own exit code and message are
+/// reported, not only "stopped after another stage failed": the in-process stage fails as soon
+/// as it can't write, and may get there first.
+#[test]
+fn dead_stage_after_an_in_process_one_says_why() {
+    let env = Env::new();
+    // Decode order: lzma (in arc-unpack) first, then failnow (exits without reading).
+    env.write_archive("dl.arc", vec![B { method: "failnow+lzma:d8m", files: vec![file("big.bin", vec![0; 20 << 20])], encode: lzma_raw }], true);
+    let o = env.run(&["test", "dl.arc", "-c", "codecs.toml"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o));
+    assert!(text(&o).contains("failing before reading") && text(&o).contains("exit code: 3"), "{}", text(&o));
+}
+
 #[test]
 fn hung_codec_is_stopped_by_watchdog() {
     let env = Env::new();
