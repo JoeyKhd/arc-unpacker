@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 129,
   "own_installer_total_s": 50100.2,
-  "arc_unpacker_total_s": 29054.3
+  "arc_unpacker_total_s": 29056.4
  },
  "repacks": [
   {
@@ -242,8 +242,8 @@
    "name": "Sniper Elite 3",
    "download_bytes": 9076613191,
    "own_installer_s": 693.8,
-   "arc_unpacker_s": 224.6,
-   "speedup": 3.09,
+   "arc_unpacker_s": 226.7,
+   "speedup": 3.06,
    "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
