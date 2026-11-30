@@ -6,11 +6,11 @@
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
   "repacks": 134,
-  "overall_speedup": 1.74,
+  "overall_speedup": 1.75,
   "best_speedup": 5.6,
   "byte_identical": 134,
   "own_installer_total_s": 52820.8,
-  "arc_unpacker_total_s": 30282.2
+  "arc_unpacker_total_s": 30223.0
  },
  "repacks": [
   {
@@ -29,6 +29,15 @@
    "arc_unpacker_s": 19.1,
    "speedup": 5.4,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Farming Simulator 17",
+   "download_bytes": 3479992859,
+   "own_installer_s": 332.7,
+   "arc_unpacker_s": 71.7,
+   "speedup": 4.64,
+   "arc_unpacker_version": "1.0.12",
    "byte_identical": true
   },
   {
@@ -416,15 +425,6 @@
    "arc_unpacker_s": 48.5,
    "speedup": 2.55,
    "arc_unpacker_version": "1.0.7",
-   "byte_identical": true
-  },
-  {
-   "name": "Farming Simulator 17",
-   "download_bytes": 3479992859,
-   "own_installer_s": 332.7,
-   "arc_unpacker_s": 130.9,
-   "speedup": 2.54,
-   "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
   {
