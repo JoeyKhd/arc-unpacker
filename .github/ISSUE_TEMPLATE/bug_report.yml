@@ -65,7 +65,7 @@ body:
     attributes:
       label: Error text
       description: |
-        The error exactly as shown: in the terminal, the `error:` lines and the list after `problem(s):`. The window can't copy its text to other programs: type the red text, or attach a screenshot below.
+        The error exactly as shown: in the terminal, the `error:` lines and the list after `problem(s):`. In the window, select the red text with the mouse and press Ctrl+C.
       render: text
 
   - type: textarea
@@ -77,11 +77,12 @@ body:
       render: text
 
   - type: textarea
-    id: screenshots
+    id: window-log
     attributes:
-      label: Screenshots of the window
+      label: The window's log
       description: |
-        In the window, open **Log** at the bottom, take a screenshot (Win+Shift+S) and paste it here. Paths in it can show your Windows user name.
+        In the window, open **Log** at the bottom, press **Copy log** and paste it here. Paths can contain your Windows user name: replace it if you like.
+      render: text
 
   - type: textarea
     id: script

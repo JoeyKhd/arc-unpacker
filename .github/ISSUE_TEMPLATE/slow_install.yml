@@ -65,11 +65,12 @@ body:
       render: text
 
   - type: textarea
-    id: screenshots
+    id: window-log
     attributes:
-      label: Screenshots of the window
+      label: The window's log
       description: |
-        The window can't copy its text to other programs. Open **Log** at the bottom, take a screenshot (Win+Shift+S) and paste it here, with the line that gives the install's time. Paths in it can show your Windows user name.
+        In the window, open **Log** at the bottom, press **Copy log** and paste it here, with the line that gives the install's time (select it with the mouse and press Ctrl+C). Paths can contain your Windows user name: replace it if you like.
+      render: text
 
   - type: input
     id: windows
