@@ -545,8 +545,8 @@ fn cls_host_for(dll: &Path, host_dir: &Path) -> Result<PathBuf> {
     helper_exe(&names, host_dir).with_context(|| format!("needed for {}", dll.display()))
 }
 
-/// Finds a helper program (cls-host-*, unarc-host-*) next to arc-unpack.exe, or in
-/// ARC_UNPACK_HOST_DIR when set.
+/// Finds a helper program (cls-host-*, unarc-host-*): the copy a release build carries, or in a
+/// development build, next to arc-unpack.exe or in ARC_UNPACK_HOST_DIR (`helpers::find`).
 pub fn helper_exe(names: &[&str], host_dir: &Path) -> Result<PathBuf> {
     crate::helpers::find(names, host_dir)
 }

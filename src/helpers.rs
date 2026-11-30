@@ -22,10 +22,31 @@ const EMBEDDED: &[(&str, &[u8])] = &[
 #[cfg(not(feature = "embed-helpers"))]
 const EMBEDDED: &[(&str, &[u8])] = &[];
 
-/// Finds the first of `names`: in ARC_UNPACK_HOST_DIR, next to the executable, or (release
-/// builds) unpacked from the executable itself. An unpacked one stays as it was checked until
-/// this process exits (see `unpack_into`).
+/// Finds the first of `names`: in a release build, unpacked from the executable itself (it
+/// stays as it was checked until this process exits, see `unpack_into`); in a development
+/// build, in ARC_UNPACK_HOST_DIR or next to the executable.
 pub fn find(names: &[&str], host_dir: &Path) -> Result<PathBuf> {
+    find_in(EMBEDDED, names, host_dir, unpack)
+}
+
+/// `find`, for a build that carries the helpers `carried` and unpacks them with `unpack`.
+fn find_in(
+    carried: &[(&'static str, &'static [u8])],
+    names: &[&str],
+    host_dir: &Path,
+    unpack: impl Fn(&'static str, &'static [u8]) -> Result<PathBuf>,
+) -> Result<PathBuf> {
+    // A release build runs only the helpers it carries. The release is arc-unpack.exe and
+    // arc-unpack-gui.exe alone, mostly run from Downloads, so a helper beside them came from
+    // somewhere else, and so does an ARC_UNPACK_HOST_DIR an elevated process gets from the
+    // user's environment (HKCU\Environment, which any program of the user's can set): either,
+    // planted once, would run as administrator on every later run, also of a freshly
+    // downloaded and verified arc-unpack.
+    if !carried.is_empty() {
+        let found = names.iter().find_map(|name| carried.iter().find(|(n, _)| n == name));
+        let &(name, bytes) = found.with_context(|| format!("{} is not one of the helpers this build carries", names[0]))?;
+        return unpack(name, bytes);
+    }
     let mut dirs = Vec::new();
     if let Some(d) = std::env::var_os("ARC_UNPACK_HOST_DIR") {
         dirs.push(PathBuf::from(d));
@@ -34,11 +55,6 @@ pub fn find(names: &[&str], host_dir: &Path) -> Result<PathBuf> {
     for d in &dirs {
         if let Some(p) = names.iter().map(|n| d.join(n)).find(|p| p.is_file()) {
             return Ok(p);
-        }
-    }
-    for name in names {
-        if let Some(&(name, bytes)) = EMBEDDED.iter().find(|(n, _)| n == name) {
-            return unpack(name, bytes);
         }
     }
     anyhow::bail!("{} not found next to arc-unpack (build it with build.ps1)", names[0])
@@ -379,6 +395,26 @@ mod tests {
         let e = super::unpack_into(base.path(), "k", "h.exe", b"MZ", 2).unwrap_err().to_string();
         assert!(e.contains("could not be put in place") && e.contains("virus scanner"), "{e}");
         assert_eq!(names(&base.path().join("k")), ["h.exe"], "temporary file left behind");
+    }
+
+    /// A build that carries its helpers runs only those, never a copy beside the program (or
+    /// in ARC_UNPACK_HOST_DIR): any program of the user's can put one there. A build that
+    /// carries none (development) finds them there.
+    #[test]
+    fn a_build_that_carries_helpers_runs_only_those() {
+        const CARRIED: &[(&str, &[u8])] = &[("h.exe", b"MZ helper")];
+        let dir = tempfile::tempdir().unwrap();
+        for planted in ["h.exe", "other.exe"] {
+            std::fs::write(dir.path().join(planted), b"MZ planted").unwrap();
+        }
+        let unpacked = |name: &'static str, bytes: &'static [u8]| {
+            assert_eq!(bytes, b"MZ helper");
+            Ok(Path::new("unpacked").join(name))
+        };
+        assert_eq!(super::find_in(CARRIED, &["h.exe"], dir.path(), unpacked).unwrap(), Path::new("unpacked").join("h.exe"));
+        let e = super::find_in(CARRIED, &["other.exe"], dir.path(), unpacked).unwrap_err().to_string();
+        assert!(e.contains("not one of the helpers this build carries"), "{e}");
+        assert_eq!(super::find_in(&[], &["h.exe"], dir.path(), unpacked).unwrap(), dir.path().join("h.exe"));
     }
 
     /// With `--features embed-helpers`, a helper that is not next to the executable is
