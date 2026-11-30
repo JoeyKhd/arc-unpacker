@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        arc-unpack is meant to be faster than a repack's own installer. [docs/BENCHMARKS.md](https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/BENCHMARKS.md) lists the repacks measured so far. If it was slower for you, the times and your PC help find out why.
+        arc-unpack is meant to be faster than a repack's own installer. [The benchmarks](https://joeykhd.github.io/arc-unpacker/) list the repacks measured so far. If it was slower for you, the times and your PC help find out why.
 
         Please **don't post download links** to repacks, torrents or game files.
 

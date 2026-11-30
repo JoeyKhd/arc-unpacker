@@ -10,5 +10,5 @@ contact_links:
     url: https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md
     about: How installs run, the uninstaller, and the command line with its flags.
   - name: Benchmarks
-    url: https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/BENCHMARKS.md
+    url: https://joeykhd.github.io/arc-unpacker/
     about: Every repack tested, its own installer against arc-unpack.

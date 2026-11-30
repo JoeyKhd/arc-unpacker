@@ -45,7 +45,7 @@ CI (`.github/workflows/ci.yml`) builds the 32-bit helpers, runs `cargo test` and
 
 ## Speed claims
 
-A change that says it is faster needs numbers from `bench\compare.ps1`. It flushes the file cache before each run, then times the repack's own installer (up to the end of its own file check, QuickSFV, because arc-unpack checks files while it writes them) and `arc-unpack install` with default settings and the same parts. `python bench\ledger.py add bench\results\*.json` adds the runs to `bench\ledger.jsonl`, `python bench\ledger.py table` prints the medians, and `python bench\ledger.py docs` writes them into [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and the README's headline (from the PC with the most repacks in the ledger). Give the game, the times before and after, and the PC.
+A change that says it is faster needs numbers from `bench\compare.ps1`. It flushes the file cache before each run, then times the repack's own installer (up to the end of its own file check, QuickSFV, because arc-unpack checks files while it writes them) and `arc-unpack install` with default settings and the same parts. `python bench\ledger.py add bench\results\*.json` adds the runs to `bench\ledger.jsonl`, `python bench\ledger.py table` prints the medians, and `python bench\ledger.py docs` writes them into the [benchmark page](https://joeykhd.github.io/arc-unpacker/) (`site/`) and the README's headline (from the PC with the most repacks in the ledger). Give the game, the times before and after, and the PC.
 
 For one codec on its own, see `ARC_UNPACK_TEE_DIR` and `arc-unpack replay` in [How it works](docs/HOW-IT-WORKS.md#command-line).
 
