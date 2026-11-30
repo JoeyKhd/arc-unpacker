@@ -182,7 +182,11 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
                     datafile: e.datafile.clone(),
                 };
                 rank += 1;
-                external(spec, stream, ctx)?
+                // pref (precomp 0.4.8): its stream restored in parts by several copies.
+                match crate::pcfsplit::known_pref(&spec.argv) {
+                    Some(_) if crate::pcfsplit::workers(crate::pcfsplit::Version::V048) > 1 => pref_split(spec, stream, ctx)?,
+                    _ => external(spec, stream, ctx)?,
+                }
             }
             Codec::FourByFour(inner) => four_by_four(inner.clone(), stream, ctx, label)?,
             Codec::Cls { dll, method, performance_cores } => {
@@ -201,7 +205,7 @@ pub fn build(stages: &[Stage], input: Stream, final_size: Option<u64>, ctx: &Ctx
                 rank += 1;
                 // precomp.inside: its stream restored in parts by several plain precomp.exe.
                 match crate::pcfsplit::known_precomp(dll) {
-                    Some(exe) if crate::pcfsplit::workers() > 1 => precomp_split(spec, exe, stream, ctx)?,
+                    Some(exe) if crate::pcfsplit::workers(crate::pcfsplit::Version::V043) > 1 => precomp_split(spec, exe, stream, ctx)?,
                     // cls-zstd: its videos decoded by several copies at once.
                     _ if crate::bikzsplit::known(dll) && crate::bikzsplit::workers() > 1 => bink_split(spec, stream, ctx)?,
                     // cls-lzo1xl: its LZO chunks compressed by several copies at once.
@@ -1075,7 +1079,7 @@ fn precomp_split(spec: ExtSpec, exe: PathBuf, input: Stream, ctx: &Ctx) -> Resul
         return external(spec, input, ctx);
     }
     let input = tee_if_requested(&spec, input)?;
-    let (header, rest) = match crate::pcfsplit::probe(input)? {
+    let (header, rest) = match crate::pcfsplit::probe(input, crate::pcfsplit::Version::V043)? {
         crate::pcfsplit::Plan::Split { header, rest } => (header, rest),
         crate::pcfsplit::Plan::Single { reason, replay } => {
             eprintln!("note: {}: not split ({reason}); precomp.inside restores it", spec.label);
@@ -1102,9 +1106,52 @@ fn precomp_split(spec: ExtSpec, exe: PathBuf, input: Stream, ctx: &Ctx) -> Resul
     let (base, ctx2) = (spec.clone(), ctx.clone());
     let single: crate::pcfsplit::Single = Box::new(move |s: Stream| external_untee(base.clone(), s, &ctx2));
     let reg = ctx.reg.clone();
-    let workers = crate::pcfsplit::workers();
+    let workers = crate::pcfsplit::workers(crate::pcfsplit::Version::V043);
     let aborted = ctx.reg.aborted.clone();
-    crate::pcfsplit::run(header, rest, workers, Default::default(), &ctx.temp_dir, spawn, single, aborted, move |label, f| reg.worker(label, f), &spec.label)
+    crate::pcfsplit::run(crate::pcfsplit::Version::V043, header, rest, workers, Default::default(), &ctx.temp_dir, spawn, single, aborted, move |label, f| reg.worker(label, f), &spec.label)
+}
+
+/// Restores a pref stream (precomp 0.4.8, `precomp.exe -ostdout -r stdin`) with several copies of
+/// that command, each on a part of the stream (see `pcfsplit`): its PCF on stdin, its output into
+/// a file on stdout, in the part's own folder (precomp's temp files go there). Anything they
+/// can't do goes through the stage's own command, as before.
+fn pref_split(spec: ExtSpec, input: Stream, ctx: &Ctx) -> Result<Stream> {
+    if crate::guard::free_space(&ctx.temp_dir).is_some_and(|f| f < crate::pcfsplit::MIN_FREE) {
+        return external(spec, input, ctx);
+    }
+    let input = tee_if_requested(&spec, input)?;
+    let (header, rest) = match crate::pcfsplit::probe(input, crate::pcfsplit::Version::V048)? {
+        crate::pcfsplit::Plan::Split { header, rest } => (header, rest),
+        crate::pcfsplit::Plan::Single { reason, replay } => {
+            eprintln!("note: {}: not split ({reason}); precomp.exe restores it whole", spec.label);
+            return external_untee(spec, replay, ctx);
+        }
+    };
+    let (label, rank, tune, reg) = (format!("{} (split)", spec.label), spec.rank, ctx.tune, ctx.reg.clone());
+    let (exe, args) = (PathBuf::from(&spec.argv[0]), spec.argv[1..].to_vec());
+    let spawn: crate::pcfsplit::Spawn = Box::new(move |dir: &Path, pcf: &Path, out: &Path| {
+        let mut cmd = Command::new(&exe);
+        cmd.args(&args).current_dir(dir);
+        let stdin = std::fs::File::open(pcf).with_context(|| format!("open {}", pcf.display()))?;
+        let stdout = std::fs::File::create(out).with_context(|| format!("create {}", out.display()))?;
+        cmd.stdin(stdin).stdout(stdout).stderr(Stdio::null());
+        apply_child_flags(&mut cmd, tune);
+        let child = cmd.spawn().with_context(|| format!("{label}: failed to start {}", exe.display()))?;
+        let job = crate::perf::CpuJob::track(&child);
+        if tune {
+            crate::perf::tune_child(&child, false);
+            crate::perf::register_stage(child.id(), rank);
+        }
+        let child = Arc::new(Mutex::new(child));
+        reg.children.lock().unwrap().push(ChildInfo { label: label.clone(), child: child.clone(), started: Instant::now(), job });
+        Ok(child)
+    });
+    let (base, ctx2) = (spec.clone(), ctx.clone());
+    let single: crate::pcfsplit::Single = Box::new(move |s: Stream| external_untee(base.clone(), s, &ctx2));
+    let reg = ctx.reg.clone();
+    let workers = crate::pcfsplit::workers(crate::pcfsplit::Version::V048);
+    let aborted = ctx.reg.aborted.clone();
+    crate::pcfsplit::run(crate::pcfsplit::Version::V048, header, rest, workers, Default::default(), &ctx.temp_dir, spawn, single, aborted, move |label, f| reg.worker(label, f), &spec.label)
 }
 
 /// Decodes a cls-zstd.dll stream with several codec hosts, one group of whole videos each (see

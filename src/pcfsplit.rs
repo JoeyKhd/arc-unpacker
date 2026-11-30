@@ -1,4 +1,4 @@
-//! Parallel restore of precomp 0.4.3 streams (precomp.inside).
+//! Parallel restore of precomp 0.4.3 streams (precomp.inside) and precomp 0.4.8 ones (pref).
 //!
 //! Older repacks (Pro Evolution Soccer 2017, Far Cry 3, Call of Duty: Black Ops, Farming
 //! Simulator 17) restore precompressed data with precomp.inside: CLS-precomp.dll hands the
@@ -21,6 +21,19 @@
 //! records say goes through precomp.inside after all, and so does the rest of a stream from a
 //! record this doesn't know (another type, an end marker, a stream cut short): precomp.inside then
 //! sees exactly what it would have seen, from a record boundary on.
+//!
+//! **pref** (Fran Bow, Hearts of Iron IV, Frontier Paladin, ATOM RPG, Factorio, Civilization VI,
+//! ...): newer repacks run precomp 0.4.8-dev with stdin/stdout support (precomp-cpp PR #140) as an
+//! arc.ini method, `precomp.exe -ostdout -r stdin`, one build in all of them (3,930,112 bytes),
+//! also on one core. Its PCF 0.4.8 stream is cut the same way: the same header layout, records
+//! whose lengths are precomp's variable-length numbers (`fin_fget_vlint`) and whose deflate
+//! streams are rebuilt by preflate from their own reconstruction data, each a depth-0 record set
+//! up on its own as in 0.4.3 (decompress_file, PR #140's commit 2112c153). Every part runs through
+//! the same command line, its PCF on stdin and its output to a file on stdout, in its own empty
+//! folder (its temp files: recursion, packJPG/packMP3 for big records). Records that patch their
+//! output by seeking back in it (GIF and bZip2 penalty bytes) can't work on the pipe the repacks
+//! give it, so such a record is left to the whole-stream process, like an unknown one.
+//! `tools/pref_vectors.py` checks parts against the whole stream with that exe.
 
 use crate::stage::{Stream, copy_n};
 use anyhow::{Context, Result, anyhow};
@@ -52,13 +65,42 @@ impl Default for Sizes {
 /// Free disk space needed next to the parts; with less, the stream goes to precomp.inside whole.
 pub const MIN_FREE: u64 = 8 << 30;
 
-/// Set after a part failed: later streams go to precomp.inside whole, as before.
-static DISABLED: AtomicBool = AtomicBool::new(false);
+/// FitGirl's precomp 0.4.8-dev with PR #140 (stdin/stdout), run as `-ostdout -r stdin` (pref).
+const PRECOMP_048: (u64, &str) = (3_930_112, "58045dfbe8eb137de53dd0d886b71d5e5e373e435e6c3e832e58008fb894d65d");
 
-/// precomp processes at once: `ARC_UNPACK_PRECOMP_WORKERS`, else half the hardware threads (2 to
-/// 12). 1 = don't split.
-pub fn workers() -> usize {
-    if DISABLED.load(Ordering::Relaxed) {
+/// Which precomp made the stream, and so how its records are read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Version {
+    /// precomp 0.4.3 through precomp.inside.
+    V043,
+    /// precomp 0.4.8-dev (pref).
+    V048,
+}
+
+impl Version {
+    fn bytes(self) -> [u8; 3] {
+        match self {
+            Version::V043 => [0, 4, 3],
+            Version::V048 => [0, 4, 8],
+        }
+    }
+
+    /// What restores a stream (or its rest) whole.
+    fn whole(self) -> &'static str {
+        match self {
+            Version::V043 => "precomp.inside",
+            Version::V048 => "precomp.exe",
+        }
+    }
+}
+
+/// Set after a part failed: later streams of that kind go whole to the program, as before.
+static DISABLED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+
+/// precomp processes at once for streams of `version`: `ARC_UNPACK_PRECOMP_WORKERS`, else half
+/// the hardware threads (2 to 12). 1 = don't split.
+pub fn workers(version: Version) -> usize {
+    if DISABLED[version as usize].load(Ordering::Relaxed) {
         return 1;
     }
     if let Some(n) = std::env::var("ARC_UNPACK_PRECOMP_WORKERS").ok().and_then(|v| v.trim().parse::<usize>().ok()) {
@@ -92,8 +134,34 @@ pub fn known_precomp(dll: &Path) -> Option<PathBuf> {
     ok.then_some(exe)
 }
 
+/// The precomp.exe of a pref stage (`<exe> -ostdout -r stdin`), when it is the known build.
+/// `ARC_UNPACK_NO_PREF_SPLIT` (set to anything) leaves pref streams whole.
+pub fn known_pref(argv: &[String]) -> Option<PathBuf> {
+    if std::env::var_os("ARC_UNPACK_NO_PREF_SPLIT").is_some() || argv.len() != 4 {
+        return None;
+    }
+    if !(argv[1].eq_ignore_ascii_case("-ostdout") && argv[2].eq_ignore_ascii_case("-r") && argv[3].eq_ignore_ascii_case("stdin")) {
+        return None;
+    }
+    let exe = PathBuf::from(&argv[0]);
+    if std::fs::metadata(&exe).ok()?.len() != PRECOMP_048.0 {
+        return None;
+    }
+    static SEEN: Mutex<Vec<(PathBuf, bool)>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap();
+    let ok = match seen.iter().find(|(p, _)| *p == exe) {
+        Some(&(_, ok)) => ok,
+        None => {
+            let ok = crate::tools::sha256_file(&exe).is_ok_and(|h| crate::extract::hex(&h) == PRECOMP_048.1);
+            seen.push((exe.clone(), ok));
+            ok
+        }
+    };
+    ok.then_some(exe)
+}
+
 pub enum Plan {
-    /// A PCF 0.4.3 stream: its header and the records after it.
+    /// A PCF stream of the version asked for: its header and the records after it.
     Split { header: Vec<u8>, rest: Stream },
     /// Something else: precomp.inside restores it. The bytes already read are put back in front.
     Single { reason: String, replay: Stream },
@@ -115,14 +183,14 @@ fn read_exact_into(input: &mut Stream, buf: &mut Vec<u8>, n: usize) -> io::Resul
     Ok(true)
 }
 
-/// Reads the stream header and decides whether to split.
-pub fn probe(mut input: Stream) -> Result<Plan> {
+/// Reads the stream header and decides whether to split: only a stream of `version`.
+pub fn probe(mut input: Stream, version: Version) -> Result<Plan> {
     let mut got = Vec::new();
     let verdict = (|| -> io::Result<std::result::Result<(), String>> {
         if !read_exact_into(&mut input, &mut got, 7)? || &got[..3] != b"PCF" {
             return Ok(Err("not a precomp stream".into()));
         }
-        if got[3..6] != [0, 4, 3] {
+        if got[3..6] != version.bytes() {
             return Ok(Err(format!("a precomp {}.{}.{} stream", got[3], got[4], got[5])));
         }
         if got[6] != 0 {
@@ -211,11 +279,205 @@ impl Fields<'_> {
     fn skip(&mut self, n: u64) -> std::result::Result<(), Stop> {
         self.take(n).map(|_| ())
     }
+
+    /// One of precomp 0.4.8's variable-length numbers (`fin_fget_vlint`): 7 bits a byte, low
+    /// first, a set top bit for more, each longer form starting where the shorter ones end.
+    fn vlint(&mut self) -> std::result::Result<u64, Stop> {
+        let too_big = || Stop::Refuse("a number too big".into());
+        let (mut v, mut o, mut s) = (0u64, 0u64, 0u32);
+        loop {
+            let c = self.u(1)?;
+            if c < 128 {
+                let top = c.checked_shl(s).filter(|t| t >> s == c).ok_or_else(too_big)?;
+                return v.checked_add(o).and_then(|x| x.checked_add(top)).ok_or_else(too_big);
+            }
+            if s > 56 {
+                return Err(too_big());
+            }
+            v += (c & 127) << s;
+            s += 7;
+            o = (o + 1) << 7;
+        }
+    }
+}
+
+/// One depth-0 record's leading fields, as the precomp that made the stream reads them.
+fn parse(f: &mut Fields, version: Version) -> std::result::Result<Head, Stop> {
+    match version {
+        Version::V043 => parse043(f),
+        Version::V048 => parse048(f),
+    }
+}
+
+/// One depth-0 record's leading fields, as precomp 0.4.8-dev's decompress_file reads them
+/// (precomp-cpp PR #140, commit 2112c153; tools/pref_vectors.py walks them the same way).
+fn parse048(f: &mut Fields) -> std::result::Result<Head, Stop> {
+    let mut first = Vec::with_capacity(1);
+    if !read_exact_into(f.input, &mut first, 1)? {
+        return Err(Stop::End);
+    }
+    f.bytes.extend_from_slice(&first);
+    let h1 = first[0];
+    if h1 == 0 {
+        let n = f.vlint()?;
+        if n == 0 {
+            // (precomp stops reading here: the end of a bZip2-compressed-on-the-fly stream.)
+            return Err(Stop::Refuse("an end marker".into()));
+        }
+        return Ok(Head { data: n, out: n, raw: true, work: 0 });
+    }
+    let t = f.u(1)? as u8;
+    let recursion = h1 & 128 != 0;
+    let head = |data: u64, out: u64| Head { data, out, raw: false, work: 0 };
+    // fin_fget_deflate_hdr: zlib's parameters if they rebuild the stream ("perfect"), the
+    // stream's header bytes (written as they are), and (fin_fget_recon_data) preflate's
+    // reconstruction data otherwise, then the deflate stream's size and what it unpacks to.
+    let deflate = |f: &mut Fields| -> std::result::Result<(u64, u64, u64), Stop> {
+        if h1 & 2 == 0 {
+            f.skip(1)?;
+        }
+        let hl = f.vlint()?;
+        f.skip(hl)?;
+        if h1 & 2 != 0 {
+            let n = f.vlint()?;
+            f.skip(n)?;
+        }
+        let (comp, unc) = (f.vlint()?, f.vlint()?);
+        Ok((hl, comp, unc))
+    };
+    // fin_fget_deflate_rec: after `prefix` bytes, the header and the rebuilt stream; its data
+    // unpacked here, or (recursion) a nested stream of its own length, restored through temp
+    // files.
+    let rec = |f: &mut Fields, prefix: u64| -> std::result::Result<Head, Stop> {
+        let (hl, comp, unc) = deflate(f)?;
+        let out = prefix + hl + comp;
+        if recursion {
+            let n = f.vlint()?;
+            return Ok(Head { data: n, out, raw: false, work: n + unc });
+        }
+        Ok(head(unc, out))
+    };
+    match t {
+        // PDF (FlateDecode), maybe an image unpacked with a BMP header in front.
+        0 => {
+            let bmp = h1 >> 6;
+            if bmp == 3 {
+                return Err(Stop::Refuse("a PDF record with image mode 3".into()));
+            }
+            let (hl, comp, unc) = deflate(f)?;
+            let mut width = 0u64;
+            if bmp != 0 {
+                let b = f.take(if bmp == 1 { 54 + 1024 } else { 54 })?;
+                width = u32::from_le_bytes(b[18..22].try_into().unwrap()) as u64;
+                if bmp == 2 {
+                    width *= 3;
+                }
+            }
+            // fread_skip: the lines' padding to 4 bytes after every complete line.
+            let data = if bmp == 0 || width % 4 == 0 { unc } else { unc + (unc / width) * (4 - width % 4) };
+            Ok(head(data, 12 + hl + comp))
+        }
+        // ZIP, GZip
+        1 => rec(f, 4),
+        2 => rec(f, 2),
+        // PNG
+        3 => {
+            let (hl, comp, unc) = deflate(f)?;
+            Ok(head(unc, 4 + hl + comp))
+        }
+        // PNG with several IDAT chunks: a chunk header (CRC, length, "IDAT") goes in each time
+        // the rebuilt stream runs on past a chunk (OwnFileOutputStreamMultiPNG).
+        4 => {
+            if h1 & 2 == 0 {
+                f.skip(1)?;
+            }
+            let hl = f.vlint()?;
+            f.skip(hl)?;
+            let count = f.vlint()?.checked_add(1).ok_or_else(|| Stop::Refuse("a number too big".into()))?;
+            if count > 1 << 20 {
+                return Err(Stop::Refuse(format!("a PNG record of {count} chunks")));
+            }
+            let first = f.vlint()?;
+            if first < 2 {
+                return Err(Stop::Refuse("a PNG record with a short first chunk".into()));
+            }
+            let mut lens = vec![first - 2];
+            for _ in 1..count {
+                f.skip(4)?;
+                lens.push(f.vlint()?);
+            }
+            if h1 & 2 != 0 {
+                let n = f.vlint()?;
+                f.skip(n)?;
+            }
+            let (comp, unc) = (f.vlint()?, f.vlint()?);
+            let (mut left, mut i, mut extra) = (comp, 0usize, 0u64);
+            while left > lens[i] {
+                left -= lens[i];
+                i += 1;
+                if i >= lens.len() {
+                    return Err(Stop::Refuse("a PNG record that runs past its chunks".into()));
+                }
+                extra += 12;
+            }
+            Ok(head(unc, 4 + hl + comp + extra))
+        }
+        // GIF: its diff bytes, then the image recompressed from its data (through temp files).
+        5 => {
+            if h1 & 2 != 0 {
+                return Err(Stop::Refuse("a GIF record with penalty bytes (they seek back in the output)".into()));
+            }
+            let n = f.vlint()?;
+            f.skip(n)?;
+            let (rec, dec) = (f.vlint()?, f.vlint()?);
+            Ok(Head { data: dec, out: rec, raw: false, work: dec + rec })
+        }
+        // JPG (packJPG or brunsli), MP3 (packMP3): big ones through temp files.
+        6 | 10 => {
+            let (rec, dec) = (f.vlint()?, f.vlint()?);
+            Ok(Head { data: dec, out: rec, raw: false, work: dec + rec })
+        }
+        // SWF
+        7 => rec(f, 3),
+        // Base64: its header, its line lengths, then what is stored and what it encodes to.
+        8 => {
+            let hl = f.vlint()?;
+            f.skip(hl)?;
+            let lines = f.vlint()?;
+            f.skip(match (h1 >> 2) & 3 {
+                2 => lines,
+                1 => 2,
+                _ => 1,
+            })?;
+            let (stored, encoded) = (f.vlint()?, f.vlint()?);
+            if recursion {
+                let n = f.vlint()?;
+                return Ok(Head { data: n, out: hl + encoded, raw: false, work: n + stored });
+            }
+            Ok(head(stored, hl + encoded))
+        }
+        // bZip2
+        9 => {
+            f.skip(1)?;
+            if h1 & 2 != 0 {
+                return Err(Stop::Refuse("a bZip2 record with penalty bytes (they seek back in the output)".into()));
+            }
+            let (rec, dec) = (f.vlint()?, f.vlint()?);
+            if recursion {
+                let n = f.vlint()?;
+                return Ok(Head { data: n, out: rec, raw: false, work: n + dec });
+            }
+            Ok(head(dec, rec))
+        }
+        // brute mode (raw deflate), raw zLib
+        254 | 255 => rec(f, 0),
+        _ => Err(Stop::Refuse(format!("record type {t}"))),
+    }
 }
 
 /// One depth-0 record's leading fields, as precomp 0.4.3's decompress_file reads them (the
 /// same walk as the source study's pcfwalk.py).
-fn parse(f: &mut Fields) -> std::result::Result<Head, Stop> {
+fn parse043(f: &mut Fields) -> std::result::Result<Head, Stop> {
     let mut first = Vec::with_capacity(1);
     if !read_exact_into(f.input, &mut first, 1)? {
         return Err(Stop::End);
@@ -418,6 +680,8 @@ struct Coord {
     /// The block's stop flag (set when the install is cancelled, stalls or another stage fails):
     /// a process killed then must not be taken for a failed part.
     aborted: Arc<AtomicBool>,
+    /// What made the stream: how its records are read, and what restores it whole.
+    version: Version,
 }
 
 impl Coord {
@@ -491,10 +755,12 @@ impl Drop for RootGuard {
 }
 
 /// Restores `rest` (the records after `header`) with up to `workers` precomp processes started
-/// by `spawn`, in parts under a new folder in `temp_dir`; `single` is precomp.inside, for what
-/// those can't do. `aborted` is the block's stop flag; `run_thread` starts the block's threads.
+/// by `spawn`, in parts under a new folder in `temp_dir`; `single` restores a stream whole
+/// (precomp.inside, or pref's own command), for what those can't do. `aborted` is the block's
+/// stop flag; `run_thread` starts the block's threads.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
+    version: Version,
     header: Vec<u8>,
     rest: Stream,
     workers: usize,
@@ -509,7 +775,7 @@ pub fn run(
     let root = std::path::absolute(temp_dir.join(format!("arcunp-pcf-{}-{}", std::process::id(), crate::stage::unique())))?;
     std::fs::create_dir_all(&root).with_context(|| format!("create {}", root.display()))?;
     let guard = Arc::new(RootGuard(root.clone()));
-    let coord = Arc::new(Coord { s: Mutex::new(Shared::default()), cv: Condvar::new(), aborted });
+    let coord = Arc::new(Coord { s: Mutex::new(Shared::default()), cv: Condvar::new(), aborted, version });
     // Parts ahead of the output, and their bytes in the temp folder: a quarter of its free
     // space, 1 to 8 GiB (the game is being written to the same drive, maybe).
     let free = crate::guard::free_space(&root).unwrap_or(16 << 30);
@@ -563,7 +829,7 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
             return Ok(());
         }
         let mut f = Fields { input: &mut input, bytes: Vec::with_capacity(64) };
-        match parse(&mut f) {
+        match parse(&mut f, coord.version) {
             Ok(h) if h.raw && h.data >= sizes.raw_alone => {
                 // Passed on as it is, in pieces within the temp budget (its output is its bytes).
                 finish(&mut cur, &mut k)?;
@@ -605,10 +871,11 @@ fn read_parts(header: Vec<u8>, mut input: Stream, sizes: Sizes, root: &Path, coo
             Err(Stop::End) => break,
             Err(Stop::Io(e)) => return Err(e).context("reading the precomp stream"),
             Err(Stop::Refuse(why)) => {
-                // From this record on, precomp.inside restores what is left, as it would have.
+                // From this record on, the whole-stream program restores what is left, as it
+                // would have.
                 let bytes = std::mem::take(&mut f.bytes);
                 finish(&mut cur, &mut k)?;
-                eprintln!("note: {label}: precomp.inside restores the rest from {why} on");
+                eprintln!("note: {label}: {} restores the rest from {why} on", coord.version.whole());
                 let rest: Stream = Box::new(io::Cursor::new([header.clone(), bytes].concat()).chain(input));
                 coord.add(k, Part { dir: root.join(k.to_string()), kind: Kind::Rest(Some(rest)), out: 0, disk: 0, state: State::Done });
                 k += 1;
@@ -758,9 +1025,11 @@ impl Read for Output {
                         if self.coord.aborted() {
                             return Err(io::Error::other("stopped"));
                         }
-                        // This part through precomp.inside, and the rest of this install too.
-                        DISABLED.store(true, Ordering::Relaxed);
-                        eprintln!("note: precomp part {} failed ({why}); precomp.inside restores it", self.next);
+                        // This part through the whole-stream program, and the rest of this
+                        // install's streams of its kind too.
+                        let v = self.coord.version;
+                        DISABLED[v as usize].store(true, Ordering::Relaxed);
+                        eprintln!("note: precomp part {} failed ({why}); {} restores it", self.next, v.whole());
                         let (out, f) = (p.out, std::fs::File::open(dir.join("part.pcf"))?);
                         drop(s);
                         let r = (self.single)(Box::new(io::BufReader::with_capacity(1 << 20, f))).map_err(|e| io::Error::other(format!("{e:#}")))?;
@@ -840,7 +1109,7 @@ mod tests {
         let (mut got, mut buf) = (Vec::new(), Vec::new());
         loop {
             let mut f = Fields { input: &mut input, bytes: Vec::new() };
-            match parse(&mut f) {
+            match parse(&mut f, Version::V043) {
                 Ok(h) => {
                     copy_n(&mut input, &mut io::sink(), h.data, &mut buf, "the precomp stream").unwrap();
                     got.push((h.out, h.raw));
@@ -855,14 +1124,14 @@ mod tests {
         for bad in [vec![1u8, 77, 0], [vec![0u8], be(0, 8)].concat(), vec![1u8, 6, 0, 0]] {
             let mut input: Stream = Box::new(io::Cursor::new(bad));
             let mut f = Fields { input: &mut input, bytes: Vec::new() };
-            assert!(matches!(parse(&mut f), Err(Stop::Refuse(_))));
+            assert!(matches!(parse(&mut f, Version::V043), Err(Stop::Refuse(_))));
         }
     }
 
     #[test]
     fn stream_headers() {
         let ok = b"PCF\x00\x04\x03\x00game.bin\x00rest".to_vec();
-        match probe(Box::new(io::Cursor::new(ok))).unwrap() {
+        match probe(Box::new(io::Cursor::new(ok)), Version::V043).unwrap() {
             Plan::Split { header, mut rest } => {
                 assert_eq!(header, b"PCF\x00\x04\x03\x00game.bin\x00");
                 let mut r = Vec::new();
@@ -873,7 +1142,7 @@ mod tests {
         }
         // Another version or on-the-fly compression: the whole stream goes on unchanged.
         for other in [b"PCF\x00\x04\x08\x00x\x00data".to_vec(), b"PCF\x00\x04\x03\x01x\x00data".to_vec(), b"XTL0abc".to_vec()] {
-            match probe(Box::new(io::Cursor::new(other.clone()))).unwrap() {
+            match probe(Box::new(io::Cursor::new(other.clone())), Version::V043).unwrap() {
                 Plan::Single { mut replay, .. } => {
                     let mut r = Vec::new();
                     replay.read_to_end(&mut r).unwrap();
@@ -895,7 +1164,7 @@ mod tests {
         let exe = PathBuf::from(exe);
         let tmp = tempfile::tempdir().unwrap();
         let input: Stream = Box::new(std::fs::File::open(pcf).unwrap());
-        let Plan::Split { header, rest } = probe(input).unwrap() else { panic!("not split") };
+        let Plan::Split { header, rest } = probe(input, Version::V043).unwrap() else { panic!("not split") };
         let exe2 = exe.clone();
         let spawn: Spawn = Box::new(move |dir, pcf, out| {
             let fail = dir.file_name().is_some_and(|n| n == "1");
@@ -928,7 +1197,174 @@ mod tests {
         };
         // Small parts, so there are several, and raw records of their own.
         let sizes = Sizes { part: 512 << 10, raw_alone: 64 << 10 };
-        let mut out = run(header, rest, 3, sizes, tmp.path(), spawn, single, Arc::new(AtomicBool::new(false)), threads, "precomp").unwrap();
+        let mut out = run(Version::V043, header, rest, 3, sizes, tmp.path(), spawn, single, Arc::new(AtomicBool::new(false)), threads, "precomp").unwrap();
+        let mut got = Vec::new();
+        out.read_to_end(&mut got).unwrap();
+        let want = std::fs::read(orig).unwrap();
+        println!("restored {} bytes, original {}", got.len(), want.len());
+        assert!(got == want);
+    }
+
+    /// precomp's own writer of the numbers (fout_fput_vlint).
+    fn vl(mut v: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        while v >= 128 {
+            out.push((v & 127) as u8 + 128);
+            v = (v >> 7) - 1;
+        }
+        out.push(v as u8);
+        out
+    }
+
+    /// Each record's output size in a 0.4.8 stream, or why it was refused.
+    fn walk048(stream: &[u8]) -> std::result::Result<Vec<u64>, String> {
+        let Plan::Split { mut rest, .. } = probe(Box::new(io::Cursor::new(stream.to_vec())), Version::V048).unwrap() else {
+            return Err("not split".into());
+        };
+        let (mut outs, mut buf) = (Vec::new(), Vec::new());
+        loop {
+            let mut f = Fields { input: &mut rest, bytes: Vec::new() };
+            match parse(&mut f, Version::V048) {
+                Ok(h) => {
+                    copy_n(&mut rest, &mut io::sink(), h.data, &mut buf, "the precomp stream").map_err(|e| format!("{e:#}"))?;
+                    outs.push(h.out);
+                }
+                Err(Stop::End) => return Ok(outs),
+                Err(Stop::Refuse(why)) => return Err(why),
+                Err(Stop::Io(e)) => return Err(e.to_string()),
+            }
+        }
+    }
+
+    fn walk048_sum(stream: &[u8]) -> u64 {
+        walk048(stream).unwrap().iter().sum()
+    }
+
+    #[test]
+    fn precomp_048_numbers() {
+        for v in [0u64, 1, 127, 128, 129, 16_383, 16_384, 16_511, 16_512, 1 << 32, (1 << 56) + 12_345, (1 << 62) + 7] {
+            let mut input: Stream = Box::new(io::Cursor::new(vl(v)));
+            let mut f = Fields { input: &mut input, bytes: Vec::new() };
+            assert_eq!(f.vlint().ok(), Some(v), "{v}");
+        }
+        // Ten and more bytes with the top bit set: more than a u64.
+        let mut input: Stream = Box::new(io::Cursor::new(vec![0xFFu8; 11]));
+        let mut f = Fields { input: &mut input, bytes: Vec::new() };
+        assert!(matches!(f.vlint(), Err(Stop::Refuse(_))));
+    }
+
+    /// Streams FitGirl's pref precomp.exe made from generated files (tools/pref_vectors.py, which
+    /// also checked that they restore to the same bytes in parts as whole): every record's output
+    /// is the size precomp writes for it, and together they are the original's.
+    #[test]
+    fn pref_streams_of_every_kind() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/pref");
+        let list = std::fs::read_to_string(dir.join("expected.tsv")).unwrap();
+        let mut seen = 0;
+        for line in list.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
+            let cols: Vec<&str> = line.split('\t').collect();
+            let stream = std::fs::read(dir.join(cols[0])).unwrap();
+            let want: Vec<u64> = cols[3].split(',').map(|n| n.parse().unwrap()).collect();
+            let outs = walk048(&stream).unwrap_or_else(|why| panic!("{}: refused: {why}", cols[0]));
+            assert_eq!(outs, want, "{}", cols[0]);
+            assert_eq!(outs.iter().sum::<u64>(), cols[1].parse::<u64>().unwrap(), "{}", cols[0]);
+            seen += 1;
+        }
+        assert_eq!(seen, 3);
+    }
+
+    #[test]
+    fn pref_records_by_hand() {
+        let head = b"PCF\x00\x04\x08\x00stdin\x00".to_vec();
+        let with = |rec: Vec<u8>| [head.clone(), rec].concat();
+        // ZIP whose zlib parameters rebuild it (no reconstruction data): its parameter byte, a
+        // 2-byte header, 10 bytes rebuilt from 5.
+        let zip = [vec![1 | (9 << 2), 1, 0x7F], vl(2), b"hd".to_vec(), vl(10), vl(5), b"12345".to_vec()].concat();
+        assert_eq!(walk048(&with(zip)), Ok(vec![4 + 2 + 10]));
+        // The same through preflate's reconstruction data, and nested (recursion).
+        let zip = [vec![1 | 2, 1], vl(2), b"hd".to_vec(), vl(3), b"rec".to_vec(), vl(300), vl(200), vec![b'u'; 200]].concat();
+        assert_eq!(walk048(&with(zip)), Ok(vec![4 + 2 + 300]));
+        let nested = [vec![0], vl(4), b"wxyz".to_vec()].concat();
+        let zip = [vec![1 | 2 | 128, 1], vl(2), b"hd".to_vec(), vl(0), vl(50), vl(4), vl(nested.len() as u64), nested].concat();
+        assert_eq!(walk048(&with(zip)), Ok(vec![4 + 2 + 50]));
+        // A multi-IDAT PNG whose stream runs past two chunk ends: 24 bytes of chunk headers.
+        let png = [vec![1 | 2, 4], vl(2), b"xx".to_vec(), vl(2), vl(10 + 2), vec![0; 4], vl(10), vec![0; 4], vl(10), vl(0), vl(25), vl(7), vec![b'p'; 7]].concat();
+        assert_eq!(walk048_sum(&with(png)), 4 + 2 + 25 + 24);
+        // A PDF image, 24 bits and 3 pixels wide: 9 bytes a line padded with 3, 2 lines.
+        let mut bmp = vec![0u8; 54];
+        bmp[18..22].copy_from_slice(&3u32.to_le_bytes());
+        let pdf = [vec![2 | (2 << 6), 0], vl(1), b" ".to_vec(), vl(0), vl(40), vl(18), bmp, vec![b'i'; 18 + 2 * 3]].concat();
+        assert_eq!(walk048_sum(&with(pdf)), 12 + 1 + 40);
+        // Base64 with lines of one length and a shorter last one.
+        let b64 = [vec![1 | (1 << 2), 8], vl(3), b"Con".to_vec(), vl(3), vec![76, 20], vl(9), vl(120), vec![b'b'; 9]].concat();
+        assert_eq!(walk048_sum(&with(b64)), 3 + 120);
+        // A raw run.
+        assert_eq!(walk048_sum(&with([vec![0], vl(300), vec![b'r'; 300]].concat())), 300);
+        // Not taken apart: an end marker, another type, penalty bytes that seek back in the
+        // output (GIF, bZip2), a PDF image mode 3, a PNG past its chunks, a record cut short.
+        for (bad, why) in [
+            (vec![0u8, 0], "an end marker"),
+            (vec![1u8, 77], "record type 77"),
+            ([vec![1u8 | 2, 5], vl(0), vl(1), vl(1)].concat(), "GIF"),
+            (vec![1u8 | 2, 9, 9], "bZip2"),
+            (vec![2u8 | (3 << 6), 0], "image mode 3"),
+            ([vec![1u8 | 2, 4], vl(0), vl(0), vl(2), vl(0), vl(10), vl(1)].concat(), "past its chunks"),
+            ([vec![1u8 | 2, 1], vl(5), b"ab".to_vec()].concat(), "ends inside"),
+        ] {
+            let got = walk048(&with(bad.clone()));
+            assert!(got.as_ref().is_err_and(|e| e.contains(why)), "{bad:?}: {got:?}");
+        }
+        // The 0.4.3 reader takes no 0.4.8 stream, nor the 0.4.8 one a 0.4.3 or compressed one.
+        assert!(matches!(probe(Box::new(io::Cursor::new(head.clone())), Version::V043).unwrap(), Plan::Single { .. }));
+        assert!(matches!(probe(Box::new(io::Cursor::new(b"PCF\x00\x04\x03\x00x\x00".to_vec())), Version::V048).unwrap(), Plan::Single { .. }));
+        assert!(matches!(probe(Box::new(io::Cursor::new(b"PCF\x00\x04\x08\x02x\x00".to_vec())), Version::V048).unwrap(), Plan::Single { .. }));
+    }
+
+    /// The real pref precomp.exe: PREF_TEST=<pcf>|<original>|<precomp.exe>. Restores the stream
+    /// in parts, each through `precomp.exe -ostdout -r stdin` as the repacks run it (part 1's
+    /// process is made to fail, so the whole-stream command takes it), and compares.
+    #[test]
+    #[ignore]
+    fn real_pref_parts() {
+        let v = std::env::var("PREF_TEST").unwrap();
+        let [pcf, orig, exe]: [&str; 3] = v.split('|').collect::<Vec<_>>().try_into().unwrap();
+        let exe = PathBuf::from(exe);
+        let tmp = tempfile::tempdir().unwrap();
+        let input: Stream = Box::new(std::fs::File::open(pcf).unwrap());
+        let Plan::Split { header, rest } = probe(input, Version::V048).unwrap() else { panic!("not split") };
+        let pref = |exe: &Path, input: &Path, output: &Path, dir: &Path| -> std::io::Result<Child> {
+            std::process::Command::new(exe)
+                .args(["-ostdout", "-r", "stdin"])
+                .stdin(std::fs::File::open(input)?)
+                .stdout(std::fs::File::create(output)?)
+                .stderr(std::process::Stdio::null())
+                .current_dir(dir)
+                .spawn()
+        };
+        let exe2 = exe.clone();
+        let spawn: Spawn = Box::new(move |dir, pcf, out| {
+            let child = if dir.file_name().is_some_and(|n| n == "1") {
+                std::process::Command::new("cmd").args(["/c", "exit 0"]).spawn()?
+            } else {
+                pref(&exe2, pcf, out, dir)?
+            };
+            Ok(Arc::new(Mutex::new(child)))
+        });
+        let (single_dir, exe3) = (tmp.path().join("single"), exe.clone());
+        std::fs::create_dir(&single_dir).unwrap();
+        let single: Single = Box::new(move |mut s: Stream| {
+            let d = single_dir.join(crate::stage::unique().to_string());
+            std::fs::create_dir(&d)?;
+            io::copy(&mut s, &mut std::fs::File::create(d.join("in.pcf"))?)?;
+            assert!(pref(&exe3, &d.join("in.pcf"), &d.join("out.bin"), &d)?.wait()?.success());
+            Ok(Box::new(std::fs::File::open(d.join("out.bin"))?) as Stream)
+        });
+        let threads = |label: String, f: Box<dyn FnOnce() -> Result<()> + Send>| {
+            std::thread::Builder::new().name(label).spawn(move || f().unwrap()).unwrap();
+        };
+        // Small parts, so there are several, and raw records of their own.
+        let sizes = Sizes { part: 16 << 10, raw_alone: 4 << 10 };
+        let mut out = run(Version::V048, header, rest, 3, sizes, tmp.path(), spawn, single, Arc::new(AtomicBool::new(false)), threads, "pref").unwrap();
         let mut got = Vec::new();
         out.read_to_end(&mut got).unwrap();
         let want = std::fs::read(orig).unwrap();
