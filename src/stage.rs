@@ -752,15 +752,30 @@ pub fn set_tee_dir(dir: PathBuf) {
     let _ = TEE_DIR.set(dir);
 }
 
-/// ARC_UNPACK_TEE_DIR or ARC_UNPACK_TEE_XTOOL from the environment, only in a development
-/// build: one that carries no helpers (`carries_helpers`, `helpers::embedded`). A release build
-/// runs as administrator with the user's environment, which any program of the user's can set
+/// Where `tee_stage` saves a stage's input.
+#[derive(Debug, PartialEq)]
+enum TeeTo {
+    /// A file of its own in this folder.
+    Folder(PathBuf),
+    /// This file (xtool's input).
+    File(PathBuf),
+}
+
+/// Where a stage's input is saved, if anywhere: in the folder `--tee-dir` names (`dir_flag`),
+/// else, only in a development build, ARC_UNPACK_TEE_DIR's folder or, for xtool (`is_xtool`),
+/// ARC_UNPACK_TEE_XTOOL's file, as `env` looks them up. A development build is one that
+/// carries no helpers (`carries_helpers`, `helpers::embedded`). A release build runs as
+/// administrator with the user's environment, which any program of the user's can set
 /// (HKCU\Environment): ARC_UNPACK_TEE_XTOOL=C:\Windows\System32\drivers\<a driver>.sys there,
 /// set once, would have the next install with an xtool stage overwrite that file with the
-/// stage's input, ARC_UNPACK_TEE_DIR=C:\Windows fill the system drive. It takes `--tee-dir`
-/// from its command line instead.
-fn tee_var(name: &str, carries_helpers: bool) -> Option<std::ffi::OsString> {
-    if carries_helpers { None } else { std::env::var_os(name) }
+/// stage's input, ARC_UNPACK_TEE_DIR=C:\Windows fill the system drive. It takes only `--tee-dir`
+/// from its command line.
+fn tee_target(dir_flag: Option<&Path>, env: impl Fn(&'static str) -> Option<std::ffi::OsString>, carries_helpers: bool, is_xtool: bool) -> Option<TeeTo> {
+    let var = |name: &'static str| if carries_helpers { None } else { env(name) };
+    if let Some(dir) = dir_flag.map(Path::to_path_buf).or_else(|| var("ARC_UNPACK_TEE_DIR").map(PathBuf::from)) {
+        return Some(TeeTo::Folder(dir));
+    }
+    var("ARC_UNPACK_TEE_XTOOL").filter(|_| is_xtool).map(|file| TeeTo::File(PathBuf::from(file)))
 }
 
 /// Benchmarking aids: a copy of a codec's input, so the codec can be replayed alone.
@@ -783,18 +798,16 @@ fn tee_if_requested(spec: &ExtSpec, input: Stream) -> Result<Stream> {
 /// `tee_if_requested` for any stage, by its label, rank and the decoded size it is told (only
 /// an LZMA is); true when it saves a copy.
 fn tee_stage(label: &str, rank: usize, is_xtool: bool, size: Option<u64>, input: Stream) -> Result<(Stream, bool)> {
-    let carries_helpers = crate::helpers::embedded();
-    let dir = TEE_DIR.get().cloned().or_else(|| tee_var("ARC_UNPACK_TEE_DIR", carries_helpers).map(PathBuf::from));
-    let path = match (dir, tee_var("ARC_UNPACK_TEE_XTOOL", carries_helpers)) {
+    let path = match tee_target(TEE_DIR.get().map(PathBuf::as_path), std::env::var_os, crate::helpers::embedded(), is_xtool) {
         // `ARC_UNPACK_TEE_ONLY=<text>`: only stages whose label contains it.
-        (Some(_), _) if std::env::var("ARC_UNPACK_TEE_ONLY").is_ok_and(|only| !label.contains(only.as_str())) => return Ok((input, false)),
-        (Some(dir), _) => {
+        Some(TeeTo::Folder(_)) if std::env::var("ARC_UNPACK_TEE_ONLY").is_ok_and(|only| !label.contains(only.as_str())) => return Ok((input, false)),
+        Some(TeeTo::Folder(dir)) => {
             let name: String = label.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
             let size = size.map(|s| format!("-size{s}")).unwrap_or_default();
             dir.join(format!("{}-{}-{}-{}{size}.in", rank, name, std::process::id(), unique()))
         }
-        (None, Some(path)) if is_xtool => PathBuf::from(path),
-        _ => return Ok((input, false)),
+        Some(TeeTo::File(path)) => path,
+        None => return Ok((input, false)),
     };
     let file = std::fs::File::create(&path).with_context(|| format!("create {}", path.display()))?;
     Ok((Box::new(Tee { inner: input, copy: io::BufWriter::with_capacity(IO_BUF, file) }), true))
@@ -1244,12 +1257,30 @@ mod tests {
     use super::*;
 
     /// A build that carries its helpers (a release, run as administrator) takes no file or folder
-    /// to write codec inputs to from the environment; a development build does.
+    /// to write codec inputs to from the environment, only from --tee-dir; a development build
+    /// takes both.
     #[test]
     fn only_development_builds_tee_where_the_environment_says() {
-        // (PATH is set in every test run; the TEE variables are looked up the same way.)
-        assert_eq!(tee_var("PATH", true), None);
-        assert_eq!(tee_var("PATH", false), std::env::var_os("PATH"));
+        use std::ffi::OsString;
+        // As a program of the user's could set them.
+        let set = |name: &str| match name {
+            "ARC_UNPACK_TEE_DIR" => Some(OsString::from(r"C:\Windows")),
+            "ARC_UNPACK_TEE_XTOOL" => Some(OsString::from(r"C:\Windows\System32\drivers\x.sys")),
+            _ => None,
+        };
+        let xtool_only = |name: &str| set(name).filter(|_| name == "ARC_UNPACK_TEE_XTOOL");
+        let flag = Path::new(r"D:\tee");
+        let (folder, file) = (|p: &str| Some(TeeTo::Folder(PathBuf::from(p))), Some(TeeTo::File(PathBuf::from(r"C:\Windows\System32\drivers\x.sys"))));
+        for is_xtool in [false, true] {
+            assert_eq!(tee_target(None, set, true, is_xtool), None);
+            assert_eq!(tee_target(None, xtool_only, true, is_xtool), None);
+            assert_eq!(tee_target(Some(flag), set, true, is_xtool), folder(r"D:\tee"));
+            assert_eq!(tee_target(Some(flag), set, false, is_xtool), folder(r"D:\tee"));
+            assert_eq!(tee_target(None, set, false, is_xtool), folder(r"C:\Windows"));
+        }
+        assert_eq!(tee_target(None, xtool_only, false, true), file);
+        assert_eq!(tee_target(None, xtool_only, false, false), None);
+        assert_eq!(tee_target(None, |_| None, false, true), None);
     }
 
     /// A reader that hands out at most 3 bytes per read, as a pipe may.
