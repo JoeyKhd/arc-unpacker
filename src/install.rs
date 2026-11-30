@@ -1540,7 +1540,12 @@ fn standin_env(cmd: &mut std::process::Command, map: Option<&Path>, cli: Option<
 /// elsewhere: an arc-unpack.exe next to the window in Downloads came from somewhere else, and,
 /// planted once, would run as administrator on every later install.
 fn cli_exe() -> Option<PathBuf> {
-    let me = std::env::current_exe().ok()?;
+    cli_exe_for(std::env::current_exe().ok()?)
+}
+
+/// `cli_exe` for the program `me`: itself when it is arc-unpack.exe or the window (the
+/// programs that take the stand-in's command line), else none; never a file next to it.
+fn cli_exe_for(me: PathBuf) -> Option<PathBuf> {
     let name = me.file_name()?.to_string_lossy().to_ascii_lowercase();
     ["arc-unpack.exe", "arc-unpack-gui.exe"].contains(&name.as_str()).then_some(me)
 }
@@ -4629,6 +4634,28 @@ mod tests {
         assert_eq!(envs(None, Some(cli.clone())), (None, None));
         assert_eq!(envs(Some(map), None), (Some(map.display().to_string()), None));
         assert_eq!(envs(Some(map), Some(cli.clone())), (Some(map.display().to_string()), Some(cli.display().to_string())));
+    }
+
+    /// The stand-ins' arc-unpack is the program the install runs in, and only arc-unpack.exe or
+    /// the window: never an arc-unpack.exe next to the window (as one planted in Downloads), and
+    /// none for a program by another name, also a renamed copy of the window.
+    #[test]
+    fn standins_run_only_the_program_the_install_runs_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, b"MZ").unwrap();
+            p
+        };
+        // The window, with an arc-unpack.exe and a renamed window next to it.
+        let (gui, beside, renamed) = (file("arc-unpack-gui.exe"), file("arc-unpack.exe"), file("arc-unpack-gui (1).exe"));
+        assert_eq!(cli_exe_for(gui.clone()), Some(gui), "the window gives itself, never the arc-unpack.exe beside it");
+        let upper = dir.path().join("ARC-UNPACK-GUI.EXE");
+        assert_eq!(cli_exe_for(upper.clone()), Some(upper));
+        // arc-unpack.exe itself, when the install runs in it.
+        assert_eq!(cli_exe_for(beside.clone()), Some(beside));
+        assert_eq!(cli_exe_for(renamed), None);
+        assert_eq!(cli_exe_for(dir.path().join("x.exe")), None);
     }
 
     /// With /D, cmd runs the steps' lines as before, quotes and all (`cmd /?`: the line after
