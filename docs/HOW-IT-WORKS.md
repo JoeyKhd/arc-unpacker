@@ -16,6 +16,7 @@ arc-unpack includes a small Pascal Script interpreter ([`src/pascal.rs`](../src/
   - FreeArc 0.67's console unarc, and FreeArc's UnarcDllExample (Batman: Arkham Asylum's fgpack.exe). arc-unpack's own engine does the extraction.
   - FitGirl's `run.exe`. When its lines touch separate files, it runs one line per CPU, largest inputs first.
   - hpatchz folder patches, which then skip re-reading unchanged files.
+  - hpatchz 2.5.3 file patches (x5) with an uncompressed diff, done by HDiffPatch 2.5.3's own patcher built in ([`src/hpatch.rs`](../src/hpatch.rs)). The new file is hashed (MD5) while it is written, so the file check at the end doesn't read it back, as long as it is still that file (same file ID, size and last-write time; a move keeps the ID) and no step or file operation of the script since may have changed it.
 
   `ARC_UNPACK_TOOL_VERIFY=1` runs the original as well and compares the outputs; `ARC_UNPACK_NO_TOOL_STANDINS=1` turns the stand-ins off.
 - **RAR archives** some older repacks rebuild and then unpack (ISDone's `ISRarExtract`) go through the installer's own `Unrar.dll`, in a 32-bit helper like `unarc.dll`.
