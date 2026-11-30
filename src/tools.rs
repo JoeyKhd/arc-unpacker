@@ -1,5 +1,5 @@
 //! Faster stand-ins for repack tools whose exact behaviour we know from reverse engineering
-//! them, recognised by their SHA-256 (FitGirl ships the same tool under different names: her
+//! them, recognised by their SHA-256 (FitGirl ships the same tool under different names: the
 //! XOR tool is xx.exe in one repack and x.exe in another).
 //!
 //! Before the install script runs a program, arc-unpack replaces each known tool in its own

@@ -10,11 +10,11 @@ arc-unpack includes a small Pascal Script interpreter ([`src/pascal.rs`](../src/
 - **The repack's own tools** (`ISExec`, `Exec`) run exactly as the script says, in the same order, without windows. A tool the script starts without waiting (`Exec` with `ewNoWait`) starts at its step and runs alongside the steps after it. Such tools wait for a file the next archive contains and then work on the files unpacked before it (FreeArc writes one file at a time, in the archive's order). So while one runs, an archive is unpacked into a staging folder, and each file moves into the game folder once it and every file before it are complete. That holds for archives FreeArc's own unarc.dll unpacks too: a file is complete once unarc names the next one.
 - **Faster stand-ins for tools we know exactly** ([`src/tools.rs`](../src/tools.rs)). Some repack tools were reverse-engineered well enough to do their work exactly; they are recognised by their SHA-256, whatever the repack calls them. Before each program the script runs, arc-unpack puts `arc-unpack-tool.exe` in such a tool's place in its own temporary folder and moves the original aside. The stand-in does the work for the command lines it understands and runs the original for anything else. So far:
   - FitGirl's XOR tool (Luigi Auriemma's Xor 0.2), in large buffers.
-  - Her LZ4 1.9.4 tool at `-12`. Its independent 4 MB blocks are compressed on all cores with the same LZ4 1.9.4 library calls.
+  - FitGirl's LZ4 1.9.4 tool at `-12`. Its independent 4 MB blocks are compressed on all cores with the same LZ4 1.9.4 library calls.
   - The x2n patcher, on memory-mapped files.
   - Cricket 19's fgpack and Far Cry 3's delzo. Copies of the original work on independent pieces of the input at once, and the pieces are joined.
   - FreeArc 0.67's console unarc, and FreeArc's UnarcDllExample (Batman: Arkham Asylum's fgpack.exe). arc-unpack's own engine does the extraction.
-  - Her `run.exe`. When its lines touch separate files, it runs one line per CPU, largest inputs first.
+  - FitGirl's `run.exe`. When its lines touch separate files, it runs one line per CPU, largest inputs first.
   - hpatchz folder patches, which then skip re-reading unchanged files.
 
   `ARC_UNPACK_TOOL_VERIFY=1` runs the original as well and compares the outputs; `ARC_UNPACK_NO_TOOL_STANDINS=1` turns the stand-ins off.

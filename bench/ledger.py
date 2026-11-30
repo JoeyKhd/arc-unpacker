@@ -260,7 +260,7 @@ POPULAR = HERE / "popular.json"
 
 
 def pending_rows(rows, measured_names):
-    """Rows for FitGirl's most popular repacks (bench/popular.json, in her order; adult, Switch and
+    """Rows for FitGirl's most popular repacks (bench/popular.json, in FitGirl's order; adult, Switch and
     hypervisor ones left out) that aren't in the table yet: a dash until measured, "failed" if
     arc-unpack couldn't install it."""
     if not POPULAR.exists():

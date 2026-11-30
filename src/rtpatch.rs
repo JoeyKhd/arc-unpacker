@@ -26,7 +26,7 @@ const APPLIER: (u64, &str) = (50016, "6484a5f0d82087f4c31218fc7e96c09abef6ff38cf
 /// SHA-256. Windows loads a DLL from the program's own folder first.
 const PATCH_DLL: (&str, u64, &str) = ("patchw32.dll", 231776, "dbe7658ba0124513cd0aca39fd9954dc29e3502f288a32e49d5fa6a97420f7f0");
 
-/// The OEM code page FitGirl's patches name their files in: the Russian Windows she builds on.
+/// The OEM code page FitGirl's patches name their files in: the Russian Windows they are built on.
 pub const PATCH_CODE_PAGE: u32 = 866;
 
 /// Game files RTPatch steps couldn't find on this PC, as they were just before the step: the MD5

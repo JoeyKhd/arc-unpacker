@@ -265,7 +265,7 @@ header = false
         path
     }
 
-    /// An archive with FitGirl's CRC-32 (the checksum of her modified unarc.dll) throughout.
+    /// An archive with FitGirl's CRC-32 (the checksum of FitGirl's modified unarc.dll) throughout.
     fn write_fitgirl_archive(&self, name: &str, blocks: Vec<B>) -> PathBuf {
         let path = self.p(name);
         std::fs::write(&path, build_with(blocks, arc_unpack::fgcrc::hash, false)).unwrap();
