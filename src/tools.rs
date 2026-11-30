@@ -38,6 +38,10 @@
 //!   default it reads every unchanged file in full only to checksum it before keeping it. The
 //!   original runs with `-C-new` added, which skips that read; the patched files are the same
 //!   (the bytes come from the diff). Source: HDiffPatch, dir_patch / new_dir_output.c.
+//! - HDiffPatch's hpatchz 2.5.3 (x5.exe, both builds), patching one file: `x5 -s-<size> <old>
+//!   <diff> <new>` with an uncompressed diff (Beast of Reincarnation's .ucas files). Here: the same
+//!   patch.c built in, the new file hashed (MD5) while it is written, so the install's file check
+//!   needn't read it back (src/hpatch.rs). A compressed diff, or anything else, is x5.exe's.
 //! - delzo (Far Cry 3's Dunia recompressor): `delzo r -t16 X.fgu X.dat X.fat` recompresses
 //!   independent chunks in batches with a full wait after each. Here: the .fgu is cut into chunk
 //!   ranges, each restored by a copy of the original at once, the .dat pieces joined in order (see
@@ -59,6 +63,7 @@ pub enum Role {
     RunExe,
     X5nDirPatch,
     DelzoRestore,
+    X5File,
 }
 
 impl Role {
@@ -73,6 +78,7 @@ impl Role {
             Role::RunExe => "fitgirl-run",
             Role::X5nDirPatch => "hpatchz-4.8.0",
             Role::DelzoRestore => "delzo-0.0.4",
+            Role::X5File => "hpatchz-2.5.3",
         }
     }
 
@@ -80,7 +86,7 @@ impl Role {
     /// may run beside each other (install.rs `step_touches`). Not FreeArc's unarc (it writes an
     /// archive's files), run.exe (it runs a whole list) or x5n (it patches a folder).
     pub fn touches_only_named_files(self) -> bool {
-        matches!(self, Role::Xor | Role::Lz4Cli194 | Role::X2n | Role::FgpackSegLzma | Role::DelzoRestore)
+        matches!(self, Role::Xor | Role::Lz4Cli194 | Role::X2n | Role::FgpackSegLzma | Role::DelzoRestore | Role::X5File)
     }
 
     /// Leading command-line words that are a mode, not a file (delzo's `r`, Cricket fgpack's `e`).
@@ -93,6 +99,8 @@ impl Role {
     pub fn memory(self) -> Memory {
         match self {
             Role::Xor | Role::Lz4Cli194 | Role::X2n => Memory::Files,
+            // Its -s cache (the same patch.c, its cache sized as hpatchz sizes it).
+            Role::X5File => Memory::Hpatchz,
             _ => Memory::Unknown,
         }
     }
@@ -120,6 +128,8 @@ const KNOWN: &[(u64, &str, Role)] = &[
     (81920, "3243562d5d0685b57bc237b24f254d1d18d6abcb1f8ddac2698c2d9208c76247", Role::RunExe),
     (436736, "234168f765294a5db867163e639c9288f04f976976bdf80da29fbba9eae39917", Role::X5nDirPatch),
     (98816, "aa511243239695e06dc959a6f8c5fe002d1101400b751125b98ba120c560f765", Role::DelzoRestore),
+    (159232, "342b579afeff5651e9c0c57a6d2e785f119655f170d106dd01dfb97162efe385", Role::X5File),
+    (145408, "0eb2633f7414b79a39cc93bd9f36fa286a17905492235fe72a882d916b3fa30d", Role::X5File),
 ];
 
 /// Repack tools that touch only the files named on their command line: no fixed-name temp

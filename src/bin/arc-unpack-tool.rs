@@ -37,6 +37,9 @@ fn run() -> i32 {
         return run_verified(&entry, &map, &job);
     }
     let started = Instant::now();
+    if job.role == Role::X5File {
+        return x5_file(&entry, &map, &job, started);
+    }
     if job.role == Role::X5nDirPatch {
         // The original does the patch, without re-reading unchanged files; its exit code is ours.
         return match std::process::Command::new(&job.original).args(&job.args).status() {
@@ -131,6 +134,10 @@ impl Job {
             Role::FgpackSegLzma => tools::fgpack_parallel(&self.input, &self.output, &self.original, threads),
             Role::FreeArcUnarc | Role::UnarcDllExample => tools::freearc_extract(&self.input, &self.output, &self.original),
             Role::X5nDirPatch => anyhow::bail!("run by run() itself"),
+            Role::X5File => {
+                let cache = usize::from_le_bytes(self.key.as_slice().try_into().unwrap_or_default());
+                arc_unpack::hpatch::patch_file(self.extra.as_deref().unwrap_or(Path::new("")), &self.input, &self.output, cache).map(|p| format!("{} bytes", p.size))
+            }
             Role::DelzoRestore => {
                 let fat = self.extra.as_deref().unwrap_or(Path::new(""));
                 tools::delzo_parallel(&self.input, &self.output, fat, &self.original, threads)
@@ -308,6 +315,34 @@ fn understood(role: Role, args: &[OsString], map: &Path) -> Option<Job> {
         // (Not in place: when ours fails, the original's -o+ rewrites every file.)
         return Some(Job { role, input: archive, output: out, key: Vec::new(), output_arg: usize::MAX, in_place: false, extra: None, original: PathBuf::new(), args: Vec::new(), note: String::new() });
     }
+    if role == Role::X5File {
+        // hpatchz [-s-<size> | -s] <old> <diff> <new>: old and diff there, new not yet, three
+        // different files (x5.exe would write over old if new named it).
+        let (options, paths): (Vec<&str>, Vec<(usize, &str)>) = {
+            let (o, p): (Vec<_>, Vec<_>) = s.iter().copied().enumerate().partition(|(_, a)| a.starts_with('-'));
+            (o.into_iter().map(|(_, a)| a).collect(), p)
+        };
+        let cache = arc_unpack::hpatch::x5_cache(&options)?;
+        let [(_, old), (_, diff), (new_arg, new)] = paths[..] else { return None };
+        let abs: Vec<PathBuf> = [old, diff, new].iter().filter_map(|p| std::path::absolute(p).ok()).collect();
+        let distinct = abs.len() == 3 && abs[0] != abs[1] && abs[1] != abs[2] && abs[0] != abs[2];
+        let parent_ok = Path::new(new).parent().is_none_or(|d| d.as_os_str().is_empty() || d.is_dir());
+        if !distinct || !Path::new(old).is_file() || !Path::new(diff).is_file() || Path::new(new).exists() || !parent_ok {
+            return None;
+        }
+        return Some(Job {
+            role,
+            input: PathBuf::from(diff),
+            output: PathBuf::from(new),
+            key: cache.to_le_bytes().to_vec(),
+            output_arg: new_arg,
+            in_place: false,
+            extra: Some(PathBuf::from(old)),
+            original: PathBuf::new(),
+            args: Vec::new(),
+            note: String::new(),
+        });
+    }
     if let (Role::X2n, [t, d, m]) = (role, s.as_slice()) {
         // x2n <target> <data> <map>: all three exist, three different files.
         let paths: Vec<PathBuf> = [t, d, m].iter().map(PathBuf::from).collect();
@@ -334,6 +369,36 @@ fn understood(role: Role, args: &[OsString], map: &Path) -> Option<Job> {
         return None;
     }
     Some(Job { role, input, output, key, output_arg, in_place: false, extra: None, original: PathBuf::new(), args: Vec::new(), note: String::new() })
+}
+
+/// x5 (hpatchz 2.5.3) on one file: patched here with its MD5 taken on the way, which goes to
+/// `<list>.md5` with what tells the file apart (src/hpatch.rs), for the install's file check. A
+/// diff not done here is x5.exe's before anything is written; a failure after it removes what was
+/// written (the new file didn't exist) and runs x5.exe.
+fn x5_file(entry: &Entry, map: &Path, job: &Job, started: Instant) -> i32 {
+    let cache = usize::from_le_bytes(job.key.as_slice().try_into().unwrap_or_default());
+    let old = job.extra.as_deref().unwrap_or(Path::new(""));
+    match arc_unpack::hpatch::patch_file(old, &job.input, &job.output, cache) {
+        Ok(p) => {
+            log(map, "log", &format!("{} native {:.1} s {} ({} bytes)", entry.role.name(), started.elapsed().as_secs_f64(), job.output.display(), p.size));
+            // (No record without the file's identity: the check then reads it, as before.)
+            let path = std::path::absolute(&job.output).unwrap_or_else(|_| job.output.clone());
+            if let Some(id) = arc_unpack::hpatch::FileIdentity::of(&path) {
+                log(map, "md5", &arc_unpack::hpatch::Hashed { id, md5: p.md5, path }.line());
+            }
+            0
+        }
+        Err(e) => {
+            match e.downcast_ref::<tools::LeftToOriginal>() {
+                Some(why) => log(map, "log", &format!("{} left to the original ({why}): {}", entry.role.name(), job.output.display())),
+                None => {
+                    let _ = std::fs::remove_file(&job.output);
+                    log(map, "log", &format!("{} failed ({e:#}), running the original: {}", entry.role.name(), job.output.display()));
+                }
+            }
+            run_original(entry, None)
+        }
+    }
 }
 
 /// Runs the original tool with this command line (or with argument `replace.0` replaced).
