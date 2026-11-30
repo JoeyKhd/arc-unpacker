@@ -19,6 +19,9 @@ updates:
       # byte-identical check of the repacks that use them.
       - dependency-name: lz4-sys
       - dependency-name: sevenz-rust2
+      # A test-only reference, and its encoder reaches the tests through sevenz-rust2's own
+      # lzma-rust2, so it moves with the pinned sevenz-rust2 (0.26 alone doesn't compile: #4).
+      - dependency-name: lzma-rust2
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
