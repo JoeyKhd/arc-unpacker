@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 134,
+  "repacks": 135,
   "overall_speedup": 1.75,
   "best_speedup": 5.6,
-  "byte_identical": 134,
-  "own_installer_total_s": 52820.8,
-  "arc_unpacker_total_s": 30223.0
+  "byte_identical": 135,
+  "own_installer_total_s": 53651.7,
+  "arc_unpacker_total_s": 30606.2
  },
  "repacks": [
   {
@@ -533,6 +533,15 @@
    "arc_unpacker_s": 63.9,
    "speedup": 2.32,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "CONTROL Resonant",
+   "download_bytes": 70560743353,
+   "own_installer_s": 830.9,
+   "arc_unpacker_s": 383.2,
+   "speedup": 2.17,
+   "arc_unpacker_version": "1.0.12",
    "byte_identical": true
   },
   {
