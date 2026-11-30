@@ -1020,9 +1020,7 @@ fn run_scripted(
     let md5_checked = 0;
 
     // A fresh copy of the installer's temporary files per run: the script edits some of them.
-    let target_key = sha1_smol::Sha1::from(target.to_string_lossy().to_lowercase()).digest().to_string();
-    let run_dir = opts.cache_dir.join("run").join(&target_key[..12]);
-    let _ = std::fs::remove_dir_all(&run_dir);
+    let run_dir = fresh_run_dir(&opts.cache_dir, &target)?;
     let tmp = run_dir.join("tmp");
     ss::prepare_tmp(inno, &tmp).context("unpacking the installer's temporary files")?;
     // CLS.ini carries "{app}" placeholders (codecs' temp folders) the installer fills in.
@@ -1174,6 +1172,18 @@ fn run_scripted(
         added_parts: parts.only_optional,
         ..Default::default()
     })
+}
+
+/// The install's own folder for the installer's temporary files, `run\<key>` in the cache (by
+/// the game folder `target`), empty and made just now (`fresh_dir`). Its codecs and tools run
+/// as administrator, and its key is easy to tell (the SHA-1 of the game folder's path, which
+/// the game's Settings → Apps entry gives when it is reinstalled or parts are added): a DLL a
+/// program of the user's left there, made undeletable, would run beside them.
+fn fresh_run_dir(cache_dir: &Path, target: &Path) -> Result<PathBuf> {
+    let target_key = sha1_smol::Sha1::from(target.to_string_lossy().to_lowercase()).digest().to_string();
+    let run_dir = cache_dir.join("run").join(&target_key[..12]);
+    fresh_dir(cache_dir, &run_dir).context("the install's temporary folder")?;
+    Ok(run_dir)
 }
 
 /// Space the install needs (everything the needed archives hold; inner archives are extracted
@@ -4078,6 +4088,31 @@ mod tests {
         deletable(&planted);
         fresh_dir(root.path(), &root.path().join("setup")).unwrap();
         assert_eq!(std::fs::read_dir(root.path().join("setup")).unwrap().count(), 0);
+    }
+
+    /// Each scripted install starts from an empty temporary folder of its own: what an earlier
+    /// one (or a program of the user's) left is removed, and one that can't be is an error.
+    #[cfg(windows)]
+    #[test]
+    fn a_scripted_install_has_a_fresh_temporary_folder() {
+        let cache = tempfile::tempdir().unwrap();
+        let target = Path::new(r"C:\Games\Game");
+        let run = fresh_run_dir(cache.path(), target).unwrap();
+        assert!(run.starts_with(cache.path().join("run")));
+        let planted = run.join("tmp\\xtool\\evil.dll");
+        let plant = || {
+            std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+            std::fs::write(&planted, b"MZ planted").unwrap();
+        };
+        plant();
+        assert_eq!(fresh_run_dir(cache.path(), target).unwrap(), run);
+        assert_eq!(std::fs::read_dir(&run).unwrap().count(), 0);
+        plant();
+        undeletable(&planted);
+        let e = format!("{:#}", fresh_run_dir(cache.path(), target).unwrap_err());
+        assert!(e.contains("holds files arc-unpack can't delete"), "{e}");
+        assert!(planted.is_file());
+        deletable(&planted);
     }
 
     /// A link in arc-unpack's folders is never followed, to delete or write: `codecs\<key>`
