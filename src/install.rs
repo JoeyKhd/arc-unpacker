@@ -1463,6 +1463,34 @@ fn batch_touches(bat: &Path, dir: &Path, cfg_name: &str, tmp: &Path) -> bool {
     })
 }
 
+/// The program an Exec step of the script starts for `program`, and its command line. As Inno's
+/// Exec does, a batch file runs through cmd.exe: Windows' own, not the environment's ComSpec,
+/// which a program of the user's can set (see `sysdirs`).
+///
+/// Every cmd.exe starts with /D: without it, cmd first runs the AutoRun commands in
+/// HKCU\Software\Microsoft\Command Processor (`cmd /?`), which any program of the user's can
+/// write without administrator rights. Set once, AutoRun would run as administrator in nearly
+/// every install (the batch steps, and the script's `{cmd} /C` lines), also of a freshly
+/// downloaded arc-unpack. /D turns off AutoRun only, and cmd treats the rest of the line as before
+/// (its quotes too): what the step does is the same. The cmd.exe a repack's own programs or
+/// batch files start themselves are theirs.
+fn exec_line(program: &Path, args: &str) -> (PathBuf, String) {
+    if is_batch(program) {
+        return (crate::sysdirs::cmd(), format!("/D /C \"\"{}\"{args}\"", program.display()));
+    }
+    let args = args.trim_start();
+    // (`runnable` lets the script start no cmd.exe but Windows' own, by its {cmd} path; a
+    // repack's own program by that name is no cmd.exe to give /D.)
+    let line = if !crate::sysdirs::is_cmd(program) {
+        args.to_string()
+    } else if args.is_empty() {
+        "/D".to_string()
+    } else {
+        format!("/D {args}")
+    };
+    (program.to_path_buf(), line)
+}
+
 /// arc-unpack's command-line program: this one, or the one next to the GUI.
 fn cli_exe() -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?;
@@ -3428,17 +3456,9 @@ impl ScriptRunner<'_> {
     }
 
     fn spawn(&mut self, program: &Path, args: &str, dir: &Path) -> Result<std::process::Child> {
-        let mut cmd;
-        let is_batch = program.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
-        if is_batch {
-            // As Inno's Exec does: batch files run through cmd.exe (Windows' own, not the
-            // environment's ComSpec, which a program of the user's can set; see `sysdirs`).
-            cmd = std::process::Command::new(crate::sysdirs::cmd());
-            raw_arg(&mut cmd, &format!("/C \"\"{}\"{args}\"", program.display()));
-        } else {
-            cmd = std::process::Command::new(program);
-            raw_arg(&mut cmd, args.trim_start());
-        }
+        let (exe, line) = exec_line(program, args);
+        let mut cmd = std::process::Command::new(exe);
+        raw_arg(&mut cmd, &line);
         cmd.current_dir(dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if let Some((_, map, _)) = &self.standins {
             cmd.env(crate::tools::MAP_ENV, map);
@@ -4486,6 +4506,51 @@ mod tests {
         assert_eq!(step(cmd, r"/C C:\Run\tmp\x3.exe rimworld.x3 & del rimworld.x3"), None);
         assert_eq!(step(cmd, r"/C C:\Run\tmp\x5.exe a b c"), None);
         assert_eq!(step(Path::new(r"C:\Run\tmp\x5.exe"), " rimworld.x3"), None);
+    }
+
+    /// Every cmd.exe a step starts gets /D (no AutoRun commands from the user's registry), with
+    /// the rest of its line as before.
+    #[test]
+    fn steps_start_cmd_without_autorun() {
+        // The script's {cmd} as Inno spells it, as GetSystemDirectoryW does, and in capitals.
+        let inno = crate::sysdirs::windows().join("System32").join("cmd.exe");
+        for cmd in [inno.clone(), crate::sysdirs::cmd(), PathBuf::from(inno.to_string_lossy().to_uppercase())] {
+            assert_eq!(exec_line(&cmd, r#" /C "copy /b a+b c""#), (cmd.clone(), r#"/D /C "copy /b a+b c""#.to_string()));
+        }
+        assert_eq!(exec_line(&inno, "").1, "/D");
+        let bat = Path::new(r"C:\Run\tmp\a b\x y.bat");
+        assert_eq!(exec_line(bat, r#" one "two words""#), (crate::sysdirs::cmd(), r#"/D /C ""C:\Run\tmp\a b\x y.bat" one "two words"""#.to_string()));
+        // A repack's own program of that name isn't Windows' cmd.exe; other programs keep their line.
+        assert_eq!(exec_line(Path::new(r"C:\Run\tmp\cmd.exe"), " /C x").1, "/C x");
+        assert_eq!(exec_line(Path::new(r"C:\Run\tmp\x.exe"), " -d a b").1, "-d a b");
+    }
+
+    /// With /D, cmd runs the steps' lines as before, quotes and all (`cmd /?`: the line after
+    /// /C is read the same way whatever switches come before it).
+    #[cfg(windows)]
+    #[test]
+    fn cmd_lines_run_as_before_with_d() {
+        let dir = tempfile::tempdir().unwrap();
+        let ab = dir.path().join("a b");
+        std::fs::create_dir(&ab).unwrap();
+        let bat = ab.join("x y.bat");
+        std::fs::write(&bat, "@>\"%~dp0out.txt\" echo 1=%1 2=%2\r\n").unwrap();
+        std::fs::write(ab.join("t1.txt"), "hello").unwrap();
+        std::fs::write(ab.join("t2.txt"), " world").unwrap();
+        let run = |program: &Path, args: &str| {
+            let (exe, line) = exec_line(program, args);
+            let mut c = std::process::Command::new(exe);
+            raw_arg(&mut c, &line);
+            assert!(c.current_dir(&ab).status().unwrap().success(), "{line}");
+        };
+        run(&bat, r#" one "two words""#);
+        assert_eq!(std::fs::read_to_string(ab.join("out.txt")).unwrap().trim_end(), r#"1=one 2="two words""#);
+        let cmd = crate::sysdirs::windows().join("System32").join("cmd.exe");
+        run(&cmd, r#" /C "copy /b t1.txt+t2.txt t3.txt""#);
+        assert_eq!(std::fs::read_to_string(ab.join("t3.txt")).unwrap(), "hello world");
+        run(&cmd, r#" /C copy /b t1.txt+t2.txt t4.txt&&del t1.txt"#);
+        assert_eq!(std::fs::read_to_string(ab.join("t4.txt")).unwrap(), "hello world");
+        assert!(!ab.join("t1.txt").exists());
     }
 
     #[test]

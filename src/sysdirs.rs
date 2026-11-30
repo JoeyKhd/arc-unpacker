@@ -11,7 +11,7 @@
 //! verified arc-unpack. Inno Setup expands {cmd} the same way, "the COMSPEC environment
 //! variable is not used" (its help, Constants).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// System32 (GetSystemDirectoryW).
 pub fn system32() -> PathBuf {
@@ -44,6 +44,14 @@ pub fn windows() -> PathBuf {
 /// cmd.exe.
 pub fn cmd() -> PathBuf {
     system32().join("cmd.exe")
+}
+
+/// Whether `path` is Windows' cmd.exe, as `cmd` gives it or as Inno's {cmd} spells it
+/// (`{win}\System32\cmd.exe`), in any case.
+pub fn is_cmd(path: &Path) -> bool {
+    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+    let p = lower(path);
+    p == lower(&cmd()) || p == lower(&windows().join("System32").join("cmd.exe"))
 }
 
 /// Windows PowerShell.

@@ -266,7 +266,9 @@ mod win {
             step.push_str(&format!(" & del /f /q \"{}\" 2>nul", t.display()));
             done.push_str(&format!(" if not exist \"{}\"", t.display()));
         }
-        let line = format!("/C \"for /l %i in (1,1,30) do @({step} & {done} exit)\"");
+        // /D: without the AutoRun commands in HKCU\Software\Microsoft\Command Processor, which
+        // any program of the user's can write and this cmd would run as administrator first.
+        let line = format!("/D /C \"for /l %i in (1,1,30) do @({step} & {done} exit)\"");
         let _ = std::process::Command::new(arc_unpack::sysdirs::cmd()).raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW).spawn();
     }
 
