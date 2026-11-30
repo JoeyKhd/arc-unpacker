@@ -147,6 +147,14 @@ const KNOWN: &[(u64, &str, Role)] = &[
 ///   SetFilePointer, SetEndOfFile, CloseHandle and GetLastError (no temp names, no named
 ///   objects). Run alone, each x2 step waited for the fsb step before it (SILENT HILL: 2.5-6.7 s
 ///   each, 44 s in all), so the fsb steps ran one after another.
+/// - ealayer3 0.7 (Ben Moench, BSD-3; The Sims 3 ships it as cls-precomp.dll, a 32-bit exe of
+///   312,320 B): `cls-precomp.dll -E X.sns -o X.sns_`. Reverse-engineered: main (FUN_00408080)
+///   runs only the encoder in -E mode (FUN_004070d0), which opens each -E input read-only
+///   (ifstream, in|binary) and the -o file (ofstream), and names a file itself only when there
+///   is no -o (`<input>.ealayer3`, FUN_00406320). Its file imports are CreateFileA/W, ReadFile,
+///   WriteFile, SetFilePointer and SetEndOfFile; no temp names, no named objects (it loads
+///   libmpg123.dll from its folder, which no step changes). Run alone, Sims 3's 45 such steps
+///   took 134 s one after another (the longest 30 s).
 /// - Not RTPatch's x3.exe (Unravel Two): the files it patches are named only inside its patch
 ///   file, and a target another step holds open becomes a reboot-pending rename (MoveFileEx
 ///   DELAY_UNTIL_REBOOT) with the new file missing. (Its CPU pinning is only the MSVC CRT's FDIV
@@ -172,6 +180,7 @@ const OVERLAP_SAFE: &[(u64, &str, usize, Memory)] = &[
     (331264, "d1f00ff506d77a3f219c497e444306f7949c0a9b9e029f15bb862aa521fd26f8", 0, Memory::Files),
     (1153277, "98d7c11a27dc7b0da976d5b01374e0359d92b2d3b5439c5d26bad70ec618d811", 0, Memory::Files),
     (7680, "985f5ff185749eba4cf6d0ddf3458762667266be3838a10c4c1dfbb9ce91d8ea", 0, Memory::Files),
+    (312320, "3994531d15e8c4632a97188c2d075c0ae13447239bbc3cba1b73094bd9bc7feb", 0, Memory::Files),
     (24576, "eb9a914ff781bc2f088e70d1b99faca73d98a96325a4a154cf52b3b52a4f860a", 0, Memory::Files),
     (97280, "5c7ecad4da5b60aca44594b29e8b6529dec2489d5e05e1a5f59af345b9b43045", 1, Memory::Lzma),
     (108544, "a95222984f60e3f5bea4099cab85868946523391b0e50d7f6dcc5e866d0b0dbd", 1, Memory::Lzma),
@@ -196,7 +205,7 @@ pub enum Memory {
     /// LzmaAlone 15.12 and 19.00: `e` about 11.5 times its dictionary (`-d{N}`, "[12, 30] :
     /// default = 24 (16 MiB)", its help); `d` takes the dictionary its file's header names.
     Lzma,
-    /// No memory option (raw2hif, fsb, x2, FS22's fgpack, the xor, lz4 and x2n stand-ins): it may
+    /// No memory option (raw2hif, fsb, x2, ealayer3, FS22's fgpack, the xor, lz4 and x2n stand-ins): it may
     /// hold the files it is given whole, and its output as big again.
     Files,
     /// Not told by its command line.

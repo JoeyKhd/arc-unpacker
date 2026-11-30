@@ -5120,7 +5120,7 @@ mod tests {
             r"c:\run\tmp\nz.exe" => Some(ToolKind::Named(1, Memory::Files)),
             r"c:\run\tmp\x.exe" | r"c:\users\john smith\run\tmp\x.exe" => Some(ToolKind::Named(0, Memory::Xdelta3)),
             r"c:\run\tmp\x5.exe" => Some(ToolKind::Named(0, Memory::Hpatchz)),
-            r"c:\run\tmp\x2.exe" | r"c:\run\tmp\fsb.exe" => Some(ToolKind::Named(0, Memory::Files)),
+            r"c:\run\tmp\x2.exe" | r"c:\run\tmp\fsb.exe" | r"c:\run\tmp\cls-precomp.dll" => Some(ToolKind::Named(0, Memory::Files)),
             r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
             _ => None,
         }
@@ -5788,6 +5788,30 @@ mod tests {
         assert_eq!(fsb_01.conflict(&fsb_02), None);
         assert_eq!(x2_01.conflict(&fsb_01).as_deref(), Some(r"c:\ab\2-a\01.fgpack"));
         assert_eq!(x2_02.conflict(&fsb_02).as_deref(), Some(r"c:\ab\2-a\02.fgpack"));
+    }
+
+    #[test]
+    fn sims3_ealayer3_steps_run_beside_the_next_files() {
+        // The Sims 3's steps 36-39: ealayer3 (cls-precomp.dll) encodes each .sns, then x5
+        // patches it. The next file's ealayer3 meets neither, so they run side by side; each
+        // file's x5 still waits for that file's ealayer3, which it reads (and whose input it
+        // makes again after ealayer3's del).
+        let dir = r"C:\ab\9-a\temp2";
+        let ea_0 = touches(CMD, r" /C C:\Run\tmp\cls-precomp.dll -E 008-0-sns.sns -o 008-0-sns.sns_&&del 008-0-sns.sns", dir).unwrap();
+        let x5_0 = touches(CMD, r" /C C:\Run\tmp\x5.exe 008-0-sns.sns_ 008-0-sns.sns.x5 008-0-sns.sns&&del 008-0-sns.sns.x5&&del 008-0-sns.sns_", dir).unwrap();
+        let ea_1 = touches(CMD, r" /C C:\Run\tmp\cls-precomp.dll -E 008-1-sns.sns -o 008-1-sns.sns_&&del 008-1-sns.sns", dir).unwrap();
+        let x5_1 = touches(CMD, r" /C C:\Run\tmp\x5.exe 008-1-sns.sns_ 008-1-sns.sns.x5 008-1-sns.sns&&del 008-1-sns.sns.x5&&del 008-1-sns.sns_", dir).unwrap();
+        // -E and -o are switches; the files are the input and the output, then the del.
+        assert_eq!(ea_0.reads, [r"c:\run\tmp\cls-precomp.dll"]);
+        assert_eq!(ea_0.writes, [r"c:\ab\9-a\temp2\008-0-sns.sns", r"c:\ab\9-a\temp2\008-0-sns.sns_", r"c:\ab\9-a\temp2\008-0-sns.sns"]);
+        assert_eq!(ea_0.conflict(&ea_1), None);
+        assert_eq!(x5_0.conflict(&ea_1), None);
+        assert_eq!(ea_0.conflict(&x5_1), None);
+        assert!(ea_0.conflict(&x5_0).is_some());
+        assert!(ea_1.conflict(&x5_1).is_some());
+        // A step that names the same file still waits.
+        let del = touches(CMD, r" /C del 008-1-sns.sns", dir).unwrap();
+        assert_eq!(ea_1.conflict(&del).as_deref(), Some(r"c:\ab\9-a\temp2\008-1-sns.sns"));
     }
 
     #[test]
