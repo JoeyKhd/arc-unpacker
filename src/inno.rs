@@ -448,7 +448,11 @@ fn decode_call_filter(data: &mut [u8]) {
 
 impl Setup {
     pub fn open(exe: &Path) -> Result<Setup> {
-        let blob = std::fs::read(exe).with_context(|| format!("read {}", exe.display()))?;
+        Self::parse(std::fs::read(exe).with_context(|| format!("read {}", exe.display()))?)
+    }
+
+    /// An installer already read into memory (see `open`).
+    pub fn parse(blob: Vec<u8>) -> Result<Setup> {
         let m = blob.windows(12).position(|w| w == MAGIC_515).context("not an Inno Setup 5.1.5+ installer")?;
         let vals: Vec<u32> = (0..8).map(|k| u32_at(&blob, m + 12 + 4 * k)).collect::<Result<_>>()?;
         ensure!(crc32fast::hash(&blob[m..m + 40]) == vals[7], "installer offset table CRC mismatch");
@@ -533,7 +537,37 @@ impl Setup {
 
     /// Extracts the embedded files `place` maps to a path (None = skip). Fails on any SHA-1
     /// mismatch.
-    pub fn extract_with(&self, mut place: impl FnMut(&SetupFile) -> Result<Option<PathBuf>>) -> Result<Vec<(String, PathBuf)>> {
+    pub fn extract_with(&self, place: impl FnMut(&SetupFile) -> Result<Option<PathBuf>>) -> Result<Vec<(String, PathBuf)>> {
+        let mut cache: Option<(u32, Vec<u8>)> = None;
+        let mut written = Vec::new();
+        for (f, path) in self.placed(place)? {
+            let content = self.content(f, &mut cache)?;
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&path, &content).with_context(|| format!("write {}", path.display()))?;
+            written.push((f.dest.clone(), path));
+        }
+        Ok(written)
+    }
+
+    /// Where `extract_all` puts each embedded file, relative to its output folder, with the
+    /// size and SHA-1 the file has there, in the order it writes them (so where several go to
+    /// one path, the last of them is the one that stays).
+    pub fn extracted_files(&self) -> Result<Vec<(PathBuf, u64, [u8; 20])>> {
+        let placed = self.placed(|f| Ok(Some(safe_dest(&f.dest)?)))?;
+        Ok(placed
+            .into_iter()
+            .map(|(f, path)| {
+                let d = &self.data[f.location.unwrap()];
+                (path, d.size, d.sha1)
+            })
+            .collect())
+    }
+
+    /// The embedded files `place` maps to a path, in the order they are stored (each chunk is
+    /// decompressed once).
+    fn placed(&self, mut place: impl FnMut(&SetupFile) -> Result<Option<PathBuf>>) -> Result<Vec<(&SetupFile, PathBuf)>> {
         let mut order: Vec<(&SetupFile, PathBuf)> = Vec::new();
         for f in self.files.iter().filter(|f| f.location.is_some()) {
             if let Some(path) = place(f)? {
@@ -544,17 +578,7 @@ impl Setup {
             let d = &self.data[f.location.unwrap()];
             (d.chunk_offset, d.file_offset)
         });
-        let mut cache: Option<(u32, Vec<u8>)> = None;
-        let mut written = Vec::new();
-        for (f, path) in order {
-            let content = self.content(f, &mut cache)?;
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(&path, &content).with_context(|| format!("write {}", path.display()))?;
-            written.push((f.dest.clone(), path));
-        }
-        Ok(written)
+        Ok(order)
     }
 }
 

@@ -245,6 +245,12 @@ pub fn embedded() -> bool {
     !EMBEDDED.is_empty()
 }
 
+/// Whether `path` holds the copy of the helper `name` this build carries (never, in a build
+/// that carries none).
+pub fn is_embedded_copy(name: &str, path: &Path) -> bool {
+    EMBEDDED.iter().any(|(n, bytes)| n.eq_ignore_ascii_case(name) && std::fs::read(path).is_ok_and(|b| b == *bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

@@ -266,54 +266,57 @@ pub fn scan_prepared(repack_dir: &Path, cache_dir: &Path) -> Result<Scan> {
 }
 
 /// Extracts the installer's codecs into the cache (once per installer) and returns the
-/// generated config path.
+/// generated config path. A cache made before is used only as setup.exe made it
+/// (`check_codec_cache`); otherwise it is made again.
 pub fn prepare_codecs(setup: &Path, cache_dir: &Path, sink: &Sink) -> Result<PathBuf> {
     let bytes = std::fs::read(setup)?;
     let key = sha1_smol::Sha1::from(&bytes).digest().to_string()[..12].to_string();
     let root = cache_dir.join("codecs").join(&key);
     let config = root.join("codecs.toml");
-    if root.join(".ready").is_file() && config.is_file() {
-        events::info(sink, format!("using prepared codecs in {}", root.display()));
-        // (Caches made before `make_safe` existed get it too; it changes nothing twice.)
-        let unpacked = root.join("setup");
-        let codec_dir = if unpacked.join("tmp").is_dir() { unpacked.join("tmp") } else { unpacked };
+    let (unpacked, originals, work) = (root.join("setup"), root.join("originals"), root.join("work"));
+    let inno = crate::inno::Setup::parse(bytes).with_context(|| format!("read {}", setup.display()))?;
+    let files = inno.extracted_files()?;
+    let codec_dir = unpacked.join(codec_folder(&files));
+    let reuse = root.join(".ready").is_file()
+        && config.is_file()
+        && match check_codec_cache(&unpacked, &originals, &files) {
+            Ok(()) => true,
+            Err(e) => {
+                events::info(sink, format!("the prepared codecs in {} are not setup.exe's ({e:#}): extracting them again", root.display()));
+                false
+            }
+        };
+    if reuse {
+        events::info(sink, format!("using prepared codecs in {} (checked against setup.exe)", root.display()));
+        remake_edited(&unpacked, &originals, &files, &work)?;
+    } else {
+        events::info(sink, format!("extracting codecs from {}", setup.display()));
+        let _ = std::fs::remove_file(root.join(".ready"));
+        let _ = std::fs::remove_dir_all(&unpacked);
+        let _ = std::fs::remove_dir_all(&originals);
+        let extracted = inno.extract_all(&unpacked)?;
+        events::info(sink, format!("{} installer files extracted (SHA-1 verified)", extracted.len()));
+        // The files edited next, as unpacked: what the next run checks and remakes them from.
+        for (rel, name) in edited(&files) {
+            std::fs::create_dir_all(&originals)?;
+            std::fs::copy(unpacked.join(rel), originals.join(name))?;
+        }
+        // CLS.ini carries "{app}" placeholders the installer fills in (temp folders for codecs).
+        for name in ["CLS.ini", "cls.ini"] {
+            let p = codec_dir.join(name);
+            if let Ok(b) = std::fs::read(&p) {
+                std::fs::write(&p, fill_app(&b, &work))?;
+                break;
+            }
+        }
         let (_, physical) = crate::guard::memory();
         if let Some(note) = crate::memlimit::make_safe(&codec_dir, physical) {
             events::info(sink, note);
         }
-        // (make_safe may have changed arc.ini's commands, which the toml holds.)
-        let ini = codec_dir.join("arc.ini");
-        if ini.is_file() {
-            let toml = crate::arcini::to_toml(&ini)?;
-            if std::fs::read_to_string(&config).ok().as_deref() != Some(toml.as_str()) {
-                std::fs::write(&config, toml)?;
-            }
-        }
-        return Ok(config);
     }
-    events::info(sink, format!("extracting codecs from {}", setup.display()));
-    let inno = crate::inno::Setup::open(setup)?;
-    let unpacked = root.join("setup");
-    let _ = std::fs::remove_dir_all(&unpacked);
-    let files = inno.extract_all(&unpacked)?;
-    events::info(sink, format!("{} installer files extracted (SHA-1 verified)", files.len()));
-    // Codecs are installed to Inno's {tmp}; fall back to the root for other layouts.
-    let codec_dir = if unpacked.join("tmp").is_dir() { unpacked.join("tmp") } else { unpacked.clone() };
-    let work = root.join("work");
     std::fs::create_dir_all(&work)?;
-    // CLS.ini carries "{app}" placeholders the installer fills in (temp folders for codecs).
-    for name in ["CLS.ini", "cls.ini"] {
-        let p = codec_dir.join(name);
-        if let Ok(b) = std::fs::read(&p) {
-            let text = String::from_utf8_lossy(&b).replace("{app}", &work.to_string_lossy());
-            std::fs::write(&p, text)?;
-            break;
-        }
-    }
-    let (_, physical) = crate::guard::memory();
-    if let Some(note) = crate::memlimit::make_safe(&codec_dir, physical) {
-        events::info(sink, note);
-    }
+    // Made again each time, as it names the programs the codecs run (and make_safe may have
+    // changed arc.ini's commands, which it holds).
     let toml = if codec_dir.join("arc.ini").is_file() {
         crate::arcini::to_toml(&codec_dir.join("arc.ini"))?
     } else {
@@ -323,9 +326,134 @@ pub fn prepare_codecs(setup: &Path, cache_dir: &Path, sink: &Sink) -> Result<Pat
         }
         t
     };
-    std::fs::write(&config, toml)?;
-    std::fs::write(root.join(".ready"), "")?;
+    if std::fs::read_to_string(&config).ok().as_deref() != Some(toml.as_str()) {
+        std::fs::write(&config, toml)?;
+    }
+    if !reuse {
+        std::fs::write(root.join(".ready"), "")?;
+    }
     Ok(config)
+}
+
+/// A file the installer unpacks into the codec cache's `setup` folder: its path there, size and
+/// SHA-1 (from setup.exe, `inno::Setup::extracted_files`).
+type SetupFileSum = (PathBuf, u64, [u8; 20]);
+
+/// The codec folder, relative to the cache's `setup` folder: Inno's {tmp}, where installers put
+/// their codecs, or the folder itself for other layouts.
+fn codec_folder(files: &[SetupFileSum]) -> PathBuf {
+    let in_tmp = files.iter().any(|(rel, ..)| rel.components().next().is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("tmp")));
+    PathBuf::from(if in_tmp { "tmp" } else { "" })
+}
+
+/// The installer's files that `prepare_codecs` edits after unpacking them, CLS.ini (its {app}
+/// placeholders, `memlimit::make_safe`) and arc.ini (`make_safe`) in the codec folder: their
+/// paths, and the lowercased names their originals are kept under in the cache's `originals`.
+fn edited(files: &[SetupFileSum]) -> Vec<(&Path, String)> {
+    let folder = codec_folder(files);
+    let mut out: Vec<(&Path, String)> = Vec::new();
+    for (rel, ..) in files {
+        let name = rel.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        if rel.parent() == Some(folder.as_path()) && (name == "cls.ini" || name == "arc.ini") && !out.iter().any(|(_, n)| *n == name) {
+            out.push((rel, name));
+        }
+    }
+    out
+}
+
+/// CLS.ini with its "{app}" placeholders filled in with `work`, as the installer fills them in.
+fn fill_app(cls_ini: &[u8], work: &Path) -> Vec<u8> {
+    String::from_utf8_lossy(cls_ini).replace("{app}", &work.to_string_lossy()).into_bytes()
+}
+
+fn sha1_file(path: &Path) -> std::io::Result<[u8; 20]> {
+    let mut f = std::fs::File::open(path)?;
+    let mut h = sha1_smol::Sha1::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        match f.read(&mut buf)? {
+            0 => return Ok(h.digest().bytes()),
+            n => h.update(&buf[..n]),
+        }
+    }
+}
+
+/// Errs, saying why, unless the codec cache's `setup` folder (`unpacked`) holds what
+/// `prepare_codecs` made from the installer, `files`: each of them, of its size and SHA-1 (the
+/// CLS.ini and arc.ini it edits, by their originals in `originals`), and nothing else (no links
+/// either) but arc-unpack's own xtool plugin, which `helpers::place_xtool_timer` puts there.
+///
+/// The cache is in the user's own folder: any program the user runs can change it without
+/// administrator rights, and arc-unpack runs the codecs there as administrator. A codec
+/// swapped, an arc.ini command added or a DLL planted beside a codec (Windows looks in a
+/// program's own folder first for the DLLs it needs, and a cls-*.dll in the codec folder is
+/// taken as a codec) would otherwise stay there for every later install from the same
+/// setup.exe, and a fresh download of the repack doesn't replace it. Checked when a run starts;
+/// codec tools a repack's archives unpack into the folder make the next run extract the
+/// installer again (as its first one did).
+fn check_codec_cache(unpacked: &Path, originals: &Path, files: &[SetupFileSum]) -> Result<()> {
+    // By lowercased path, as Windows compares names; where several files go to one path, the
+    // last one written is what is there.
+    let key = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>().join("\\");
+    let mut want: HashMap<String, (u64, [u8; 20])> = HashMap::new();
+    for (rel, size, sha1) in files {
+        want.insert(key(rel), (*size, *sha1));
+    }
+    let edited = edited(files);
+    let same = |path: &Path, &(size, sha1): &(u64, [u8; 20])| std::fs::metadata(path).is_ok_and(|m| m.len() == size) && sha1_file(path).is_ok_and(|s| s == sha1);
+    let mut found = 0;
+    let mut todo = vec![PathBuf::new()];
+    while let Some(dir) = todo.pop() {
+        for e in std::fs::read_dir(unpacked.join(&dir)).with_context(|| format!("read {}", unpacked.join(&dir).display()))? {
+            let e = e?;
+            let rel = dir.join(e.file_name());
+            let path = unpacked.join(&rel);
+            let kind = e.file_type()?;
+            if kind.is_dir() {
+                todo.push(rel);
+                continue;
+            }
+            ensure!(kind.is_file(), "{} is a link", rel.display());
+            let Some(sum) = want.get(&key(&rel)) else {
+                if e.file_name().eq_ignore_ascii_case(crate::helpers::XTOOL_TIMER) {
+                    // Put back from arc-unpack's own copy by `place_xtool_timer` before xtool
+                    // runs, when arc-unpack tunes the codecs (otherwise left alone, and loaded
+                    // by xtool): so arc-unpack's own copy stays, any other goes.
+                    if !crate::helpers::is_embedded_copy(crate::helpers::XTOOL_TIMER, &path) {
+                        std::fs::remove_file(&path).with_context(|| format!("{} is not arc-unpack's own", rel.display()))?;
+                    }
+                    continue;
+                }
+                bail!("{} is not one of setup.exe's files", rel.display());
+            };
+            found += 1;
+            // (An edited file is checked through its original, below.)
+            ensure!(edited.iter().any(|(r, _)| key(r) == key(&rel)) || same(&path, sum), "{} is not setup.exe's", rel.display());
+        }
+    }
+    ensure!(found == want.len(), "{} of setup.exe's files are missing", want.len() - found);
+    for (rel, name) in &edited {
+        ensure!(same(&originals.join(name), &want[&key(rel)]), "the original of {} is not setup.exe's", rel.display());
+    }
+    Ok(())
+}
+
+/// Makes CLS.ini and arc.ini in a checked codec cache (`check_codec_cache`) what `prepare_codecs`
+/// made of their originals: CLS.ini's {app} filled in with `work`, then `memlimit::make_safe`'s
+/// edits. Each is written only when it differs, so another install using the cache meanwhile
+/// never reads a half-edited one.
+fn remake_edited(unpacked: &Path, originals: &Path, files: &[SetupFileSum], work: &Path) -> Result<()> {
+    let codec_dir = unpacked.join(codec_folder(files));
+    for (rel, name) in edited(files) {
+        let original = std::fs::read(originals.join(&name))?;
+        let filled = if name == "cls.ini" { fill_app(&original, work) } else { original };
+        let want = crate::memlimit::safe_ini(&codec_dir, &name, &filled).unwrap_or(filled);
+        let path = unpacked.join(rel);
+        if std::fs::read(&path).ok().as_deref() != Some(want.as_slice()) {
+            std::fs::write(&path, want)?;
+        }
+    }
+    Ok(())
 }
 
 /// Checks the archives against the repack's MD5 list. Returns how many were fully checked
@@ -3784,6 +3912,90 @@ fn install_setup_files(
 mod tests {
     use super::*;
     use crate::tools::Memory;
+
+    /// What an installer unpacks into the codec cache's `setup` folder (FitGirl's layout).
+    const SETUP: &[(&str, &[u8])] = &[
+        ("tmp\\unarc.dll", b"MZ unarc"),
+        ("tmp\\xtool\\xtool.exe", b"MZ xtool"),
+        ("tmp\\CLS.ini", b"[Srep]\r\nTempPath={app}\\srep\r\n"),
+        ("tmp\\arc.ini", b"[External compressor:ucrn]\r\nunpackcmd = ucrn.exe d $$arcdatafile$$.tmp\r\n"),
+        ("app\\fitgirl.md5", b"00"),
+    ];
+
+    /// A codec cache as `prepare_codecs` makes it from an installer with `files`: unpacked, the
+    /// originals of CLS.ini and arc.ini kept, and those two edited.
+    fn codec_cache(files: &[(&str, &[u8])]) -> (tempfile::TempDir, Vec<SetupFileSum>) {
+        let root = tempfile::tempdir().unwrap();
+        let sums: Vec<SetupFileSum> = files.iter().map(|(rel, b)| (PathBuf::from(rel), b.len() as u64, sha1_smol::Sha1::from(b).digest().bytes())).collect();
+        for (rel, b) in files {
+            let p = root.path().join("setup").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b).unwrap();
+        }
+        std::fs::create_dir_all(root.path().join("originals")).unwrap();
+        for (rel, name) in edited(&sums) {
+            std::fs::copy(root.path().join("setup").join(rel), root.path().join("originals").join(name)).unwrap();
+        }
+        remake_edited(&root.path().join("setup"), &root.path().join("originals"), &sums, &root.path().join("work")).unwrap();
+        (root, sums)
+    }
+
+    fn check_cache(root: &Path, sums: &[SetupFileSum]) -> Result<()> {
+        check_codec_cache(&root.join("setup"), &root.join("originals"), sums)
+    }
+
+    /// The codec cache is used only as setup.exe made it: any program of the user's can change
+    /// it, and its codecs run as administrator.
+    #[test]
+    fn a_codec_cache_is_used_only_as_setup_made_it() {
+        let (root, sums) = codec_cache(SETUP);
+        check_cache(root.path(), &sums).unwrap();
+        // CLS.ini and arc.ini are edited (checked through their originals).
+        let cls = std::fs::read_to_string(root.path().join("setup\\tmp\\CLS.ini")).unwrap();
+        assert!(cls.contains(&*root.path().join("work").to_string_lossy()) && !cls.contains("{app}"), "{cls}");
+        assert!(std::fs::read_to_string(root.path().join("setup\\tmp\\arc.ini")).unwrap().contains("ucrn.exe -m1g d"));
+
+        let changed = |change: &dyn Fn(&Path), why: &str| {
+            let (root, sums) = codec_cache(SETUP);
+            change(root.path());
+            let e = format!("{:#}", check_cache(root.path(), &sums).unwrap_err());
+            assert!(e.contains(why), "{e}");
+        };
+        changed(&|r| std::fs::write(r.join("setup\\tmp\\xtool\\xtool.exe"), b"MZ other program").unwrap(), "xtool.exe is not setup.exe's");
+        // (Same size: the SHA-1 tells.)
+        changed(&|r| std::fs::write(r.join("setup\\tmp\\unarc.dll"), b"MZ unarX").unwrap(), "unarc.dll is not setup.exe's");
+        changed(&|r| std::fs::write(r.join("setup\\tmp\\xtool\\version.dll"), b"MZ planted").unwrap(), "version.dll is not one of setup.exe's files");
+        changed(&|r| std::fs::write(r.join("setup\\tmp\\cls-x.dll"), b"MZ planted").unwrap(), "cls-x.dll is not one of setup.exe's files");
+        changed(&|r| std::fs::remove_file(r.join("setup\\app\\fitgirl.md5")).unwrap(), "1 of setup.exe's files are missing");
+        changed(&|r| std::fs::write(r.join("originals\\arc.ini"), b"[External compressor:x]\r\nunpackcmd = x.exe\r\n").unwrap(), "the original of tmp\\arc.ini");
+        #[cfg(windows)]
+        changed(
+            &|r| {
+                // A folder made a link to one elsewhere (mklink /J needs no administrator rights).
+                let (xtool, elsewhere) = (r.join("setup\\tmp\\xtool"), r.join("elsewhere"));
+                std::fs::rename(&xtool, &elsewhere).unwrap();
+                let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&xtool).arg(&elsewhere).output().unwrap();
+                assert!(made.status.success(), "{made:?}");
+            },
+            "xtool is a link",
+        );
+    }
+
+    /// A CLS.ini or arc.ini changed in the cache is made again from its original; a copy of the
+    /// xtool plugin that isn't arc-unpack's own is removed (`place_xtool_timer` puts it back).
+    #[test]
+    fn a_codec_cache_is_made_as_setup_made_it_again() {
+        let (root, sums) = codec_cache(SETUP);
+        let (setup, cls) = (root.path().join("setup"), root.path().join("setup\\tmp\\CLS.ini"));
+        let made = std::fs::read(&cls).unwrap();
+        std::fs::write(&cls, b"[Srep]\r\nTempPath=C:\\elsewhere\r\n").unwrap();
+        let plugin = setup.join("tmp\\xtool").join(crate::helpers::XTOOL_TIMER);
+        std::fs::write(&plugin, b"MZ other plugin").unwrap();
+        check_cache(root.path(), &sums).unwrap();
+        assert!(!plugin.exists());
+        remake_edited(&setup, &root.path().join("originals"), &sums, &root.path().join("work")).unwrap();
+        assert_eq!(std::fs::read(&cls).unwrap(), made);
+    }
 
     #[test]
     fn md5_list_parsing() {

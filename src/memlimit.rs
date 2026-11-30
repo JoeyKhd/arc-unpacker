@@ -407,6 +407,18 @@ pub fn make_safe(dir: &Path, _physical: u64) -> Option<String> {
     (!notes.is_empty()).then(|| notes.join("; "))
 }
 
+/// What `make_safe` makes of the file `name` in `dir` when it holds `bytes` (None: a file it
+/// leaves alone), without writing it.
+pub fn safe_ini(dir: &Path, name: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+    let text: String = bytes.iter().map(|&b| b as char).collect();
+    let new = match name.to_ascii_lowercase().as_str() {
+        "cls.ini" => cls_ini_safe(&text, logical_cpus(), &old_lolz_helpers(dir)),
+        "arc.ini" => ucrn_ini(&text),
+        _ => return None,
+    };
+    Some(new.chars().map(|c| c as u8).collect())
+}
+
 /// arc.ini with `-m1g` after ucrn.exe where its line sets no -m. ucrn (FitGirl's Unity crunch
 /// texture recompressor; reverse-engineered) runs with 512 MiB by default and stops with exit 1
 /// on a batch that doesn't fit 512 MiB less 2 MiB per worker (one per CPU, up to 64): 446 MiB at
@@ -526,6 +538,30 @@ mod tests {
         let rtool = "unpackcmd = rtool.exe decode -t100p - - <stdin> <stdout>\n";
         assert_eq!(arc_ini(rtool, 4 * GB, 32 * GB), "unpackcmd = rtool.exe decode -dm2p -t8 - - <stdin> <stdout>\n");
         assert!(got.contains("rz.exe d -t100p - -"));
+    }
+
+    /// `safe_ini` is `make_safe` without the writing (the codec cache rebuilds its CLS.ini and
+    /// arc.ini with it from their originals).
+    #[test]
+    fn safe_ini_is_what_make_safe_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("cls-magicl_x64.exe"), b"MZ").unwrap();
+        // (A byte outside ASCII, as in a folder name of the user's: passed through as it is.)
+        let files: [(&str, &[u8]); 2] = [
+            ("CLS.ini", b"[magic]\r\nMaxThreadsUsage=100%\r\n[srep]\r\nTempPath=C:\\t\xe9\r\n"),
+            ("arc.ini", b"[External compressor:ucrn]\r\nunpackcmd = ucrn.exe d $$arcdatafile$$.tmp\r\n"),
+        ];
+        let mut want = Vec::new();
+        for (name, bytes) in files {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+            want.push(super::safe_ini(dir.path(), name, bytes).unwrap());
+        }
+        make_safe(dir.path(), 16 * GB);
+        for ((name, bytes), want) in files.into_iter().zip(want) {
+            assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), want, "{name}");
+            assert_ne!(want, bytes, "{name} unchanged: the test checks nothing");
+        }
+        assert_eq!(super::safe_ini(dir.path(), "unarc.dll", b"MZ"), None);
     }
 
     #[test]
