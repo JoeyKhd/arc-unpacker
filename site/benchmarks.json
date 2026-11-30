@@ -6,11 +6,11 @@
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
   "repacks": 136,
-  "overall_speedup": 1.75,
+  "overall_speedup": 1.76,
   "best_speedup": 5.6,
   "byte_identical": 136,
   "own_installer_total_s": 54959.9,
-  "arc_unpacker_total_s": 31381.0
+  "arc_unpacker_total_s": 31300.5
  },
  "repacks": [
   {
@@ -92,6 +92,15 @@
    "arc_unpacker_s": 97.9,
    "speedup": 3.84,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Farming Simulator 22",
+   "download_bytes": 20699852305,
+   "own_installer_s": 519.7,
+   "arc_unpacker_s": 136.3,
+   "speedup": 3.81,
+   "arc_unpacker_version": "1.0.13-dev",
    "byte_identical": true
   },
   {
@@ -461,15 +470,6 @@
    "arc_unpacker_s": 323.2,
    "speedup": 2.44,
    "arc_unpacker_version": "1.0.10-dev",
-   "byte_identical": true
-  },
-  {
-   "name": "Farming Simulator 22",
-   "download_bytes": 20699852305,
-   "own_installer_s": 519.7,
-   "arc_unpacker_s": 216.8,
-   "speedup": 2.4,
-   "arc_unpacker_version": "1.0.7",
    "byte_identical": true
   },
   {
