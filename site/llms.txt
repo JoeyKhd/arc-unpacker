@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 137 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 138 FitGirl repacks it installs them 1.7× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-11-30.
 
@@ -136,6 +136,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
 | RimWorld | 0.5 GB | 1 min 03 s | 49 s | **1.3×** | 1.0.9 |
+| The Sinking City 2 | 41.5 GB | 15 min 11 s | 11 min 55 s | **1.3×** | 1.0.13-dev |
 | One More Night | 9.6 GB | 6 min 00 s | 4 min 51 s | **1.2×** | 1.0.9 |
 | REANIMAL | 10.2 GB | 7 min 14 s | 6 min 16 s | **1.2×** | 1.0.7 |
 | Tokyo Xtreme Racer | 8.3 GB | 3 min 34 s | 2 min 52 s | **1.2×** | 1.0.7 |
@@ -145,7 +146,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| **All 137 measured** | | **916 min 38 s** | **521 min 56 s** | **1.8×** | |
+| **All 138 measured** | | **931 min 49 s** | **533 min 51 s** | **1.7×** | |
 
 ## Links
 

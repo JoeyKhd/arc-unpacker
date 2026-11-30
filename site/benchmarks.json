@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 137,
-  "overall_speedup": 1.76,
+  "repacks": 138,
+  "overall_speedup": 1.75,
   "best_speedup": 5.6,
-  "byte_identical": 137,
-  "own_installer_total_s": 54998.0,
-  "arc_unpacker_total_s": 31315.8
+  "byte_identical": 138,
+  "own_installer_total_s": 55909.0,
+  "arc_unpacker_total_s": 32030.9
  },
  "repacks": [
   {
@@ -1163,6 +1163,15 @@
    "arc_unpacker_s": 49.3,
    "speedup": 1.27,
    "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "The Sinking City 2",
+   "download_bytes": 41459160013,
+   "own_installer_s": 911,
+   "arc_unpacker_s": 715.1,
+   "speedup": 1.27,
+   "arc_unpacker_version": "1.0.13-dev",
    "byte_identical": true
   },
   {
