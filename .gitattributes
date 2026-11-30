@@ -5,3 +5,4 @@
 *.bin binary
 *.xz binary
 *.bcm binary
+*.pcf binary
