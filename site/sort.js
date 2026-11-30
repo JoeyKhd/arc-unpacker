@@ -1,5 +1,6 @@
-// Sorts the results table by the column whose heading button is pressed: numbers by each cell's
-// data-v, text by its content; pressing the same heading again reverses the order.
+// Sorts the results table by the column whose heading button is pressed (numbers by each cell's
+// data-v, text by its content; pressing the same heading again reverses the order), and filters
+// its rows by the game names the search box matches.
 const table = document.getElementById("results");
 const body = table.tBodies[0];
 const heads = [...table.tHead.rows[0].cells];
@@ -19,4 +20,24 @@ heads.forEach((th, col) => {
     body.append(...rows);
     heads.forEach((h) => h.setAttribute("aria-sort", h === th ? dir : "none"));
   });
+});
+
+// Search: case, spaces and punctuation don't matter ("hollow knight silksong" finds
+// "Hollow Knight - Silksong"). The box only shows when this script runs.
+const search = document.getElementById("search");
+const count = document.getElementById("search-count");
+const noMatch = document.getElementById("no-match");
+const plain = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "");
+const names = new Map([...body.rows].map((row) => [row, plain(row.cells[0].textContent)]));
+document.getElementById("search-box").hidden = false;
+
+search.addEventListener("input", () => {
+  const q = plain(search.value);
+  let shown = 0;
+  for (const [row, name] of names) {
+    row.hidden = q !== "" && !name.includes(q);
+    if (!row.hidden) shown++;
+  }
+  noMatch.hidden = shown > 0;
+  count.textContent = q === "" ? "" : `${shown} of ${names.size} games`;
 });
