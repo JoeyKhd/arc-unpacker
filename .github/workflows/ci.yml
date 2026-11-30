@@ -30,6 +30,8 @@ jobs:
           targets: i686-pc-windows-msvc
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: MD5 writer bench (temporary)
+        run: cargo test --release --locked --test md5_bench -- --ignored --nocapture
       # RUSTFLAGS stays unset: it would replace .cargo/config.toml's static C runtime.
       - name: 32-bit helpers (cls-host, unarc-host)
         run: cargo build --locked --target i686-pc-windows-msvc --bin cls-host --bin unarc-host
