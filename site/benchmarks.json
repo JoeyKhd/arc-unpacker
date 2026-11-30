@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 130,
+  "repacks": 131,
   "overall_speedup": 1.73,
   "best_speedup": 5.6,
-  "byte_identical": 130,
-  "own_installer_total_s": 50718.8,
-  "arc_unpacker_total_s": 29333.2
+  "byte_identical": 131,
+  "own_installer_total_s": 51119.4,
+  "arc_unpacker_total_s": 29594.1
  },
  "repacks": [
   {
@@ -947,6 +947,15 @@
    "arc_unpacker_s": 137.5,
    "speedup": 1.48,
    "arc_unpacker_version": "1.0.5",
+   "byte_identical": true
+  },
+  {
+   "name": "LotR - War in the North - LE",
+   "download_bytes": 10778057209,
+   "own_installer_s": 400.6,
+   "arc_unpacker_s": 260.9,
+   "speedup": 1.54,
+   "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
   },
   {
