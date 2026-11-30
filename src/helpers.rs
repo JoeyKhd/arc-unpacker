@@ -323,6 +323,53 @@ pub fn is_embedded_copy(name: &str, path: &Path) -> bool {
     EMBEDDED.iter().any(|(n, bytes)| n.eq_ignore_ascii_case(name) && std::fs::read(path).is_ok_and(|b| b == *bytes))
 }
 
+/// Loads a repack's DLL in cls-host or unarc-host (a cls-*.dll, unarc.dll, Unrar.dll), with
+/// the DLLs it imports taken from System32 or, where System32 hasn't them all, from its own
+/// folder: never from the host's own folder.
+///
+/// Loaded with no flags, a DLL's imports are looked for in the program's folder first (then
+/// System32, the Windows folder, the current folder, PATH): `helpers\<key>` in arc-unpack's
+/// cache, which any program of the user's can write to. Its helper is checked alone there when
+/// it is unpacked; a vcruntime140.dll or msvcp140.dll put beside it afterwards, while an install
+/// runs, would be loaded as administrator by every later start of a codec that imports it. As
+/// before, System32 comes first, so a codec whose imports are all there loads exactly as before;
+/// one that imports a DLL of its own (beside it in the codec folder, the folder the hosts run in,
+/// where it was found before) is loaded again with its own folder searched first, then System32.
+/// What a codec loads itself as it runs (LoadLibrary) is looked for as before.
+#[cfg(windows)]
+pub fn load_codec(path: &Path) -> std::io::Result<libloading::Library> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_MOD_NOT_FOUND;
+    use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    // (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR needs the full path.)
+    let wide: Vec<u16> = std::path::absolute(path)?.as_os_str().encode_wide().chain([0]).collect();
+    let load = |flags| {
+        let mut mode = 0;
+        // SAFETY: `wide` is NUL-terminated and outlives the call. The thread's error mode (no
+        // message box for a DLL that can't be loaded, as libloading sets it) is put back after.
+        unsafe {
+            SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mut mode);
+            let module = LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), flags);
+            let error = std::io::Error::last_os_error();
+            SetThreadErrorMode(mode, std::ptr::null_mut());
+            if module.is_null() { Err(error) } else { Ok(module) }
+        }
+    };
+    let module = match load(LOAD_LIBRARY_SEARCH_SYSTEM32) {
+        Err(e) if e.raw_os_error() == Some(ERROR_MOD_NOT_FOUND as i32) => load(LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)?,
+        loaded => loaded?,
+    };
+    // SAFETY: a module LoadLibraryExW loaded; the Library frees it when dropped.
+    Ok(unsafe { libloading::os::windows::Library::from_raw(module as isize) }.into())
+}
+
+#[cfg(not(windows))]
+pub fn load_codec(path: &Path) -> std::io::Result<libloading::Library> {
+    // SAFETY: as for any library: its initialisers run.
+    unsafe { libloading::Library::new(path) }.map_err(std::io::Error::other)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

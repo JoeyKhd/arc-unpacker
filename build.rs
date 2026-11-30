@@ -29,8 +29,8 @@ fn main() {
         // folder replaces; the flag keeps it so for imports to come. It sets "the default load
         // flags used when the operating system resolves the statically linked imports of a
         // module" (learn.microsoft.com, /DEPENDENTLOADFLAG): the program's own imports only. The
-        // codec DLLs cls-host and unarc-host load by full path (LoadLibraryExW with no flags) still
-        // find the DLLs they need as before, in the codec folder the hosts run in.
+        // codec DLLs cls-host and unarc-host load by full path take theirs from System32 or the
+        // codec's own folder, never the host's (helpers::load_codec).
         // (tests/load_flags.rs checks both.)
         for bin in ["cls-host", "unarc-host", "arc-unpack-tool", "arc-unpack-uninstall"] {
             println!("cargo:rustc-link-arg-bin={bin}=/DEPENDENTLOADFLAG:0x800");

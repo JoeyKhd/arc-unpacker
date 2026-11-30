@@ -1,7 +1,8 @@
 //! The helpers take their own imports from System32 only (build.rs, /DEPENDENTLOADFLAG:0x800):
 //! they run as administrator from folders any program of the user's can write to. These check
 //! that the flag is set, that it keeps a helper's own folder out of the search for its DLLs,
-//! and that the codec DLLs the hosts load still find the DLLs they need in the codec folder.
+//! and that the codec DLLs the hosts load (`helpers::load_codec`) still find the DLLs they need
+//! in the codec folder, never in the host's.
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
@@ -149,12 +150,9 @@ fn the_uninstaller_starts_beside_planted_dlls() {
     assert_eq!(code, 2, "{code:#x}: {err}");
 }
 
-/// A codec DLL that cls-host loads by full path still finds the DLLs it needs in the codec
-/// folder cls-host runs in: the flag is the program's own (its static imports), not that of the
-/// DLLs it loads. The codec DLL here is `version.dll` with its msvcrt.dll import renamed
-/// arcutq.dll, a name found nowhere but in the codec folder (a copy of msvcrt.dll).
-fn codec_dll_finds_its_dlls(host: &Path, system: &Path) {
-    let codecs = tempfile::tempdir().unwrap();
+/// A codec DLL for the tests: `version.dll` (from `system`) with its msvcrt.dll import renamed
+/// arcutq.dll, a name found nowhere but where a test puts a copy of msvcrt.dll.
+fn codec_importing_arcutq(system: &Path) -> Vec<u8> {
     let mut dll = std::fs::read(system.join("version.dll")).unwrap();
     let (from, to) = (b"msvcrt.dll\0", b"arcutq.dll\0");
     let mut renamed = 0;
@@ -163,7 +161,15 @@ fn codec_dll_finds_its_dlls(host: &Path, system: &Path) {
         renamed += 1;
     }
     assert!(renamed > 0, "version.dll doesn't import msvcrt.dll");
-    std::fs::write(codecs.path().join("cls-a.dll"), &dll).unwrap();
+    dll
+}
+
+/// A codec DLL that cls-host loads by full path still finds the DLLs it needs in the codec
+/// folder cls-host runs in: the flag is the program's own (its static imports), not that of the
+/// DLLs it loads, and a DLL the codec imports is looked for in its own folder after System32.
+fn codec_dll_finds_its_dlls(host: &Path, system: &Path) {
+    let codecs = tempfile::tempdir().unwrap();
+    std::fs::write(codecs.path().join("cls-a.dll"), codec_importing_arcutq(system)).unwrap();
     let load = || run(Command::new(host).arg(codecs.path().join("cls-a.dll")).arg("a").current_dir(codecs.path()));
     // Without the DLL it needs, it can't be loaded...
     let (_, err) = load();
@@ -172,6 +178,40 @@ fn codec_dll_finds_its_dlls(host: &Path, system: &Path) {
     std::fs::copy(system.join("msvcrt.dll"), codecs.path().join("arcutq.dll")).unwrap();
     let (_, err) = load();
     assert!(err.contains("has no ClsMain export"), "{}: {err}", host.display());
+}
+
+/// A DLL a codec imports is never taken from the host's own folder (`helpers\<key>` in
+/// arc-unpack's cache, which any program of the user's can write to, also while an install
+/// runs): with a copy of it there only, the codec can't be loaded; with one in the codec folder,
+/// it is (and then says what it lacks, `loaded`). Loaded with no flags, as the hosts loaded
+/// codecs before, the copy beside the host was taken.
+fn codec_imports_skip_the_hosts_folder(host: &Path, system: &Path, args: &[&str], loaded: &str) {
+    let (helpers, codecs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let copy = helpers.path().join(host.file_name().unwrap());
+    std::fs::copy(host, &copy).unwrap();
+    std::fs::copy(system.join("msvcrt.dll"), helpers.path().join("arcutq.dll")).unwrap();
+    std::fs::write(codecs.path().join("cls-a.dll"), codec_importing_arcutq(system)).unwrap();
+    let load = || run(Command::new(&copy).arg(codecs.path().join("cls-a.dll")).args(args).current_dir(codecs.path()));
+    let (_, err) = load();
+    assert!(err.contains("cannot load"), "{}: {err}", host.display());
+    std::fs::copy(system.join("msvcrt.dll"), codecs.path().join("arcutq.dll")).unwrap();
+    let (_, err) = load();
+    assert!(err.contains(loaded), "{}: {err}", host.display());
+}
+
+#[test]
+fn codec_imports_never_come_from_the_hosts_folder() {
+    no_load_error_boxes();
+    let (cls, unarc) = ((&["a"][..], "has no ClsMain export"), (&["x", "none.arc"][..], "no FreeArcExtract export"));
+    let system = windows_dir("System32");
+    codec_imports_skip_the_hosts_folder(Path::new(env!("CARGO_BIN_EXE_cls-host")), &system, cls.0, cls.1);
+    codec_imports_skip_the_hosts_folder(Path::new(env!("CARGO_BIN_EXE_unarc-host")), &system, unarc.0, unarc.1);
+    for (name, (args, loaded)) in [("cls-host.exe", cls), ("unarc-host.exe", unarc)] {
+        match i686(name) {
+            Some(host) => codec_imports_skip_the_hosts_folder(&host, &windows_dir("SysWOW64"), args, loaded),
+            None => eprintln!("SKIP: no 32-bit {name} built (cargo build --target i686-pc-windows-msvc --bin cls-host --bin unarc-host)"),
+        }
+    }
 }
 
 #[test]

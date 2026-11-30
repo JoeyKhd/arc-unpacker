@@ -192,7 +192,8 @@ fn main() {
     let mut params_z = params.as_bytes().to_vec();
     params_z.push(0);
 
-    let lib = match unsafe { libloading::Library::new(dll_path) } {
+    // (Its imports never from this program's folder: see `load_codec`.)
+    let lib = match arc_unpack::helpers::load_codec(std::path::Path::new(dll_path)) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("cls-host: cannot load {dll_path}: {e}");

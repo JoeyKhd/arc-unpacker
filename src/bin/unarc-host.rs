@@ -63,7 +63,8 @@ fn rar(args: &[String]) -> ! {
         fail("usage: unarc-host --rar <Unrar.dll> <archive> <out dir> [password]".into());
     }
     let wide = |s: &str| -> Vec<u16> { std::ffi::OsStr::new(s).encode_wide().chain([0]).collect() };
-    let lib = unsafe { libloading::Library::new(&args[0]) }.unwrap_or_else(|e| fail(format!("cannot load {}: {e}", args[0])));
+    // (Its imports never from this program's folder: see `load_codec`.)
+    let lib = arc_unpack::helpers::load_codec(std::path::Path::new(&args[0])).unwrap_or_else(|e| fail(format!("cannot load {}: {e}", args[0])));
     let (open, close, read, process, set_password) = unsafe {
         let get = |name: &[u8]| lib.get::<*const ()>(name).map(|s| *s).unwrap_or_else(|e| fail(format!("{}: {e}", String::from_utf8_lossy(name))));
         (
@@ -135,8 +136,8 @@ fn preload_proxies(dir: &std::path::Path) {
         if !helper || !arc_unpack::guard::imports_channel_claims(&e.path()) {
             continue;
         }
-        if let Ok(lib) = unsafe { libloading::os::windows::Library::new(e.path()) } {
-            let base = lib.into_raw() as *mut std::ffi::c_void;
+        if let Ok(lib) = arc_unpack::helpers::load_codec(&e.path()) {
+            let base = libloading::os::windows::Library::from(lib).into_raw() as *mut std::ffi::c_void;
             if !unsafe { arc_unpack::guard::hook_channel_claims(base) } {
                 eprintln!("unarc-host: {name}: its channel claim couldn't be hooked");
             }
@@ -162,7 +163,9 @@ fn main() {
     arc_unpack::guard::keep_std_handles_private(false);
     OVERWRITE.store(args.iter().any(|a| a == "-o+"), Ordering::Relaxed);
 
-    let lib = match unsafe { libloading::Library::new(&args[0]) } {
+    // (Its imports never from this program's folder: see `load_codec`. The proxies loaded next
+    // are loaded so too, and unarc.dll's own loads of them by name find them loaded.)
+    let lib = match arc_unpack::helpers::load_codec(std::path::Path::new(&args[0])) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("unarc-host: cannot load {}: {e}", args[0]);
