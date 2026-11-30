@@ -10,7 +10,7 @@
   "best_speedup": 5.6,
   "byte_identical": 129,
   "own_installer_total_s": 50100.2,
-  "arc_unpacker_total_s": 29075.1
+  "arc_unpacker_total_s": 29075.0
  },
  "repacks": [
   {
@@ -413,7 +413,7 @@
    "name": "Farming Simulator 17",
    "download_bytes": 3479992859,
    "own_installer_s": 332.7,
-   "arc_unpacker_s": 131,
+   "arc_unpacker_s": 130.9,
    "speedup": 2.54,
    "arc_unpacker_version": "1.0.12-dev",
    "byte_identical": true
