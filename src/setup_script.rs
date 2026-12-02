@@ -208,6 +208,13 @@ fn is_uninstaller(program: &str) -> bool {
     name.strip_prefix("unins").and_then(|r| r.strip_suffix(".exe")).is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// `taskkill /f /im <name>`: FitGirl's scripts kill leftover decoder processes by name after an
+/// archive (Call of Duty: Black Ops 2: `taskkill.exe /f /im cls-lolzx_x64.exe`).
+fn is_kill_by_name(program: &str, args: &str) -> bool {
+    let name = Path::new(program.trim_matches('"')).file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    matches!(name.as_str(), "taskkill.exe" | "taskkill") && args.split_whitespace().any(|a| a.eq_ignore_ascii_case("/im"))
+}
+
 /// Whether a repack file is an optional part (FitGirl: `fg-optional-*.bin`, language packs
 /// `fg-selective-*.bin`) rather than part of the base game.
 pub fn is_optional_archive(name: &str) -> bool {
@@ -481,6 +488,12 @@ impl<'a> InnoHost<'a> {
     fn exec(&mut self, program: &str, args: &str, dir: &str, wait: bool) -> Result<bool> {
         // FitGirl's installers flush the system file cache to free RAM first: it only costs time.
         if Path::new(program).file_name().is_some_and(|n| n.eq_ignore_ascii_case("FlushFileCache.exe")) {
+            return Ok(true);
+        }
+        // Killing leftover decoders by name: arc-unpack's own end with their step, and a kill by
+        // name could hit archives extracting beside this step. The script fails if it reports
+        // failure (Black Ops 2 went to its clean-up after fg-02).
+        if is_kill_by_name(program, args) {
             return Ok(true);
         }
         // FitGirl's scripts run `{uninstallexe} /VERYSILENT` to clean up after a failed step. In
@@ -1755,6 +1768,14 @@ mod tests {
         for no in ["uninstall.exe", "unins.exe", "unins000.dat", "x2.exe", r"C:\Games\unins000\game.exe"] {
             assert!(!is_uninstaller(no), "{no}");
         }
+    }
+
+    #[test]
+    fn kill_by_name_is_recognised() {
+        assert!(is_kill_by_name("taskkill.exe", " /f /im cls-lolzx_x64.exe"));
+        assert!(is_kill_by_name(r"C:\Windows\System32\TASKKILL.EXE", "/IM x.exe /F"));
+        assert!(!is_kill_by_name("taskkill.exe", " /f /pid 1234"));
+        assert!(!is_kill_by_name("killer.exe", " /f /im x.exe"));
     }
 
     #[cfg(windows)]
