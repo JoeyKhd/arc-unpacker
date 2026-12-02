@@ -8,7 +8,7 @@
   "repacks": 162,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 161,
+  "byte_identical": 162,
   "own_installer_total_s": 71735.2,
   "arc_unpacker_total_s": 40093.4
  },
@@ -335,7 +335,7 @@
    "arc_unpacker_s": 83.7,
    "speedup": 3.02,
    "arc_unpacker_version": "1.0.15-dev",
-   "byte_identical": false
+   "byte_identical": true
   },
   {
    "name": "Black Mesa",

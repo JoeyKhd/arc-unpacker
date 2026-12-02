@@ -116,6 +116,12 @@ def machine_label(m):
     return ", ".join(x for x in (cpu, f"{m.get('ram_gb')} GB RAM", disk) if x)
 
 
+def original_ok(o):
+    """Whether an original installer's run is usable. (Setup's log says "succeeded" once its own
+    files are in, also when its decoder hung afterwards and compare.ps1 had to stop it.)"""
+    return bool(o.get("log_succeeded")) and not (o.get("note") or "").startswith(("hung", "stalled", "timed out", "failed"))
+
+
 def records_from_result(res, ids):
     name = res.get("name", "")
     base = {
@@ -134,19 +140,19 @@ def records_from_result(res, ids):
         ) if x),
     }
     cmp = res.get("compare") or {}
+    o = res.get("original")
     identical = None
-    if cmp:
+    # (Not against an original install that failed: DRIVECLUB's died at 93% with the disk full in
+    # batch 84, and arc-unpack's complete install was counted as differing from it.)
+    if cmp and not (o and o.get("total_s") and not original_ok(o)):
         identical = cmp.get("differ") == 0 and cmp.get("only_original") == 0 and cmp.get("only_arc_unpack") == 0 and cmp.get("identical", 0) > 0
     out = []
-    o = res.get("original")
     if o and o.get("total_s"):
         out.append(dict(base, tool="original", version="setup.exe", settings="default",
                         seconds=o["total_s"], install_s=o["install_s"], verify_s=o.get("verify_s"),
                         files=o.get("files"), bytes=o.get("bytes"),
                         avg_cpu_pct=o.get("avg_cpu_pct"), ram_rise_gb=o.get("ram_rise_gb"),
-                        # (Setup's log says "succeeded" once its own files are in, also when its
-                        # decoder hung afterwards and compare.ps1 had to stop it.)
-                        ok=bool(o.get("log_succeeded")) and not (o.get("note") or "").startswith(("hung", "stalled", "timed out", "failed")),
+                        ok=original_ok(o),
                         note=scrub(o.get("note"), name)))
     a = res.get("arc_unpack")
     if a and a.get("total_s"):
@@ -223,7 +229,9 @@ def doc_rows(rows, names):
         v = max(vs, key=version_key)
         runs = [r for r in mine if r["tool"] == "arc-unpack" and r["version"] == v and r.get("ok")]
         o, a = statistics.median(orig), statistics.median([r["seconds"] for r in runs])
-        same = all(r.get("identical_to_original") for r in runs)
+        # (Runs without a verdict, compared with nothing usable, say nothing either way.)
+        verdicts = [r.get("identical_to_original") for r in runs if r.get("identical_to_original") is not None]
+        same = bool(verdicts) and all(verdicts)
         out.append((o / a, display(names.get(rid) or rid[:12]), mine[0]["packed_bytes"], o, a, v, same))
     out.sort(key=lambda x: (-round(x[0], 1), x[1].lower()))
     return out
