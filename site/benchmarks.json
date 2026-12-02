@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 149,
+  "repacks": 150,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 149,
-  "own_installer_total_s": 64567.1,
-  "arc_unpacker_total_s": 36500.0
+  "byte_identical": 150,
+  "own_installer_total_s": 64684.3,
+  "arc_unpacker_total_s": 36565.0
  },
  "repacks": [
   {
@@ -893,6 +893,15 @@
    "arc_unpacker_s": 92.2,
    "speedup": 1.83,
    "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "REPLACED",
+   "download_bytes": 1853603289,
+   "own_installer_s": 117.2,
+   "arc_unpacker_s": 65,
+   "speedup": 1.8,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
