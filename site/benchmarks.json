@@ -1,7 +1,7 @@
 {
  "title": "FitGirl repack install times: own installer vs arc-unpacker",
  "url": "https://joeykhd.github.io/arc-unpacker/",
- "updated": "2026-11-30",
+ "updated": "2026-12-02",
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
