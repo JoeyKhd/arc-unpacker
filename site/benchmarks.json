@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 161,
+  "repacks": 162,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 160,
-  "own_installer_total_s": 71606.3,
-  "arc_unpacker_total_s": 40016.7
+  "byte_identical": 161,
+  "own_installer_total_s": 71735.2,
+  "arc_unpacker_total_s": 40093.4
  },
  "repacks": [
   {
@@ -1019,6 +1019,15 @@
    "arc_unpacker_s": 92.5,
    "speedup": 1.73,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Football Manager 26 [FitGirl HV Repack]",
+   "download_bytes": 4793467111,
+   "own_installer_s": 128.9,
+   "arc_unpacker_s": 76.7,
+   "speedup": 1.68,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
