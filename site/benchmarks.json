@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 159,
+  "repacks": 160,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 158,
-  "own_installer_total_s": 70937.1,
-  "arc_unpacker_total_s": 39591.5
+  "byte_identical": 159,
+  "own_installer_total_s": 71220.0,
+  "arc_unpacker_total_s": 39688.3
  },
  "repacks": [
   {
@@ -336,6 +336,15 @@
    "speedup": 3.02,
    "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": false
+  },
+  {
+   "name": "Black Mesa",
+   "download_bytes": 10456245859,
+   "own_installer_s": 282.9,
+   "arc_unpacker_s": 96.8,
+   "speedup": 2.92,
+   "arc_unpacker_version": "1.0.15-dev",
+   "byte_identical": true
   },
   {
    "name": "Crysis 3 Remastered",
