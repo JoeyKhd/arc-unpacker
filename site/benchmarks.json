@@ -1371,6 +1371,15 @@
    "speedup": 0.96,
    "arc_unpacker_version": "1.0.8",
    "byte_identical": true
+  },
+  {
+   "name": "DRIVECLUB",
+   "download_bytes": 9634190500,
+   "own_installer_s": null,
+   "arc_unpacker_s": 81.1,
+   "speedup": null,
+   "arc_unpacker_version": "1.0.15-dev",
+   "byte_identical": null
   }
  ]
 }
