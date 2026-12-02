@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 158,
+  "repacks": 159,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 157,
-  "own_installer_total_s": 70575.7,
-  "arc_unpacker_total_s": 39443.8
+  "byte_identical": 158,
+  "own_installer_total_s": 70937.1,
+  "arc_unpacker_total_s": 39591.5
  },
  "repacks": [
   {
@@ -568,6 +568,15 @@
    "own_installer_s": 489.5,
    "arc_unpacker_s": 206,
    "speedup": 2.38,
+   "arc_unpacker_version": "1.0.15-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Tomb Raider DE",
+   "download_bytes": 12178165027,
+   "own_installer_s": 361.4,
+   "arc_unpacker_s": 147.7,
+   "speedup": 2.45,
    "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
