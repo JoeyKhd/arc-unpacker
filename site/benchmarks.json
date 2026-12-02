@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 155,
+  "repacks": 156,
   "overall_speedup": 1.8,
   "best_speedup": 5.6,
-  "byte_identical": 154,
-  "own_installer_total_s": 68294.8,
-  "arc_unpacker_total_s": 37944.5
+  "byte_identical": 155,
+  "own_installer_total_s": 68421.4,
+  "arc_unpacker_total_s": 37977.3
  },
  "repacks": [
   {
@@ -92,6 +92,15 @@
    "arc_unpacker_s": 36.4,
    "speedup": 3.91,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Taboo Trial",
+   "download_bytes": 3779439341,
+   "own_installer_s": 126.6,
+   "arc_unpacker_s": 32.8,
+   "speedup": 3.86,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
