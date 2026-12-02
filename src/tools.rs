@@ -272,6 +272,26 @@ pub fn map_listed_tool(path: &Path) -> bool {
 /// its unpack writes as the archive's folder and the name inside (`%s\%s` or `%s%s`, 0x4043a5).
 const INF_LISTED: &[(u64, &str)] = &[(40960, "a5ae6384eaa872e5543848dc892d10053252228a4c3df9186b9508aa6a9a0740")];
 
+/// Far Cry 4 Gold Edition's precomp.exe (3,822,592 B): FreeArc 0.67 (arc.exe) under another
+/// name; its `precomp` method is LZO's lzotest (zlib1.dll, `-m972 --dump=`). The script rebuilds
+/// 559 .fgpack2 archives with `precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl
+/// -m4x4:r0:t0:b64m:precomp:b8388608 --nodir X.fgpack2 X.fgpack&&del X.fgpack&&rd /q /s
+/// temp-fitgirl`, one after another (616 s, 3-7 cores each). From FreeArc's sources (ArcCreate.hs
+/// `tempfile_wrapper`, Compression/External/C_External.cpp `EXTERNAL_METHOD::DeCompress`): `a`
+/// reads its files and writes the archive through a temporary `freearcN.tmp` (the first N not
+/// taken) next to the archive, or in the work folder (-w) with `--create-in-workdir`, renamed at
+/// the end; each external compressor call runs in a fresh folder it makes inside the work folder
+/// (MYDIR::create_tempdir); arc.ini and arc.groups are read beside the program. lzotest (fopen
+/// only, no other program, no temp file) reads and writes the two files it is given there.
+const FREEARC: &[(u64, &str)] = &[(3822592, "b36b1be0a3c329675af4eece3193f08cf343ede57a6933033bf6004a50ab2a65")];
+
+/// Whether `path` is that FreeArc (see `FREEARC`).
+pub fn freearc_tool(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    FREEARC.iter().any(|k| k.0 == meta.len())
+        && sha256_file(path).is_ok_and(|d| FREEARC.iter().any(|k| k.0 == meta.len() && k.1 == crate::extract::hex(&d)))
+}
+
 /// Whether `path` is MGSV's fgpack2.exe (see `INF_LISTED`).
 pub fn inf_listed_tool(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else { return false };

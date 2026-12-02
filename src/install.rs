@@ -1869,6 +1869,9 @@ enum ToolKind {
     /// MGSV's fgpack2.exe (`tools::inf_listed_tool`): `fgpack2 X.inf` writes X.dat from the
     /// files X.inf lists.
     InfListed,
+    /// FreeArc (`tools::freearc_tool`, Far Cry 4's precomp.exe): `a archive files` with its own
+    /// work folder (`freearc_touches`).
+    FreeArcAdd,
 }
 
 /// Step numbers for the log: "step 86", "steps 85, 86".
@@ -1892,6 +1895,7 @@ fn tool_kind(tool: &Path, stand_in: Option<(&Path, &Path)>) -> Option<ToolKind> 
     named
         .or_else(|| crate::tools::map_listed_tool(tool).then_some(ToolKind::MapListed))
         .or_else(|| crate::tools::inf_listed_tool(tool).then_some(ToolKind::InfListed))
+        .or_else(|| crate::tools::freearc_tool(tool).then_some(ToolKind::FreeArcAdd))
 }
 
 const MIB: u64 = 1 << 20;
@@ -2478,6 +2482,7 @@ fn tool_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path, kind:
         Some(ToolKind::Named(skip, memory)) => (skip, memory),
         Some(ToolKind::MapListed) => return builder_touches(t, tool, args, dir),
         Some(ToolKind::InfListed) => return inf_touches(t, tool, args, dir),
+        Some(ToolKind::FreeArcAdd) => return freearc_touches(t, tool, args, dir),
         None => return Err(format!("{name} isn't known to touch only the files it is given")),
     };
     t.memory.push(tool_need(memory, args, skip, dir));
@@ -2602,6 +2607,110 @@ fn inf_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) -> Res
     }
     t.disk.push(Disk::Tree(tops));
     Ok(())
+}
+
+/// Adds what FreeArc's `a [switches] archive files` (`tools::FREEARC`) touches when it has a
+/// work folder of its own (-w) and builds the archive there (--create-in-workdir): it reads the
+/// files, writes the archive and the work folder (its temporary archive and its compressors'
+/// folders are in there), and reads its program, arc.ini and arc.groups. Without both, its
+/// temporary archive takes the first free `freearcN.tmp` next to the archive, a name another copy
+/// writing into that folder could take too. With -r it also packs files of that name in the
+/// folders' subfolders: only where there are none.
+fn freearc_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) -> Result<(), String> {
+    let (cmd, rest) = args.split_first().ok_or("FreeArc without a command")?;
+    if !cmd.eq_ignore_ascii_case("a") {
+        return Err(format!("FreeArc {cmd} (only `a` is known)"));
+    }
+    let (switches, words): (Vec<&String>, Vec<&String>) = rest.iter().partition(|w| w.starts_with('-'));
+    let lower: Vec<String> = switches.iter().map(|s| s.to_ascii_lowercase()).collect();
+    if !lower.iter().any(|s| s == "--create-in-workdir") {
+        return Err("FreeArc writes its temporary archive next to the archive (no --create-in-workdir)".into());
+    }
+    let works: Vec<&str> = switches.iter().filter_map(|s| s.strip_prefix("-w")).collect();
+    let [work] = works.as_slice() else { return Err("FreeArc without one work folder of its own (-w)".into()) };
+    // (Deleting what it packed, or another work folder spelled long.)
+    if work.is_empty() || lower.iter().any(|s| s == "-d" || s == "-df" || s.starts_with("--workdir") || s.starts_with("-ac")) {
+        return Err(format!("FreeArc with {}", lower.join(" ")));
+    }
+    let (archive, files) = words.split_first().ok_or("FreeArc without an archive")?;
+    if files.is_empty() || words.iter().any(|w| w.contains(['*', '?']) || w.starts_with('@')) {
+        return Err("FreeArc with no file, a wildcard or a list file".into());
+    }
+    let files: Vec<PathBuf> = files.iter().map(|f| resolve_in(dir, f)).collect();
+    if lower.iter().any(|s| s == "-r") {
+        for f in &files {
+            let folder = f.parent().unwrap_or(dir);
+            let sub = std::fs::read_dir(folder).map_err(|e| format!("reading {}: {e}", folder.display()))?.flatten().any(|e| e.path().is_dir());
+            if sub {
+                return Err(format!("FreeArc -r with subfolders in {}", folder.display()));
+            }
+        }
+    }
+    // Its own buffers (4x4's blocks of 64 MB) and twice the files; what it writes is about them.
+    t.memory.push(Need::Bytes(1 << 30, files.clone()));
+    t.disk.push(Disk::Files(files.clone()));
+    let key = touch_key(tool, &mut t.named)?;
+    t.reads.push(key.clone());
+    t.settled.push(key);
+    if let Some(home) = tool.parent() {
+        for config in ["arc.ini", "arc.groups"] {
+            t.reads.push(touch_key(&home.join(config), &mut t.named)?);
+        }
+    }
+    for f in &files {
+        t.reads.push(touch_key(f, &mut t.named)?);
+    }
+    t.writes.push(touch_key(&resolve_in(dir, archive), &mut t.named)?);
+    t.writes.push(touch_key(&resolve_in(dir, work), &mut t.named)?);
+    Ok(())
+}
+
+/// Far Cry 4's FreeArc steps (`tools::FREEARC`): `cmd /C precomp.exe a ... -wX ... &&...&&rd /q /s
+/// X` with X shared by all of them, so they ran one after another. This line with a work folder
+/// of the step's own (`X.arc-unpack-<n>`, in the `rd` too) and `--create-in-workdir`, for
+/// `freearc_touches`; None for any other line. Neither changes the archive's bytes (they say
+/// only where its temporary files go).
+fn freearc_own_workdir(args: &str, dir: &Path, n: usize, is_freearc: &mut dyn FnMut(&Path) -> bool) -> Option<String> {
+    let (head, line) = match args.find("/C ").or_else(|| args.find("/c ")) {
+        Some(i) if args[..i].trim().is_empty() => (&args[..i + 3], &args[i + 3..]),
+        _ => return None,
+    };
+    if line.contains(['"', '|', '<', '>', '%', '^', '(', ')', '!']) {
+        return None;
+    }
+    let segs = split_and_and(line)?;
+    let words: Vec<Vec<String>> = segs.iter().map(|s| cmd_words(s)).collect();
+    let i = words.iter().position(|w| w.first().is_some_and(|p| is_freearc(&resolve_in(dir, p))))?;
+    let ws = &words[i];
+    if !ws.get(1).is_some_and(|c| c.eq_ignore_ascii_case("a")) || ws.iter().any(|w| w.eq_ignore_ascii_case("--create-in-workdir")) {
+        return None;
+    }
+    let ats: Vec<usize> = ws.iter().enumerate().filter(|(_, w)| w.starts_with("-w") && w.len() > 2).map(|(k, _)| k).collect();
+    let [at] = ats.as_slice() else { return None };
+    let work = &ws[*at][2..];
+    if work.contains(['\\', '/', ':', '.']) {
+        return None;
+    }
+    let rd = |w: &Vec<String>| {
+        let l: Vec<String> = w.iter().map(|x| x.to_ascii_lowercase()).collect();
+        l.len() == 4 && (l[0] == "rd" || l[0] == "rmdir") && l[1..3].contains(&"/q".to_string()) && l[1..3].contains(&"/s".to_string()) && w[3].eq_ignore_ascii_case(work)
+    };
+    let r = words.iter().position(rd)?;
+    let own = format!("{work}.arc-unpack-{n}");
+    let mut out: Vec<String> = Vec::new();
+    for (k, w) in words.iter().enumerate() {
+        out.push(if k == i {
+            let mut v = w.clone();
+            v[*at] = format!("-w{own}");
+            v.insert(*at + 1, "--create-in-workdir".into());
+            v.join(" ")
+        } else if k == r {
+            format!("{} {} {} {own}", w[0], w[1], w[2])
+        } else {
+            segs[k].to_string()
+        });
+    }
+    Some(format!("{head}{}", out.join("&&")))
 }
 
 /// Adds what one of cmd's del/erase/move/copy/ren/rd/md (`cmd`, lowercase) touches. Every word
@@ -3922,15 +4031,24 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
             }
         }
         let alone = match step {
-            Step::Exec { program, args, dir, wait: true } => match self.overlap_touches(program, args, dir) {
-                Ok(touches) => {
-                    self.start_overlapped(program, args, dir, touches)?;
-                    events::info(self.sink, format!("step {}: {step} (runs beside the next steps)", self.n));
-                    self.start_prefetches();
-                    return Ok(true);
+            Step::Exec { program, args, dir, wait: true } => {
+                // (Far Cry 4's FreeArc steps beside others: each with its own work folder.)
+                let (stand_in, known) = (self.standins.as_ref().map(|s| (s.0.clone(), s.1.clone())), &mut self.safe_tools);
+                let own = freearc_own_workdir(args, dir, self.n, &mut |p: &Path| {
+                    kind_once(known, p, |p| tool_kind(p, stand_in.as_ref().map(|(p, m)| (p.as_path(), m.as_path())))) == Some(ToolKind::FreeArcAdd)
+                });
+                let args = own.as_deref().unwrap_or(args);
+                match self.overlap_touches(program, args, dir) {
+                    Ok(touches) => {
+                        self.start_overlapped(program, args, dir, touches)?;
+                        let how = if own.is_some() { " (runs beside the next steps, with a work folder of its own)" } else { " (runs beside the next steps)" };
+                        events::info(self.sink, format!("step {}: {step}{how}", self.n));
+                        self.start_prefetches();
+                        return Ok(true);
+                    }
+                    Err(why) => why,
                 }
-                Err(why) => why,
-            },
+            }
             Step::Exec { wait: false, .. } => "the script doesn't wait for it".into(),
             Step::Extract { .. } => extract_alone.unwrap_or_else(|| "it unpacks part of an archive".into()),
             Step::Rar { .. } | Step::SevenZip { .. } => "it unpacks an archive".into(),
@@ -5238,6 +5356,7 @@ mod tests {
             r"c:\run\tmp\x2.exe" | r"c:\run\tmp\fsb.exe" | r"c:\run\tmp\cls-precomp.dll" => Some(ToolKind::Named(0, Memory::Files)),
             r"c:\run\tmp\_redist\builder.exe" => Some(ToolKind::MapListed),
             r"c:\run\tmp\work\fgpack2.exe" => Some(ToolKind::InfListed),
+            r"c:\run\tmp\precomp.exe" => Some(ToolKind::FreeArcAdd),
             _ => None,
         }
     }
@@ -5543,6 +5662,36 @@ mod tests {
 
     fn touches(program: &str, args: &str, dir: &str) -> Result<Touches, String> {
         step_touches(Path::new(program), args, Path::new(dir), &mut test_kind, &|_| false)
+    }
+
+    #[test]
+    fn freearc_steps_get_their_own_work_folder() {
+        // Far Cry 4's steps 47 and 48: FreeArc (precomp.exe) shares temp-fitgirl, and deletes it.
+        let dir = std::env::temp_dir().join(format!("arcunp-freearc-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("mp18")).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let line = |f: &str| format!(r" /C C:\Run\tmp\precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl -m4x4:r0:t0:b64m:precomp:b8388608 --nodir mp18\{f}.fgpack2 mp18\{f}.fgpack&&del mp18\{f}.fgpack&&rd /q /s temp-fitgirl");
+        let is = &mut |p: &Path| p.to_string_lossy().eq_ignore_ascii_case(r"C:\Run\tmp\precomp.exe");
+        let own = freearc_own_workdir(&line("13"), &dir, 47, is).unwrap();
+        assert_eq!(
+            own,
+            r" /C C:\Run\tmp\precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl.arc-unpack-47 --create-in-workdir -m4x4:r0:t0:b64m:precomp:b8388608 --nodir mp18\13.fgpack2 mp18\13.fgpack&&del mp18\13.fgpack&&rd /q /s temp-fitgirl.arc-unpack-47"
+        );
+        let a = touches(CMD, &own, &d).unwrap();
+        let b = touches(CMD, &freearc_own_workdir(&line("14"), &dir, 48, is).unwrap(), &d).unwrap();
+        assert_eq!(a.conflict(&b), None);
+        assert!(a.writes.iter().any(|w| w.ends_with(r"\mp18\13.fgpack2")) && a.writes.iter().any(|w| w.ends_with(r"\temp-fitgirl.arc-unpack-47")));
+        // As the script has it, every step meets the next one in temp-fitgirl.
+        assert!(touches(CMD, &line("13"), &d).unwrap_err().contains("--create-in-workdir"));
+        // Another program, another command, a shared folder or one in another place: as it is.
+        assert_eq!(freearc_own_workdir(&line("13").replace("precomp.exe", "other.exe"), &dir, 47, is), None);
+        assert_eq!(freearc_own_workdir(&line("13").replace("rd /q /s temp-fitgirl", "rd /q /s other"), &dir, 47, is), None);
+        assert_eq!(freearc_own_workdir(&line("13").replace("-wtemp-fitgirl ", r"-wC:\t "), &dir, 47, is), None);
+        assert_eq!(freearc_own_workdir(&line("13").replace(" a -s;", " x -s;"), &dir, 47, is), None);
+        // -r packs files of the name in subfolders too: with one there, it runs alone.
+        std::fs::create_dir_all(dir.join("mp18").join("sub")).unwrap();
+        assert!(touches(CMD, &own, &d).unwrap_err().contains("subfolders"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
