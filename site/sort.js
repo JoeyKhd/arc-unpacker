@@ -1,7 +1,7 @@
 // Sorts the results table by the column whose heading button is pressed (numbers by each cell's
 // data-v, text by its content; pressing the same heading again reverses the order), and filters
 // its rows by the game names the search box matches.
-const table = document.getElementById("results");
+const table = document.getElementById("results-table");
 const body = table.tBodies[0];
 const heads = [...table.tHead.rows[0].cells];
 
@@ -40,4 +40,26 @@ search.addEventListener("input", () => {
   }
   noMatch.hidden = shown > 0;
   count.textContent = q === "" ? count.dataset.idle : `${shown} of ${names.size} repacks`;
+});
+
+// The benchmark card's tabs: one comparison in view at a time (arrow keys move between tabs).
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+const show = (tab) => {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  }
+};
+tabs.forEach((tab, i) => {
+  tab.addEventListener("click", () => show(tab));
+  tab.addEventListener("keydown", (ev) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    const to = ev.key === "Home" ? 0 : ev.key === "End" ? tabs.length - 1 : step ? (i + step + tabs.length) % tabs.length : null;
+    if (to === null) return;
+    ev.preventDefault();
+    tabs[to].focus();
+    show(tabs[to]);
+  });
 });

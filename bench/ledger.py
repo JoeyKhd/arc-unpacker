@@ -15,6 +15,7 @@ import argparse
 import glob
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -315,6 +316,50 @@ def fmt_long(s):
     return f"{s // 3600} h {s % 3600 // 60:02d} min" if s >= 3600 else fmt_time(s)
 
 
+# Games the page's benchmark card offers beside the total (skipped when not in the results).
+FEATURED = ["Pro Evolution Soccer 2017", "God of War", "Batman - Arkham City"]
+
+
+def axis(top_s):
+    """Ticks for a time axis from 0 that covers `top_s` seconds in at most 5 steps: (end, [(s, label)])."""
+    for step in [10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 5 * 3600, 10 * 3600]:
+        k = max(1, math.ceil(top_s / step))
+        if k <= 5:
+            break
+    unit = (3600, "h") if step >= 3600 else (60, "min") if step >= 60 else (1, "s")
+    return k * step, [(i * step, f"{i * step // unit[0]} {unit[1]}") for i in range(k + 1)]
+
+
+def bench_card(out, so, sa, n, e):
+    """The page's benchmark card: one tab per comparison (all repacks, then FEATURED), each a
+    panel with arc-unpacker's and the own installer's time as bars on one zero-based axis."""
+    by_name = {x[1]: x for x in out}
+    cases = [(f"All {n} repacks", f"Installing all {n} repacks", "total time · lower is better", sa, so, fmt_long)]
+    cases += [(g, f"Installing {g}", "install time · lower is better", by_name[g][4], by_name[g][3], fmt_time) for g in FEATURED if g in by_name]
+    tabs, panels = [], []
+    for i, (tab, title, sub, arc, own, fmt) in enumerate(cases):
+        end, ticks = axis(own)
+        on = i == 0
+        tabs.append(f'          <button type="button" role="tab" id="bench-tab-{i}" aria-controls="bench-panel-{i}" aria-selected="{str(on).lower()}"'
+                    f' tabindex="{0 if on else -1}" class="bench-tab">{e(tab)}</button>')
+        bar = lambda label, s, cls, val_cls: (
+            f'            <div class="bench-row"><span class="bench-label {val_cls}">{label}</span><div class="bench-track">'
+            f'<span class="bench-bar {cls}" style="--w:{s / end:.4f}"></span><span class="bench-val {val_cls}" style="--w:{s / end:.4f}">{fmt(s)}</span></div></div>')
+        tick_html = "".join(f'<span style="--w:{s / end:.4f}">{label}</span>' for s, label in ticks)
+        panels.append("\n".join([
+            f'        <div role="tabpanel" id="bench-panel-{i}" aria-labelledby="bench-tab-{i}" class="bench-panel"{"" if on else " hidden"}>',
+            f'          <h2 class="bench-title">{e(title)}</h2>',
+            f'          <p class="bench-sub">{sub}</p>',
+            '          <div class="bench-chart">',
+            bar("arc-unpacker", arc, "bg-green-500", "font-semibold text-white"),
+            bar("Own installer", own, "bg-zinc-400", "text-zinc-300"),
+            f'            <div class="bench-axis" aria-hidden="true">{tick_html}</div>',
+            '          </div>',
+            '        </div>',
+        ]))
+    return "\n".join(tabs), "\n".join(panels)
+
+
 def write_site(repo, rows, out, others):
     """The benchmark page, site/index.html (from site/template.html), with the table already in
     the HTML so search engines and LLMs read it without running the sort script, and the same
@@ -346,6 +391,9 @@ def write_site(repo, rows, out, others):
             f'<td {wide} data-v="{rank[v]}">{e(v)}</td></tr>',
         ])
 
+    tabs, panels = bench_card(out, so, sa, n, e)
+    rig = " · ".join([*machine.split(", "), conditions.split(";")[0].strip(), "medians of the runs"])
+    identical_short = "byte-identical in every one" if same == n else f"byte-identical in {same} of {n}"
     body = [row(name, packed, o, a, speed, v) for speed, name, packed, o, a, v, _ in out]
     body += [row(name, packed, None, a, None, v) for name, packed, a, v in others]
     jsonld = {
@@ -363,7 +411,8 @@ def write_site(repo, rows, out, others):
     }
     fill = {
         "OVERALL": overall, "BEST": best, "N": str(n), "IDENTICAL": identical, "ROWS": "\n".join(body),
-        "TOTAL_ORIG": fmt_long(so), "TOTAL_ARC": fmt_long(sa), "ARC_SHARE": f"{sa / so:.3f}", "MACHINE": e(machine), "CONDITIONS": e(conditions),
+        "TOTAL_ORIG": fmt_long(so), "TOTAL_ARC": fmt_long(sa), "MACHINE": e(machine), "CONDITIONS": e(conditions),
+        "BENCH_TABS": tabs, "BENCH_PANELS": panels, "RIG": e(rig), "IDENTICAL_SHORT": identical_short,
         "UPDATED": updated, "JSONLD": json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/"),
     }
     page = (site / "template.html").read_text(encoding="utf-8")

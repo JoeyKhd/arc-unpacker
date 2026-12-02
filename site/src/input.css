@@ -1,36 +1,56 @@
 @import "tailwindcss";
 
-/* The page and its sort script; the build runs in site/. */
+/* The page and its scripts; the build runs in site/. */
 @source "../template.html";
 @source "../index.html";
 
 @layer components {
   .focus-ring { @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400; }
+  .nav-link { @apply hidden rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400 text-[20px] font-semibold whitespace-nowrap text-zinc-100 hover:text-white lg:inline; }
 
-  /* Total time of all repacks: one bar per installer on one scale (--w is its share of the
-     longest), each followed by its time. */
-  .totals { @apply grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 sm:gap-x-9 sm:gap-y-2.5; }
-  .totals dt { @apply font-semibold text-white sm:text-[19px]; }
-  .totals dd { @apply flex min-w-0 items-center gap-3 whitespace-nowrap tabular-nums sm:gap-4 sm:text-[19px]; }
-  .total-bar { @apply block h-2.5 shrink-0 rounded-[3px] sm:h-[18px]; width: calc(var(--w) * (100% - 8.125rem)); }
+  /* The benchmark card: a tab per comparison, each a panel with arc-unpacker's and the own
+     installer's time as bars on one zero-based axis (--w is a share of the axis), and the
+     time just past each bar's end. */
+  .bench-tabs { @apply flex gap-1 overflow-x-auto border-b border-zinc-800 px-3 lg:gap-2 lg:px-[18px]; scrollbar-width: none; }
+  .bench-tab {
+    @apply relative shrink-0 cursor-pointer px-2 pt-4 pb-3.5 text-[14px] font-medium whitespace-nowrap text-zinc-400 hover:text-zinc-200 lg:px-[10px] lg:pt-[22px] lg:pb-[24px] lg:text-[18px];
+    @apply focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
+  }
+  .bench-tab[aria-selected="true"] { @apply text-white; }
+  .bench-tab[aria-selected="true"]::after { content: ""; @apply absolute inset-x-0 -bottom-px h-[3px] bg-green-500; }
+  .bench-panel { @apply px-5 pt-6 pb-5 lg:px-7 lg:pt-[30px] lg:pb-[48px]; }
+  .bench-title { @apply text-[22px] leading-tight font-bold tracking-tight text-white lg:text-[38px]; }
+  .bench-sub { @apply mt-1 text-[14px] text-zinc-400 lg:mt-1 lg:text-[22px]; }
+  .bench-chart { @apply relative mt-6 lg:mt-[24px]; --label: 6.5rem; --room: 6.75rem; }
+  .bench-chart::before { content: ""; @apply absolute top-0 bottom-[34px] w-[2px] bg-zinc-500 lg:bottom-[44px]; left: var(--label); }
+  .bench-row { @apply grid h-11 items-center lg:h-[57px]; grid-template-columns: var(--label) 1fr; }
+  .bench-label { @apply text-[14px] lg:text-[22px]; }
+  .bench-track { @apply relative; margin-right: var(--room); }
+  .bench-bar { @apply block h-4 lg:h-[31px]; width: calc(var(--w) * 100%); }
+  .bench-val { @apply absolute top-1/2 -translate-y-1/2 font-mono text-[13px] whitespace-nowrap lg:text-[22px]; left: calc(var(--w) * 100% + 0.75rem); }
+  .bench-axis { @apply relative mt-2 h-[26px] border-t-2 border-zinc-500 text-[12px] text-zinc-400 lg:mt-3 lg:h-[32px] lg:text-[18px]; margin-left: var(--label); margin-right: var(--room); }
+  .bench-axis span { @apply absolute top-2 -translate-x-1/2 whitespace-nowrap lg:top-[14px]; left: calc(var(--w) * 100%); }
+  .bench-axis span::before { content: ""; @apply absolute -top-2 left-1/2 h-1.5 w-[2px] -translate-x-1/2 bg-zinc-500 lg:-top-[14px] lg:h-2.5; }
+  @media (width >= 64rem) { .bench-chart { --label: 9rem; --room: 9.75rem; } }
+  @media (width >= 90rem) { .bench-tab { font-size: 20px; } }
 
   /* Table cells, and the heading buttons that sort them (an arrow marks the sorted column; the
-     others show one on hover). Full size from 1024 px; below that, game names and headings wrap so the times and the
-     speed-up fit beside them. */
-  #results { @apply text-xs sm:text-[15px] lg:text-[18px] lg:leading-[26px]; }
-  #results th, #results td { @apply px-1.5 py-2.5 whitespace-nowrap sm:px-3 lg:px-5 lg:py-[9px]; }
-  #results tbody th { @apply min-w-28 font-semibold whitespace-normal text-white; }
-  #results tbody td { @apply text-zinc-200; }
-  #results thead th { @apply p-0 font-semibold whitespace-normal lg:whitespace-nowrap; }
+     others show one on hover). Full size from 1024 px; below that, game names and headings wrap
+     so the times and the speed-up fit beside them. */
+  #results-table { @apply text-xs sm:text-[15px] lg:text-[18px] lg:leading-[26px]; }
+  #results-table th, #results-table td { @apply px-1.5 py-2.5 whitespace-nowrap sm:px-3 lg:px-5 lg:py-[9px]; }
+  #results-table tbody th { @apply min-w-28 font-semibold whitespace-normal text-white; }
+  #results-table tbody td { @apply text-zinc-200; }
+  #results-table thead th { @apply p-0 font-semibold whitespace-normal lg:whitespace-nowrap; }
   .sort {
     @apply flex w-full items-center gap-1.5 px-1.5 py-2.5 text-left leading-tight hover:text-white sm:px-3 lg:px-5 lg:py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
   }
-  #results thead th.text-right .sort { @apply justify-end text-right; }
-  #results th[aria-sort] .sort::after { content: "↕"; @apply text-zinc-600 opacity-0; }
-  #results th[aria-sort] .sort:is(:hover, :focus-visible)::after { @apply opacity-100; }
-  #results th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-500 opacity-100; }
-  #results th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-500 opacity-100; }
-  #results tbody tr:hover { @apply bg-zinc-900/60; }
+  #results-table thead th.text-right .sort { @apply justify-end text-right; }
+  #results-table th[aria-sort] .sort::after { content: "↕"; @apply text-zinc-600 opacity-0; }
+  #results-table th[aria-sort] .sort:is(:hover, :focus-visible)::after { @apply opacity-100; }
+  #results-table th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-500 opacity-100; }
+  #results-table th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-500 opacity-100; }
+  #results-table tbody tr:hover { @apply bg-zinc-900/60; }
 
   /* The speed-up: a bar as long as its share of the best one, then the figure. */
   .speed { @apply flex items-center gap-3 font-semibold text-green-500 lg:gap-3.5; }
