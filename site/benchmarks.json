@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 153,
-  "overall_speedup": 1.78,
+  "repacks": 154,
+  "overall_speedup": 1.8,
   "best_speedup": 5.6,
-  "byte_identical": 153,
-  "own_installer_total_s": 66083.0,
-  "arc_unpacker_total_s": 37219.9
+  "byte_identical": 154,
+  "own_installer_total_s": 68041.7,
+  "arc_unpacker_total_s": 37860.8
  },
  "repacks": [
   {
@@ -254,6 +254,15 @@
    "arc_unpacker_s": 31.5,
    "speedup": 3.13,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "NARUTO X BORUTO - UNSC",
+   "download_bytes": 20619873717,
+   "own_installer_s": 1958.7,
+   "arc_unpacker_s": 640.9,
+   "speedup": 3.06,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
