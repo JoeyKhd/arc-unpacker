@@ -727,6 +727,15 @@ struct App {
     settled_frames: u32,
     shots_taken: u32,
     auto_install: bool,
+    /// The path being typed in, if one is (clicking a step's path turns it into a text box).
+    editing: Option<Field>,
+}
+
+/// The two paths the window asks for.
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Repack,
+    Target,
 }
 
 impl App {
@@ -767,6 +776,7 @@ impl App {
             settled_frames: 0,
             shots_taken: 0,
             auto_install: flags.auto_install,
+            editing: None,
         };
         if let Some(d) = flags.repack {
             app.set_repack(&d);
@@ -1069,29 +1079,72 @@ fn save_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, enabled: bool) -> bool {
-    let mut changed = false;
-    ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(78.0, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_size(egui::vec2(78.0, 32.0));
-            ui.label(RichText::new(label).color(MUTED));
-        });
-        let w = ui.available_width() - 104.0;
-        let edit = ui.add_enabled(enabled, egui::TextEdit::singleline(value).hint_text(hint).desired_width(w).margin(egui::vec2(10.0, 6.0)));
-        changed |= edit.changed();
-        // Explorer's Copy as path (Ctrl+Shift+C) puts the path in double quotes, a character no
-        // Windows file name can have, so a pasted one would never be found.
-        if edit.changed() && value.contains('"') {
-            value.retain(|c| c != '"');
+/// The icons of the three steps, drawn as lines in the logo's isometric style (sized for 44 px).
+#[derive(Clone, Copy)]
+enum StepIcon {
+    Repack,
+    Drive,
+    Install,
+    Done,
+}
+
+fn step_icon(painter: &egui::Painter, kind: StepIcon, r: egui::Rect, color: Color32) {
+    use egui::{Shape, Stroke, vec2};
+    let k = r.width() / 44.0;
+    let s = Stroke::new(2.6, color);
+    let at = |x: f32, y: f32| r.min + vec2(x, y) * k;
+    match kind {
+        StepIcon::Repack => {
+            // A box, as the logo's, with the tape across its lid.
+            let (top, ur, lr, bottom, ll, ul, mid) = (at(22.0, 3.0), at(40.0, 12.0), at(40.0, 32.0), at(22.0, 41.0), at(4.0, 32.0), at(4.0, 12.0), at(22.0, 21.0));
+            painter.add(Shape::closed_line(vec![top, ur, lr, bottom, ll, ul], s));
+            painter.add(Shape::line(vec![ul, mid, ur], s));
+            painter.line_segment([mid, bottom], s);
+            painter.line_segment([at(13.0, 7.5), at(31.0, 16.5)], s);
         }
-        if ui.add_enabled(enabled, egui::Button::new("Browse…")).clicked()
-            && let Some(d) = rfd::FileDialog::new().pick_folder()
-        {
-            *value = d.display().to_string();
-            changed = true;
+        StepIcon::Drive => {
+            painter.add(Shape::closed_line(vec![at(9.0, 9.0), at(35.0, 9.0), at(42.0, 22.0), at(42.0, 35.0), at(2.0, 35.0), at(2.0, 22.0)], s));
+            painter.line_segment([at(2.0, 22.0), at(42.0, 22.0)], s);
+            painter.circle_filled(at(34.5, 28.5), 2.4 * k, color);
         }
-    });
-    changed
+        StepIcon::Install => {
+            painter.line_segment([at(22.0, 3.0), at(22.0, 27.0)], s);
+            painter.add(Shape::line(vec![at(12.5, 17.5), at(22.0, 27.0), at(31.5, 17.5)], s));
+            painter.add(Shape::line(vec![at(4.0, 25.0), at(4.0, 37.0), at(40.0, 37.0), at(40.0, 25.0)], s));
+        }
+        StepIcon::Done => {
+            painter.circle_stroke(at(22.0, 22.0), 18.0 * k, s);
+            painter.add(Shape::line(vec![at(14.0, 22.5), at(20.0, 28.5), at(31.0, 16.5)], s));
+        }
+    }
+}
+
+/// The drive a path is on ("C:"), for "free on C:".
+fn drive_of(path: &str) -> String {
+    Path::new(path).components().next().map(|p| p.as_os_str().to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Before installing, what the install step says: whether Install can be pressed, the line
+/// under its button, and what's wrong (said across the window, under the steps).
+struct Readiness {
+    can: bool,
+    adding: bool,
+    caption: String,
+    problem: Option<(Color32, String)>,
+    /// A changed choice is being re-checked: the previous result stays, dimmed, so nothing moves.
+    dim: bool,
+}
+
+/// The install in progress, as the install step shows it.
+struct ProgressView {
+    title: String,
+    /// "Step 3 of 749 · ..." while the installer's steps run.
+    sub: String,
+    frac: f64,
+    show_bar: bool,
+    /// Speed and time left.
+    rate: String,
+    cancelled: bool,
 }
 
 impl eframe::App for App {
@@ -1112,43 +1165,40 @@ impl eframe::App for App {
             .logo
             .get_or_insert_with(|| ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([128, 128], LOGO), egui::TextureOptions::LINEAR))
             .clone();
-        egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin { left: 18, right: 18, top: 12, bottom: 26 }).show(ui, |ui| {
-            // Panels come first: the Install bar keeps the foot of the window.
+        egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin { left: 18, right: 18, top: 12, bottom: 18 }).show(ui, |ui| {
+            // Panels come first: the options keep the foot of the window.
             if self.offers_install() && !dragging {
-                egui::Panel::bottom("install-bar")
-                    .frame(egui::Frame::new().inner_margin(egui::Margin { top: 16, ..Default::default() }))
-                    .show(ui, |ui| self.install_bar(ui, &ctx));
+                egui::Panel::bottom("options")
+                    .frame(egui::Frame::new().inner_margin(egui::Margin { top: 14, left: 6, ..Default::default() }))
+                    .show(ui, |ui| self.options_row(ui));
             }
             ui.horizontal(|ui| {
-                ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(32.0, 32.0)));
+                ui.add_space(4.0);
+                ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(42.0, 42.0)));
                 ui.add_space(6.0);
-                ui.label(sb("arc-unpack", 19.0).color(Color32::WHITE));
+                ui.label(sb("arc-unpack", 23.0).color(Color32::WHITE));
             });
-            // The game, once its repack is read: the installer's own name for it.
-            if let Some(name) = self.game_name() {
-                ui.add_space(5.0);
-                ui.label(sb(name, 28.0).color(Color32::WHITE));
-                ui.add_space(2.0);
-            } else {
-                ui.add_space(12.0);
-            }
-
-            let before = self.repack.clone();
-            if folder_row(ui, "Repack", &mut self.repack, "the repack folder (with setup.exe and the .bin files)", !busy) && self.repack != before {
-                self.edited = Instant::now();
-                if self.target_auto {
-                    self.target = default_target(Path::new(self.repack.trim()));
+            ui.add_space(1.0);
+            let ready = self.step_row(ui, &ctx, busy);
+            if !busy && !self.installed() && self.analyzing.is_none() {
+                if let Some((color, text)) = &ready.problem {
+                    // (Some come from an error that starts in lower case.)
+                    let mut t = text.clone();
+                    if let Some(first) = t.get(..1) {
+                        t.replace_range(..1, &first.to_uppercase());
+                    }
+                    status(ui, if ready.dim { ui.visuals().weak_text_color() } else { *color }, t);
+                }
+                if let Some(Ok(a)) = &self.analysis
+                    && let Some(note) = &a.note
+                {
+                    status(ui, WARN, note.clone());
                 }
             }
-            ui.add_space(-4.0);
-            if folder_row(ui, "Install to", &mut self.target, "where the game goes", !busy) {
-                self.target_auto = false;
-            }
-            ui.add_space(8.0);
+            ui.add_space(12.0);
 
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 if dragging {
-                    ui.add_space(8.0);
                     let _ = drop_zone(ui, true);
                     return;
                 }
@@ -1192,9 +1242,249 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// The window's top: three steps, left to right, as single-purpose tools such as Etcher lay
+    /// them out: the repack, where it goes, and the install (its button, then its progress,
+    /// then how it went). Returns what the install step found before installing.
+    fn step_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, busy: bool) -> Readiness {
+        use egui::{Rect, Stroke, UiBuilder, pos2, vec2};
+        let ready = self.readiness();
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 150.0), egui::Sense::hover());
+        let col1 = Rect::from_min_size(row.min + vec2(10.0, 0.0), vec2(232.0, row.height()));
+        let col2 = Rect::from_min_size(row.min + vec2(260.0, 0.0), vec2(214.0, row.height()));
+        let col3 = Rect::from_min_max(pos2(row.right() - 202.0, row.top()), pos2(row.right() - 4.0, row.bottom()));
+        let icon = |col: Rect| Rect::from_min_size(col.min + vec2(0.0, 6.0), vec2(44.0, 44.0));
+        let icon3 = Rect::from_min_size(col3.min + vec2(21.0, 4.0), vec2(48.0, 48.0));
+        let text = |col: Rect| Rect::from_min_max(pos2(col.left(), row.top() + 56.0), col.max);
+        let painter = ui.painter().clone();
+        let have = !self.repack.trim().is_empty();
+        let y = row.top() + 29.0;
+        let line = Stroke::new(2.0, BORDER_STRONG);
+        painter.line_segment([pos2(col1.left() + 111.0, y), pos2(col2.left() - 27.0, y)], line);
+        painter.line_segment([pos2(col2.left() + 92.0, y), pos2(icon3.left() - 30.0, y)], line);
+        step_icon(&painter, StepIcon::Repack, icon(col1), if have { TEXT } else { MUTED });
+        step_icon(&painter, StepIcon::Drive, icon(col2), if have { TEXT } else { MUTED });
+
+        // 1. The repack: the game's name, its folder, Change.
+        ui.scope_builder(UiBuilder::new().max_rect(text(col1)), |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.label(RichText::new("Repack").color(MUTED));
+            let name = self.game_name().or_else(|| Path::new(self.repack.trim()).file_name().map(|n| n.to_string_lossy().into_owned()));
+            let shown = match name {
+                Some(n) => sb(n, 19.0).color(Color32::WHITE),
+                None => sb("No repack yet", 19.0).color(MUTED),
+            };
+            ui.add(egui::Label::new(shown).truncate());
+            let path = if have { self.repack.trim().to_string() } else { "The folder with setup.exe and the .bin files".into() };
+            self.path_text(ui, Field::Repack, busy, RichText::new(path).size(13.5).color(MUTED), "the repack folder");
+            if !busy
+                && ui.link(if have { "Change" } else { "Choose…" }).clicked()
+                && let Some(dir) = rfd::FileDialog::new().pick_folder().and_then(repack_dir_of)
+            {
+                self.set_repack(&dir);
+            }
+        });
+
+        // 2. Where it goes: the folder, the space free there, Change.
+        ui.scope_builder(UiBuilder::new().max_rect(text(col2)), |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.label(RichText::new("Install to").color(MUTED));
+            let target = self.target.trim().to_string();
+            let shown = if target.is_empty() { sb("Chosen with the repack", 19.0).color(MUTED) } else { sb(target.clone(), 19.0).color(Color32::WHITE) };
+            self.path_text(ui, Field::Target, busy, shown, "where the game goes");
+            let free = if target.is_empty() { None } else { self.free_space() };
+            let line = match free {
+                Some(f) => {
+                    let short = self.check.as_ref().is_some_and(|c| c.need + (1 << 30) > f);
+                    RichText::new(format!("{} free on {}", human(f), drive_of(&target))).size(13.5).color(if short { BAD } else { MUTED })
+                }
+                None => RichText::new(" ").size(13.5),
+            };
+            ui.label(line);
+            if !busy
+                && have
+                && ui.link("Change").clicked()
+                && let Some(d) = rfd::FileDialog::new().pick_folder()
+            {
+                self.target = d.display().to_string();
+                self.target_auto = false;
+            }
+        });
+
+        // 3. The install: its button; while it runs, its progress; once done, how it went.
+        let area = Rect::from_min_max(pos2(col3.left(), row.top() + 62.0), col3.max);
+        if busy {
+            // The Install button becomes the progress: it fills up, with the phase and percentage
+            // on it (dark on the green part, white on the rest), and the time left under it.
+            step_icon(&painter, StepIcon::Install, icon3, ACCENT);
+            let v = self.progress_view();
+            let b = Rect::from_min_size(pos2(col3.left(), row.top() + 66.0), vec2(col3.width(), 48.0));
+            painter.rect_filled(b, 8, Color32::from_rgb(22, 38, 28));
+            let frac = if v.show_bar { v.frac as f32 } else { 0.0 };
+            let filled = Rect::from_min_max(b.min, pos2(b.left() + b.width() * frac, b.bottom()));
+            painter.with_clip_rect(filled).rect_filled(b, 8, ACCENT);
+            let label = if v.cancelled || !v.show_bar { v.title.clone() } else { format!("{} {}%", v.title, (v.frac * 100.0).floor()) };
+            let font = egui::FontId::new(18.0, semibold());
+            painter.with_clip_rect(filled).text(b.center(), egui::Align2::CENTER_CENTER, &label, font.clone(), Color32::from_rgb(5, 24, 12));
+            painter
+                .with_clip_rect(Rect::from_min_max(pos2(filled.right(), b.top()), b.max))
+                .text(b.center(), egui::Align2::CENTER_CENTER, &label, font, Color32::WHITE);
+            if !v.cancelled {
+                painter.text(pos2(b.center().x, b.bottom() + 16.0), egui::Align2::CENTER_CENTER, &v.rate, egui::FontId::proportional(14.0), MUTED);
+            }
+            // Stop, where it's always in view.
+            if let Some(r) = &self.running
+                && !v.cancelled
+            {
+                let at = Rect::from_center_size(pos2(b.center().x, b.bottom() + 40.0), vec2(col3.width(), 20.0));
+                let stop = ui.put(at, |ui: &mut egui::Ui| ui.vertical_centered(|ui| ui.link(RichText::new("Stop installing").color(MUTED))).inner);
+                if stop.clicked() {
+                    r.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+        } else if self.installed() {
+            step_icon(&painter, StepIcon::Done, icon3, OK);
+            let (title, secs) = match &self.outcome {
+                Some(Outcome::Done { secs, .. }) => (self.adding.as_ref().map(|p| format!("Added {p}")).unwrap_or_else(|| "Installed".to_string()), *secs),
+                _ => (String::new(), 0.0),
+            };
+            ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.add(egui::Label::new(sb(title, 19.0).color(Color32::WHITE)).truncate());
+                ui.label(RichText::new(format!("in {}", duration(secs))).color(MUTED));
+                ui.add_space(4.0);
+                let open = egui::Button::new(RichText::new("Open game folder").color(TEXT)).fill(SURFACE).stroke(Stroke::new(1.0, BORDER_STRONG)).corner_radius(8);
+                if ui.add(open.min_size(vec2(ui.available_width(), 34.0))).clicked() {
+                    // (By its full path: a bare name is looked for next to this program first.)
+                    let _ = std::process::Command::new(arc_unpack::sysdirs::explorer()).arg(self.target.trim()).spawn();
+                }
+            });
+        } else {
+            step_icon(&painter, StepIcon::Install, icon3, if ready.can { ACCENT } else { MUTED });
+            let (label, size) = if ready.adding { ("Add to installed game", 17.0) } else { ("Install", 21.0) };
+            let label = sb(label, size);
+            let button = egui::Button::new(if ready.can { label.color(Color32::from_rgb(5, 24, 12)) } else { label.color(MUTED) })
+                .fill(if ready.can { ACCENT } else { Color32::from_rgb(32, 32, 36) })
+                .stroke(Stroke::NONE)
+                .corner_radius(8);
+            let b = Rect::from_min_size(pos2(col3.left(), row.top() + 66.0), vec2(col3.width(), 48.0));
+            if ui.put(b, |ui: &mut egui::Ui| ui.add_enabled(ready.can, button.min_size(b.size()))).clicked() {
+                self.start(ctx);
+            }
+            let ink = if ready.dim { ui.visuals().weak_text_color() } else { MUTED };
+            painter.text(
+                pos2(b.center().x, b.bottom() + 16.0),
+                egui::Align2::CENTER_CENTER,
+                &ready.caption,
+                egui::FontId::proportional(14.0),
+                ink,
+            );
+        }
+        // The steps' own placements (the button above all) moved the cursor; the row is its height.
+        ui.advance_cursor_after_rect(row);
+        ready
+    }
+
+    /// A step's path as text; clicking it turns it into a text box for typing or pasting a
+    /// path (Enter or clicking elsewhere ends that).
+    fn path_text(&mut self, ui: &mut egui::Ui, field: Field, busy: bool, shown: RichText, hint: &str) {
+        let id = ui.make_persistent_id(("path", field as u8));
+        if self.editing == Some(field) && !busy {
+            let (changed, done) = {
+                let value = match field {
+                    Field::Repack => &mut self.repack,
+                    Field::Target => &mut self.target,
+                };
+                let edit = ui.add(egui::TextEdit::singleline(value).id(id).hint_text(hint).desired_width(ui.available_width()).margin(egui::vec2(6.0, 2.0)));
+                // Explorer's Copy as path (Ctrl+Shift+C) puts the path in double quotes, a
+                // character no Windows file name can have, so a pasted one would never be found.
+                if edit.changed() && value.contains('"') {
+                    value.retain(|c| c != '"');
+                }
+                (edit.changed(), edit.lost_focus())
+            };
+            if changed {
+                match field {
+                    Field::Repack => {
+                        self.edited = Instant::now();
+                        if self.target_auto {
+                            self.target = default_target(Path::new(self.repack.trim()));
+                        }
+                    }
+                    Field::Target => self.target_auto = false,
+                }
+            }
+            if done {
+                self.editing = None;
+            }
+            return;
+        }
+        let full = match field {
+            Field::Repack => self.repack.trim(),
+            Field::Target => self.target.trim(),
+        };
+        let tip = if full.is_empty() { "Click to type or paste a path".to_string() } else { format!("{full}\nClick to type or paste another path") };
+        let resp = ui.add(egui::Label::new(shown).truncate().sense(egui::Sense::click()));
+        if !busy {
+            let resp = resp.on_hover_cursor(egui::CursorIcon::Text).on_hover_text(tip);
+            if resp.clicked() {
+                self.editing = Some(field);
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+        }
+    }
+
+    /// Whether the last install succeeded (then the steps show how it went, until another
+    /// repack is picked).
+    fn installed(&self) -> bool {
+        matches!(&self.outcome, Some(Outcome::Done { report, .. }) if report.summary.problems.is_empty() && !report.summary.cancelled)
+    }
+
+    /// Pre-flight: are the needed files here, and does it fit?
+    fn readiness(&mut self) -> Readiness {
+        let mut r = Readiness { can: false, adding: false, caption: String::new(), problem: None, dim: false };
+        let Some(Ok(a)) = self.analysis.clone() else {
+            if self.repack.trim().is_empty() {
+                r.caption = "Choose a repack first".into();
+            }
+            return r;
+        };
+        let free = self.free_space();
+        r.dim = self.checking.is_some() && self.check_started.elapsed() > Duration::from_millis(150);
+        let Some(c) = &self.check else {
+            r.caption = "Checking what's needed…".into();
+            return r;
+        };
+        let fits = free.is_none_or(|f| f > c.need + (1 << 30));
+        r.adding = c.parts.only_optional;
+        if let (true, Some(Err(e))) = (r.adding, &c.installed) {
+            r.problem = Some((BAD, format!("{e}. Choose the folder the game is installed in, or tick the base game.")));
+        } else if r.adding && c.archives == 0 {
+            r.problem = Some((WARN, "Tick the parts to add to the installed game.".into()));
+        } else if !c.missing.is_empty() {
+            let (s, it) = if c.missing.len() == 1 { ("", "it") } else { ("s", "them") };
+            r.problem = Some((BAD, format!("Missing file{s}: {}. Download {it} into the repack folder, or untick the part that needs {it}.", c.missing.join(", "))));
+        } else if let Some(e) = &c.error {
+            r.problem = Some((BAD, format!("The installer's steps can't be run: {e}")));
+        } else if !fits {
+            r.problem = Some((BAD, format!("Needs {}, but only {} is free on {}", human(c.need), human(free.unwrap_or(0)), drive_of(self.target.trim()))));
+        } else {
+            // Pressing Install mid-check is safe: the install checks for itself.
+            r.can = !self.target.trim().is_empty();
+        }
+        if r.problem.is_some() {
+            // What's wrong is said under the steps.
+        } else if r.adding {
+            r.caption = format!("adds {} · needs {}", part_labels(&a, &self.selected), human(c.need));
+        } else if c.steps > 0 {
+            r.caption = format!("needs {} · {}", human(c.need), steps(c.steps));
+        } else {
+            r.caption = format!("needs {}", human(c.need));
+        }
+        r
+    }
+
     fn before_install(&mut self, ui: &mut egui::Ui, busy: bool) {
         if self.repack.trim().is_empty() {
-            ui.add_space(8.0);
             if drop_zone(ui, false).clicked()
                 && let Some(dir) = rfd::FileDialog::new().pick_folder().and_then(repack_dir_of)
             {
@@ -1220,77 +1510,82 @@ impl App {
         };
 
         // While installing, and once that succeeded, the choices can't change any more: one line
-        // says what was chosen, and the progress (with its Cancel button) stays in view.
-        let installed = matches!(&self.outcome, Some(Outcome::Done { report, .. }) if report.summary.problems.is_empty() && !report.summary.cancelled);
-        if busy || installed {
+        // says what was chosen.
+        if busy || self.installed() {
             let mut parts: Vec<String> = a.choices.iter().filter(|c| self.selected.contains(&c.name)).map(|c| c.label.clone()).collect();
             if self.limit_ram {
                 parts.push(format!("RAM limited to {} GB", self.ram_limit_gb));
             }
             if !parts.is_empty() {
-                ui.label(RichText::new(parts.join(" · ")).color(MUTED));
+                ui.add(egui::Label::new(RichText::new(parts.join(" · ")).color(MUTED)).truncate());
             }
             return;
         }
 
         // What to install. Parts that weren't downloaded are greyed out, as in the repack's own
-        // installer; a pick-one group (such as the voice language) gets radio buttons.
+        // installer; a pick-one group (such as the voice language) gets round boxes.
         let adding = adding_parts(&a, &self.selected);
-        if !a.choices.is_empty() {
-            let mut toggled: Option<(String, bool, bool)> = None;
-            let installed_parts = match &self.check {
-                Some(Check { installed: Some(Ok(g)), .. }) if adding => g.parts.clone(),
-                _ => BTreeSet::new(),
-            };
-            card(ui, |ui| {
-                ui.label(sb("What to install", 16.0));
-                // Rows 32 px apart (a row is as tall as its tallest part: the tick, not a button).
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.spacing_mut().interact_size.y = 26.0;
-                for c in &a.choices {
-                    ui.horizontal(|ui| {
-                        ui.add_space(24.0 * c.name.matches('\\').count() as f32);
-                        let on = self.selected.contains(&c.name);
-                        let missing = a.not_downloaded.get(&c.name);
-                        let explain = |resp: egui::Response| match missing {
-                            Some(files) => {
-                                let verb = if files.len() == 1 { "isn't" } else { "aren't" };
-                                resp.on_disabled_hover_text(format!("Not downloaded: {} {verb} in the repack folder", files.join(", ")))
-                            }
-                            None if a.base.contains(&c.name) => resp.on_hover_text("Untick to add only the parts below to a game that's already installed"),
-                            None => resp,
-                        };
-                        let tick = Tick { on, label: &c.label, radio: c.exclusive };
-                        if explain(ui.add_enabled(missing.is_none(), tick)).clicked() && !(c.exclusive && on) {
-                            toggled = Some((c.name.clone(), !on, c.exclusive));
-                        }
-                        if adding && a.base.contains(&c.name) {
-                            ui.label(RichText::new("not reinstalled: adding parts to the installed game").weak());
-                        } else if installed_parts.contains(&c.name) {
-                            ui.label(RichText::new("already installed").weak());
-                        }
-                    });
-                }
-            });
-            if let Some((name, on, exclusive)) = toggled {
-                if on {
-                    if exclusive {
-                        // Only one of an exclusive group (e.g. a language) at a time.
-                        let parent = |n: &str| n.rsplit_once('\\').map(|(p, _)| p.to_string()).unwrap_or_default();
-                        let group = parent(&name);
-                        for other in a.choices.iter().filter(|o| o.exclusive && o.name != name && parent(&o.name) == group) {
-                            self.selected.remove(&other.name);
-                        }
-                    }
-                    self.selected.insert(name);
-                } else {
-                    self.selected.remove(&name);
-                }
-            }
-            ui.add_space(6.0);
+        if a.choices.is_empty() {
+            return;
         }
+        let mut toggled: Option<(String, bool, bool)> = None;
+        let installed_parts = match &self.check {
+            Some(Check { installed: Some(Ok(g)), .. }) if adding => g.parts.clone(),
+            _ => BTreeSet::new(),
+        };
+        card(ui, |ui| {
+            ui.label(sb("What to install", 18.0));
+            ui.add_space(2.0);
+            // Rows 30 px apart (a row is as tall as its tallest part: the tick, not a button).
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().interact_size.y = 26.0;
+            for c in &a.choices {
+                ui.horizontal(|ui| {
+                    ui.add_space(36.0 * c.name.matches('\\').count() as f32);
+                    let on = self.selected.contains(&c.name);
+                    let missing = a.not_downloaded.get(&c.name);
+                    let explain = |resp: egui::Response| match missing {
+                        Some(files) => {
+                            let verb = if files.len() == 1 { "isn't" } else { "aren't" };
+                            resp.on_disabled_hover_text(format!("Not downloaded: {} {verb} in the repack folder", files.join(", ")))
+                        }
+                        None if a.base.contains(&c.name) => resp.on_hover_text("Untick to add only the parts below to a game that's already installed"),
+                        None => resp,
+                    };
+                    let tick = Tick { on, label: &c.label, radio: c.exclusive };
+                    if explain(ui.add_enabled(missing.is_none(), tick)).clicked() && !(c.exclusive && on) {
+                        toggled = Some((c.name.clone(), !on, c.exclusive));
+                    }
+                    if adding && a.base.contains(&c.name) {
+                        ui.label(RichText::new("not reinstalled: adding parts to the installed game").weak());
+                    } else if installed_parts.contains(&c.name) {
+                        ui.label(RichText::new("already installed").weak());
+                    }
+                });
+            }
+        });
+        if let Some((name, on, exclusive)) = toggled {
+            if on {
+                if exclusive {
+                    // Only one of an exclusive group (e.g. a language) at a time.
+                    let parent = |n: &str| n.rsplit_once('\\').map(|(p, _)| p.to_string()).unwrap_or_default();
+                    let group = parent(&name);
+                    for other in a.choices.iter().filter(|o| o.exclusive && o.name != name && parent(&o.name) == group) {
+                        self.selected.remove(&other.name);
+                    }
+                }
+                self.selected.insert(name);
+            } else {
+                self.selected.remove(&name);
+            }
+        }
+    }
 
-        // Options, as the repack's own installer offers them.
+    /// The options, in one row along the foot of the window, as the repack's own installer
+    /// offers them.
+    fn options_row(&mut self, ui: &mut egui::Ui) {
+        let Some(Ok(a)) = self.analysis.clone() else { return };
+        let adding = adding_parts(&a, &self.selected);
         let (shortcuts, menu_entries) = match &a.inno {
             Some(inno) if !adding => {
                 let app = Path::new(self.target.trim());
@@ -1301,9 +1596,13 @@ impl App {
         // Runtimes are only offered when this PC lacks something the game needs (most PCs have them all).
         let runtimes = if adding { Vec::new() } else { arc_unpack::runtimes::missing(&a.runtimes) };
         let has_list = a.scan.md5_file.is_some();
-        card(ui, |ui| {
-            ui.label(sb("Options", 16.0));
-            ui.spacing_mut().item_spacing.y = 6.0;
+        let skip_tip = if has_list {
+            "Don't check the downloaded .bin files before installing. Faster; installed files are still checked as they're written."
+        } else {
+            "This repack has no MD5 list for its .bin files."
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(24.0, 8.0);
             ui.spacing_mut().interact_size.y = 26.0;
             if shortcuts > 0 {
                 tick_box(ui, &mut self.create_shortcut, if shortcuts == 1 { "Create a desktop shortcut" } else { "Create desktop shortcuts" });
@@ -1311,33 +1610,28 @@ impl App {
             if menu_entries > 0 {
                 tick_box(ui, &mut self.start_menu, if menu_entries == 1 { "Create a Start menu entry" } else { "Create Start menu entries" });
             }
+            let skip = ui.add_enabled(has_list, Tick { on: self.skip_check, label: "Skip archive check", radio: false });
+            if skip.clicked() {
+                self.skip_check = !self.skip_check;
+            }
+            skip.on_hover_text(skip_tip);
             if !runtimes.is_empty() {
                 let names = arc_unpack::runtimes::labels(&runtimes);
                 tick_box(ui, &mut self.install_runtimes, &format!("Install missing runtimes: {names}")).on_hover_text(
-                    "This PC doesn't have them, and the game may not start without them. They're downloaded from Microsoft \
-                     (DirectX's installer comes with the repack), checked for Microsoft's signature, and installed silently \
-                     after the game. FitGirl's installer offers the same.",
+                    "This PC doesn't have them, and the game may not start without them. They're downloaded from Microsoft                      (DirectX's installer comes with the repack), checked for Microsoft's signature, and installed silently                      after the game. FitGirl's installer offers the same.",
                 );
             }
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
                 let hint = "Tells the decoders to stay within this much RAM and runs one memory-hungry decoder at a time. Slower. A game packed with very large settings can still need more.";
                 tick_box(ui, &mut self.limit_ram, "Limit RAM to").on_hover_text(hint);
                 ui.add_enabled(self.limit_ram, egui::DragValue::new(&mut self.ram_limit_gb).range(2..=physical_ram_gb()).speed(0.1).suffix(" GB"))
                     .on_hover_text(hint);
             });
-            let skip = ui.add_enabled(has_list, Tick { on: self.skip_check, label: "Skip archive check", radio: false });
-            if skip.clicked() {
-                self.skip_check = !self.skip_check;
-            }
-            skip.on_hover_text(if has_list {
-                "Don't check the downloaded .bin files before installing. Faster; installed files are still checked as they're written."
-            } else {
-                "This repack has no MD5 list for its .bin files."
-            });
         });
     }
 
-    /// The game's name for the window's heading, once its repack is read: setup.exe's AppName,
+    /// The game's name for the repack step, once its repack is read: setup.exe's AppName,
     /// else the repack folder's name.
     fn game_name(&self) -> Option<String> {
         let Some(Ok(a)) = &self.analysis else { return None };
@@ -1352,110 +1646,12 @@ impl App {
     /// Whether the window offers to install: a repack was read, nothing is running, and it
     /// hasn't just been installed (picking another folder offers it again).
     fn offers_install(&self) -> bool {
-        let installed = matches!(&self.outcome, Some(Outcome::Done { report, .. }) if report.summary.problems.is_empty() && !report.summary.cancelled);
-        matches!(&self.analysis, Some(Ok(_))) && self.analyzing.is_none() && self.running.is_none() && !installed
+        matches!(&self.analysis, Some(Ok(_))) && self.analyzing.is_none() && self.running.is_none() && !self.installed()
     }
 
-    /// The foot of the window before installing: whether everything needed is here, and the
-    /// Install button, in view however long the list of parts is.
-    fn install_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let Some(Ok(a)) = self.analysis.clone() else { return };
-        // A hairline sets the foot off from the list above it.
-        ui.add(egui::Separator::default().horizontal().spacing(0.0));
-        // Pre-flight: are the needed files here, and does it fit? While a changed selection is
-        // re-checked, the previous result stays in place (dimmed if it takes a moment), so
-        // nothing moves.
-        let free = self.free_space();
-        let mut ready = false;
-        let line_h = ui.text_style_height(&egui::TextStyle::Body);
-        let dim = self.checking.is_some() && self.check_started.elapsed() > Duration::from_millis(150);
-        let tint = |c: Color32, ui: &egui::Ui| if dim { ui.visuals().weak_text_color() } else { c };
-        match &self.check {
-            None => {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().size(line_h));
-                    ui.label(RichText::new("Checking what's needed…").weak());
-                });
-            }
-            Some(c) => {
-                let drive = Path::new(self.target.trim())
-                    .components()
-                    .next()
-                    .map(|p| p.as_os_str().to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let fits = free.is_none_or(|f| f > c.need + (1 << 30));
-                let adding = c.parts.only_optional;
-                if let (true, Some(Err(e))) = (adding, &c.installed) {
-                    status(ui, tint(BAD, ui), format!("{e}. Choose the folder the game is installed in, or tick the base game."));
-                } else if adding && c.archives == 0 {
-                    status(ui, tint(WARN, ui), "Tick the parts to add to the installed game.");
-                } else if !c.missing.is_empty() {
-                    let (s, it) = if c.missing.len() == 1 { ("", "it") } else { ("s", "them") };
-                    status(
-                        ui,
-                        tint(BAD, ui),
-                        format!("Missing file{s}: {}. Download {it} into the repack folder, or untick the part that needs {it}.", c.missing.join(", ")),
-                    );
-                } else if let Some(e) = &c.error {
-                    status(ui, tint(BAD, ui), format!("The installer's steps can't be run: {e}"));
-                } else if !fits {
-                    status(ui, tint(BAD, ui), format!("Needs {}, but only {} is free on {drive}", human(c.need), human(free.unwrap_or(0))));
-                } else {
-                    let mut line = if adding {
-                        format!("Game found · adds {} · needs {}", part_labels(&a, &self.selected), human(c.need))
-                    } else {
-                        format!("All needed files are here · needs {}", human(c.need))
-                    };
-                    if let Some(f) = free {
-                        line.push_str(&format!(" · {} free on {drive}", human(f)));
-                    }
-                    status(ui, tint(OK, ui), line);
-                    // Pressing Install mid-check is safe: the install checks for itself.
-                    ready = true;
-                }
-            }
-        }
-        if let Some(note) = &a.note {
-            status(ui, WARN, note.clone());
-        }
-
-        // The one primary action.
-        ui.add_space(2.0);
-        let can = ready && !self.target.trim().is_empty();
-        let adding = matches!(&self.check, Some(c) if c.parts.only_optional);
-        let label = sb(if adding { "Add to installed game" } else { "Install" }, 17.0);
-        let button = egui::Button::new(if can { label.color(Color32::from_rgb(5, 24, 12)) } else { label.color(MUTED) })
-            .fill(if can { ACCENT } else { Color32::from_rgb(32, 32, 36) })
-            .stroke(egui::Stroke::NONE)
-            .corner_radius(8);
-        let clicked = ui
-            .with_layout(egui::Layout::top_down_justified(egui::Align::Center), |ui| {
-                ui.add_enabled(can, button.min_size(egui::vec2(0.0, 46.0))).clicked()
-            })
-            .inner;
-        if clicked {
-            self.start(ctx);
-        }
-        if let Some(c) = &self.check
-            && c.steps > 0
-            && can
-        {
-            let line = if c.parts.only_optional {
-                format!("Runs {} in {}", steps(c.steps), self.target.trim())
-            } else {
-                format!("Runs the installer's {} into {}", steps(c.steps), self.target.trim())
-            };
-            ui.add_space(-4.0);
-            ui.label(RichText::new(line).weak());
-        }
-    }
-
-    fn installing(&mut self, ui: &mut egui::Ui, busy: bool) {
-        if !busy {
-            return;
-        }
-        // Measured in decoded output when it's known (decoders may read all their input first);
-        // otherwise in compressed input.
+    /// The install's progress: measured in decoded output when it's known (decoders may read
+    /// all their input first); otherwise in compressed input.
+    fn progress_view(&mut self) -> ProgressView {
         let p = &self.progress;
         let out_done: u64 = p.jobs.values().map(|j| j.out_done.min(j.out_total.max(j.out_done))).sum();
         let by_output = p.total_out > 0 || p.jobs.values().any(|j| j.out_done > 0);
@@ -1468,168 +1664,172 @@ impl App {
         };
         let speed = self.progress.speed(done);
         let p = &self.progress;
-        let total = total.max(1);
-        let frac = (done as f64 / total as f64).min(0.995);
+        let frac = (done as f64 / total.max(1) as f64).min(0.995);
         let elapsed = p.phase_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
         let cancelled = self.running.as_ref().is_some_and(|r| r.cancel.load(Ordering::Relaxed));
         let (title, sub) = match p.phase.as_str() {
             _ if cancelled => ("Stopping…".to_string(), String::new()),
-            "Verifying archives" => ("Checking the downloaded files".to_string(), String::new()),
-            "Checking files" => ("Checking the installed files".to_string(), String::new()),
+            "Verifying archives" => ("Checking files".to_string(), "Checking the downloaded files".to_string()),
+            "Checking files" => ("Checking files".to_string(), "Checking the installed files".to_string()),
             "Installing" | "Installing game files" => (
                 "Installing".to_string(),
                 p.step.as_ref().map(|(i, n, l)| format!("Step {i} of {n} · {l}")).unwrap_or_default(),
             ),
             other => (other.to_string(), String::new()),
         };
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.add(egui::Spinner::new().size(18.0).color(ACCENT));
-            ui.label(sb(&title, 18.0).color(Color32::WHITE));
-            // Stop next to the title, where it's always in view.
-            if let Some(r) = &self.running
-                && !cancelled
-            {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Stop installing").clicked() {
-                        r.cancel.store(true, Ordering::Relaxed);
-                    }
-                });
-            }
-        });
-        if !sub.is_empty() {
-            ui.label(RichText::new(&sub).color(MUTED));
-        }
-        let mut text = format!("{}%", (frac * 100.0).floor());
+        let mut rate = Vec::new();
         if let Some(bps) = speed.filter(|b| *b > 0.0) {
-            text.push_str(&format!(" · {}/s", human(bps as u64)));
+            rate.push(format!("{}/s", human(bps as u64)));
         }
-        text.push_str(&format!(" · {} elapsed", clock(elapsed)));
         if frac > 0.02 && elapsed > 5.0 && !p.jobs.is_empty() {
-            text.push_str(&format!(" · about {} left", clock(elapsed * (1.0 - frac) / frac)));
+            rate.push(format!("about {} left", clock(elapsed * (1.0 - frac) / frac)));
+        } else {
+            rate.push(format!("{} elapsed", clock(elapsed)));
         }
-        let show_bar = !p.jobs.is_empty() || p.total_fixed;
-        if show_bar {
-            bar(ui, frac as f32, 10.0);
-            ui.label(&text);
+        ProgressView { title, sub, frac, show_bar: !p.jobs.is_empty() || p.total_fixed, rate: rate.join(" · "), cancelled }
+    }
+
+    /// Below the steps while installing: a panel with the step it's on, each decoder's progress,
+    /// and the PC's load.
+    fn installing(&mut self, ui: &mut egui::Ui, busy: bool) {
+        if !busy {
+            return;
         }
-        ui.horizontal(|ui| {
-            if let Some(r) = &self.running
-                && p.phase == "Verifying archives"
-                && !r.skip_verify.load(Ordering::Relaxed)
-                && ui.button("Skip archive check").on_hover_text("Stop checking the downloaded files and start installing now.").clicked()
-            {
-                r.skip_verify.store(true, Ordering::Relaxed);
+        let v = self.progress_view();
+        let p = &self.progress;
+        let (cpu, ram) = (self.cpu, self.ram);
+        let mut skip = false;
+        card(ui, |ui| {
+            ui.label(sb(if v.sub.is_empty() { &v.title } else { &v.sub }, 18.0).color(Color32::WHITE));
+            ui.add_space(4.0);
+            let running: Vec<&JobView> = p.jobs.values().filter(|j| j.finished.is_none()).collect();
+            let finished: Vec<&JobView> = p.jobs.values().filter(|j| j.finished.is_some()).collect();
+            for j in &running {
+                let (d, t) = if j.out_total > 0 && j.out_done > 0 { (j.out_done, j.out_total) } else { (j.done, j.total) };
+                let rate = d as f64 / j.started.elapsed().as_secs_f64().max(0.1);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&j.label).color(TEXT));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(format!("{}/s", human(rate as u64))).color(MUTED));
+                    });
+                });
+                bar(ui, d as f32 / t.max(1) as f32, 6.0);
+                ui.add_space(4.0);
             }
-            ui.label(
-                RichText::new(format!("CPU {:.0}% · RAM {} of {}", self.cpu * 100.0, human(self.ram.0), human(self.ram.1))).weak(),
-            );
-        });
-        if !p.jobs.is_empty() {
-            egui::CollapsingHeader::new("Details").default_open(false).show(ui, |ui| {
-                let running = p.jobs.values().filter(|j| j.finished.is_none());
-                let finished: Vec<&JobView> = p.jobs.values().filter(|j| j.finished.is_some()).collect();
-                for j in running {
-                    let (d, t) = if j.out_total > 0 && j.out_done > 0 { (j.out_done, j.out_total) } else { (j.done, j.total) };
-                    let rate = d as f64 / j.started.elapsed().as_secs_f64().max(0.1);
-                    ui.label(RichText::new(format!("{} · {}/s", j.label, human(rate as u64))).color(MUTED));
-                    bar(ui, d as f32 / t.max(1) as f32, 4.0);
-                }
-                for j in finished.iter().rev().take(5) {
-                    match &j.finished {
-                        Some((secs, None)) => ui.label(RichText::new(format!("{} done ({})", j.label, duration(*secs))).weak()),
-                        Some((_, Some(err))) => ui.colored_label(BAD, format!("{} failed: {}", j.label, err.lines().next().unwrap_or(""))),
-                        None => unreachable!(),
-                    };
-                }
-                if finished.len() > 5 {
-                    ui.label(RichText::new(format!("… and {} more finished", finished.len() - 5)).weak());
+            for j in finished.iter().rev().take(5) {
+                match &j.finished {
+                    Some((secs, None)) => ui.label(RichText::new(format!("{} done ({})", j.label, duration(*secs))).weak()),
+                    Some((_, Some(err))) => ui.colored_label(BAD, format!("{} failed: {}", j.label, err.lines().next().unwrap_or(""))),
+                    None => unreachable!(),
+                };
+            }
+            if finished.len() > 5 {
+                ui.label(RichText::new(format!("… and {} more finished", finished.len() - 5)).weak());
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("CPU {:.0}% · RAM {} of {}", cpu * 100.0, human(ram.0), human(ram.1))).weak());
+                if let Some(r) = &self.running
+                    && p.phase == "Verifying archives"
+                    && !r.skip_verify.load(Ordering::Relaxed)
+                {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        skip = ui.button("Skip archive check").on_hover_text("Stop checking the downloaded files and start installing now.").clicked();
+                    });
                 }
             });
+        });
+        if skip && let Some(r) = &self.running {
+            r.skip_verify.store(true, Ordering::Relaxed);
         }
     }
 
+    /// Below the steps once an install ended: what it did, what to check, and (when it didn't
+    /// succeed, as the install step then offers Install again) how it went.
     fn result(&mut self, ui: &mut egui::Ui) {
+        let installed = self.installed();
         let Some(outcome) = &self.outcome else { return };
-        ui.add_space(12.0);
         match outcome {
             Outcome::Done { report, secs } => {
                 let s = &report.summary;
-                let ok = s.problems.is_empty() && !s.cancelled;
-                let (title, color) = if s.cancelled {
-                    ("Install stopped".to_string(), WARN)
-                } else if ok {
-                    (self.adding.as_ref().map(|p| format!("Added {p}")).unwrap_or_else(|| "Installed".to_string()), OK)
-                } else {
-                    (format!("Finished with {} problem{}", s.problems.len(), if s.problems.len() == 1 { "" } else { "s" }), BAD)
-                };
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 28.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 6.0, color);
-                    ui.label(sb(title, 22.0).color(Color32::WHITE));
-                });
-                if !s.cancelled {
-                    ui.label(format!(
-                        "{} files · {} · {} · {}/s on average",
-                        count(s.files_ok + s.files_unverified),
-                        human(s.bytes),
-                        duration(*secs),
-                        human((s.bytes as f64 / secs.max(0.1)) as u64)
-                    ));
-                }
-                if report.files_md5 > 0 {
-                    status(ui, OK, format!("All {} files match the repack's MD5 list", count(report.files_md5 as u64)));
-                }
-                for p in &s.problems {
-                    ui.colored_label(BAD, p);
-                }
-                for n in s.notes.iter().filter(|n| n.contains(install::BACKUP_DIR)) {
-                    ui.label(RichText::new(n).weak());
-                }
-                for line in &report.runtimes {
-                    ui.colored_label(OK, line);
-                }
-                // Where the shortcuts went, and how to uninstall.
-                let in_menu = |p: &PathBuf| p.to_string_lossy().to_lowercase().contains("\\start menu\\");
-                let places: Vec<&str> = [
-                    report.shortcuts_made.iter().any(|p| !in_menu(p)).then_some("on the desktop"),
-                    report.shortcuts_made.iter().any(in_menu).then_some("in the Start menu"),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                if !places.is_empty() {
-                    status(ui, OK, format!("Shortcut created {}", places.join(" and ")));
-                }
-                if report.uninstaller.is_some() {
-                    ui.label(RichText::new("To uninstall it: Settings → Apps, or uninstall.exe in the game folder").color(MUTED));
-                }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Open game folder").clicked() {
-                        // (By its full path: a bare name is looked for next to this program first.)
-                        let _ = std::process::Command::new(arc_unpack::sysdirs::explorer()).arg(self.target.trim()).spawn();
+                card(ui, |ui| {
+                    if !installed {
+                        let (title, color) = if s.cancelled {
+                            ("Install stopped".to_string(), WARN)
+                        } else {
+                            (format!("Finished with {} problem{}", s.problems.len(), if s.problems.len() == 1 { "" } else { "s" }), BAD)
+                        };
+                        ui.horizontal(|ui| {
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 28.0), egui::Sense::hover());
+                            ui.painter().circle_filled(rect.center(), 6.0, color);
+                            ui.label(sb(title, 20.0).color(Color32::WHITE));
+                        });
                     }
-                    // A desktop shortcut that wasn't asked for can still be made.
-                    if ok && !self.desktop_asked && !report.shortcuts.is_empty() && self.shortcut_result.is_none() {
-                        let label = if report.shortcuts.len() == 1 { "Create desktop shortcut" } else { "Create desktop shortcuts" };
-                        if ui.button(label).clicked() {
-                            self.shortcut_result = Some(make_shortcuts(&report.shortcuts, Path::new(self.target.trim())));
+                    if !s.cancelled {
+                        ui.label(format!(
+                            "{} files · {} · {} · {}/s on average",
+                            count(s.files_ok + s.files_unverified),
+                            human(s.bytes),
+                            duration(*secs),
+                            human((s.bytes as f64 / secs.max(0.1)) as u64)
+                        ));
+                    }
+                    if report.files_md5 > 0 {
+                        status(ui, OK, format!("All {} files match the repack's MD5 list", count(report.files_md5 as u64)));
+                    }
+                    for p in &s.problems {
+                        ui.colored_label(BAD, p);
+                    }
+                    for n in s.notes.iter().filter(|n| n.contains(install::BACKUP_DIR)) {
+                        ui.label(RichText::new(n).weak());
+                    }
+                    for line in &report.runtimes {
+                        ui.colored_label(OK, line);
+                    }
+                    // Where the shortcuts went, and how to uninstall.
+                    let in_menu = |p: &PathBuf| p.to_string_lossy().to_lowercase().contains("\\start menu\\");
+                    let places: Vec<&str> = [
+                        report.shortcuts_made.iter().any(|p| !in_menu(p)).then_some("on the desktop"),
+                        report.shortcuts_made.iter().any(in_menu).then_some("in the Start menu"),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                    if !places.is_empty() {
+                        status(ui, OK, format!("Shortcut created {}", places.join(" and ")));
+                    }
+                    if report.uninstaller.is_some() {
+                        ui.label(RichText::new("To uninstall it: Settings → Apps, or uninstall.exe in the game folder").color(MUTED));
+                    }
+                    // (Only when there's a button to show.)
+                    if !installed || (!self.desktop_asked && !report.shortcuts.is_empty() && self.shortcut_result.is_none()) {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if !installed && ui.button("Open game folder").clicked() {
+                                let _ = std::process::Command::new(arc_unpack::sysdirs::explorer()).arg(self.target.trim()).spawn();
+                            }
+                            // A desktop shortcut that wasn't asked for can still be made.
+                            if installed && !self.desktop_asked && !report.shortcuts.is_empty() && self.shortcut_result.is_none() {
+                                let label = if report.shortcuts.len() == 1 { "Create desktop shortcut" } else { "Create desktop shortcuts" };
+                                if ui.button(label).clicked() {
+                                    self.shortcut_result = Some(make_shortcuts(&report.shortcuts, Path::new(self.target.trim())));
+                                }
+                            }
+                        });
+                    }
+                    match &self.shortcut_result {
+                        Some(Ok(t)) => {
+                            ui.colored_label(OK, t);
                         }
+                        Some(Err(e)) => {
+                            ui.colored_label(BAD, format!("Couldn't create the shortcut: {e}"));
+                        }
+                        None => {}
                     }
                 });
-                match &self.shortcut_result {
-                    Some(Ok(t)) => {
-                        ui.colored_label(OK, t);
-                    }
-                    Some(Err(e)) => {
-                        ui.colored_label(BAD, format!("Couldn't create the shortcut: {e}"));
-                    }
-                    None => {}
-                }
             }
             Outcome::Failed(e) => {
-                ui.label(sb("Install failed", 22.0).color(BAD));
+                ui.label(sb("Install failed", 20.0).color(BAD));
                 ui.colored_label(BAD, e);
             }
         }
