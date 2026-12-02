@@ -8,3 +8,6 @@ __pycache__/
 /bench/*.local.json
 /site/node_modules
 /site/style.css
+# Test builds (build.ps1 -OutDir dev-v...) and their build cache (CARGO_TARGET_DIR)
+/dev-v*/
+/target-dev/
