@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 144,
+  "repacks": 145,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 144,
-  "own_installer_total_s": 63477.6,
-  "arc_unpacker_total_s": 35802.7
+  "byte_identical": 145,
+  "own_installer_total_s": 63619.5,
+  "arc_unpacker_total_s": 35871.3
  },
  "repacks": [
   {
@@ -650,6 +650,15 @@
    "arc_unpacker_s": 1296.9,
    "speedup": 2.09,
    "arc_unpacker_version": "1.0.14",
+   "byte_identical": true
+  },
+  {
+   "name": "Metal Gear Tri-Pack",
+   "download_bytes": 3206974201,
+   "own_installer_s": 141.9,
+   "arc_unpacker_s": 68.6,
+   "speedup": 2.07,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
