@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 154,
+  "repacks": 155,
   "overall_speedup": 1.8,
   "best_speedup": 5.6,
   "byte_identical": 154,
-  "own_installer_total_s": 68041.7,
-  "arc_unpacker_total_s": 37860.8
+  "own_installer_total_s": 68294.8,
+  "arc_unpacker_total_s": 37944.5
  },
  "repacks": [
   {
@@ -318,6 +318,15 @@
    "speedup": 2.97,
    "arc_unpacker_version": "1.0.10",
    "byte_identical": true
+  },
+  {
+   "name": "DRIVECLUB",
+   "download_bytes": 9634190500,
+   "own_installer_s": 253.1,
+   "arc_unpacker_s": 83.7,
+   "speedup": 3.02,
+   "arc_unpacker_version": "1.0.15-dev",
+   "byte_identical": false
   },
   {
    "name": "Crysis 3 Remastered",
@@ -1398,15 +1407,6 @@
    "speedup": 0.96,
    "arc_unpacker_version": "1.0.8",
    "byte_identical": true
-  },
-  {
-   "name": "DRIVECLUB",
-   "download_bytes": 9634190500,
-   "own_installer_s": null,
-   "arc_unpacker_s": 81.1,
-   "speedup": null,
-   "arc_unpacker_version": "1.0.15-dev",
-   "byte_identical": null
   }
  ]
 }
