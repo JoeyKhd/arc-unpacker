@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 156 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in 155 of 156.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 157 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in 156 of 157.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-02.
 
@@ -146,6 +146,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Dune - Awakening | 24.2 GB | 15 min 48 s | 12 min 25 s | **1.3×** | 1.0.7 |
 | ENTITY - THE BLACK DAY | 30.8 GB | 17 min 00 s | 13 min 03 s | **1.3×** | 1.0.7 |
 | Euro Truck Simulator 2 | 18.2 GB | 11 min 20 s | 8 min 48 s | **1.3×** | 1.0.7 |
+| Far Cry 4 - Gold Edition | 15.8 GB | 28 min 19 s | 21 min 51 s | **1.3×** | 1.0.15-dev |
 | Grand Theft Auto V Legacy | 57.7 GB | 31 min 44 s | 24 min 28 s | **1.3×** | 1.0.9 |
 | GTA Trilogy - Definitive Edition | 24.5 GB | 9 min 48 s | 7 min 35 s | **1.3×** | 1.0.7 |
 | Metal Gear Solid V - TPP | 11.6 GB | 8 min 13 s | 6 min 33 s | **1.3×** | 1.0.7 |
@@ -164,7 +165,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| **All 156 measured** | | **1140 min 21 s** | **632 min 57 s** | **1.8×** | |
+| **All 157 measured** | | **1168 min 41 s** | **654 min 49 s** | **1.8×** | |
 
 ## Links
 

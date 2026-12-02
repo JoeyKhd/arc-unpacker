@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 156,
-  "overall_speedup": 1.8,
+  "repacks": 157,
+  "overall_speedup": 1.78,
   "best_speedup": 5.6,
-  "byte_identical": 155,
-  "own_installer_total_s": 68421.4,
-  "arc_unpacker_total_s": 37977.3
+  "byte_identical": 156,
+  "own_installer_total_s": 70120.8,
+  "arc_unpacker_total_s": 39288.6
  },
  "repacks": [
   {
@@ -1253,6 +1253,15 @@
    "arc_unpacker_s": 527.8,
    "speedup": 1.29,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Far Cry 4 - Gold Edition",
+   "download_bytes": 15849508467,
+   "own_installer_s": 1699.4,
+   "arc_unpacker_s": 1311.3,
+   "speedup": 1.3,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
