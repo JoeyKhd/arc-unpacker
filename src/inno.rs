@@ -100,10 +100,32 @@ fn parse_icons(b: &[u8], start: usize, n: usize) -> Result<Vec<Icon>> {
     Ok(out)
 }
 
+/// A `[Dirs]` entry: a folder the installer makes before it writes its files.
+#[derive(Debug, Clone)]
+pub struct SetupDir {
+    /// As written in the installer, e.g. `{app}\data\launch\`.
+    pub name: String,
+    /// Inno conditions, as written in the script (empty = unconditional).
+    pub components: String,
+    pub tasks: String,
+    pub languages: String,
+    pub check: String,
+}
+
+impl SetupDir {
+    /// `{app}\x\y\` -> `x\y` for folders inside the game folder (not the game folder itself).
+    pub fn app_relative(&self) -> Option<&str> {
+        let rest = self.name.strip_prefix("{app}")?.trim_matches(['\\', '/']);
+        (!rest.is_empty()).then_some(rest)
+    }
+}
+
 #[derive(Debug)]
 pub struct Setup {
     pub version: String,
     pub files: Vec<SetupFile>,
+    /// Folders the installer makes (`[Dirs]`), before its files.
+    pub dirs: Vec<SetupDir>,
     /// Setup types (e.g. "full", "custom"); the first one is the default.
     pub types: Vec<SetupType>,
     pub components: Vec<Component>,
@@ -306,12 +328,13 @@ fn parse_file_entry(r: &mut Reader, n_data: usize) -> Result<SetupFile> {
 
 /// Finds the file-entry table by trying every plausible start ("{" as the first character of
 /// a destination after an empty source) and keeping the one where all entries parse.
-/// Returns the entries and the offset right after the table (where the icon entries start).
-fn find_file_entries(b: &[u8], n_files: usize, n_data: usize) -> Result<(Vec<SetupFile>, usize)> {
-    let parse_from = |start: usize| -> Result<(Vec<SetupFile>, usize)> {
+/// Returns the entries, the table's offset (where the directory entries end) and the offset
+/// right after it (where the icon entries start).
+fn find_file_entries(b: &[u8], n_files: usize, n_data: usize) -> Result<(Vec<SetupFile>, usize, usize)> {
+    let parse_from = |start: usize| -> Result<(Vec<SetupFile>, usize, usize)> {
         let mut r = Reader { b, o: start };
         let files = (0..n_files).map(|_| parse_file_entry(&mut r, n_data)).collect::<Result<_>>()?;
-        Ok((files, r.o))
+        Ok((files, start, r.o))
     };
     // Only the uninstaller's entry may lack a destination (parse_file_entry enforces that).
     let plausible = |f: &SetupFile| f.dest.is_empty() || f.dest.contains('\\') || f.dest.contains('}');
@@ -340,6 +363,40 @@ fn find_file_entries(b: &[u8], n_files: usize, n_data: usize) -> Result<(Vec<Set
         }
     }
     bail!("file entries not found (unsupported Inno Setup variant?)")
+}
+
+/// One 5.5.x directory entry: name, 6 condition strings (components, tasks, languages, check,
+/// after install, before install), then attributes (4), Windows version range (20), permission
+/// index (2) and option flags (1) (innoextract's setup/directory.cpp).
+fn parse_dir_entry(r: &mut Reader) -> Result<SetupDir> {
+    let name = r.wstr()?;
+    let components = r.wstr()?;
+    let tasks = r.wstr()?;
+    let languages = r.wstr()?;
+    let check = r.wstr()?;
+    r.wstr()?; // after install
+    r.wstr()?; // before install
+    r.raw(27)?;
+    ensure!(name.starts_with('{') && name.contains('}'), "not a directory entry");
+    Ok(SetupDir { name, components, tasks, languages, check })
+}
+
+/// The `[Dirs]` entries: the table right before the file entries, found by trying each start
+/// whose `n` entries end exactly where the file table begins.
+fn find_dir_entries(b: &[u8], files_start: usize, n: usize) -> Result<Vec<SetupDir>> {
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let lowest = files_start.saturating_sub(n.saturating_mul(16 << 10));
+    for start in (lowest..files_start).rev() {
+        let mut r = Reader { b, o: start };
+        if let Ok(dirs) = (0..n).map(|_| parse_dir_entry(&mut r)).collect::<Result<Vec<_>>>()
+            && r.o == files_start
+        {
+            return Ok(dirs);
+        }
+    }
+    bail!("directory entries not found")
 }
 
 fn parse_type_entry(r: &mut Reader) -> Result<SetupType> {
@@ -467,7 +524,10 @@ impl Setup {
         let counts = header_counts(&b1)?;
         let (n_files, n_data) = (counts[7], counts[8]);
         let data = parse_data_entries(&b2, n_data)?;
-        let (mut files, files_end) = find_file_entries(&b1, n_files, n_data)?;
+        let (mut files, files_start, files_end) = find_file_entries(&b1, n_files, n_data)?;
+        // Folders the script may use before any archive makes them (NARUTO X BORUTO's
+        // {app}\data\launch, build01.bat's working folder). Optional, as the shortcuts are.
+        let dirs = find_dir_entries(&b1, files_start, counts[6]).unwrap_or_default();
         // Shortcuts follow the files; only needed for "create desktop shortcut", so optional.
         let icons = parse_icons(&b1, files_end, counts[9]).unwrap_or_default();
         for f in &mut files {
@@ -477,7 +537,7 @@ impl Setup {
         let (types, components) = find_component_tables(&b1, counts[3], counts[4]).unwrap_or_default();
         let code = compiled_code(&b1)?;
         let app = app_info(&b1).unwrap_or_default();
-        Ok(Setup { version, files, types, components, icons, code, app, data, data_offset, blob })
+        Ok(Setup { version, files, dirs, types, components, icons, code, app, data, data_offset, blob })
     }
 
     /// Identifies this installer's contents (for caches).
@@ -647,13 +707,42 @@ mod tests {
         }
         b.extend_from_slice(&[0u8; 64]);
 
-        let (files, _) = find_file_entries(&b, 3, 2).unwrap();
+        let (files, _, _) = find_file_entries(&b, 3, 2).unwrap();
         let dests: Vec<&str> = files.iter().map(|f| f.dest.as_str()).collect();
         assert_eq!(dests, ["", r"{tmp}\a.dll", r"{app}\_Redist\b.addon"]);
         assert!(!files[0].has_data());
         assert_eq!(files[0].app_relative(), None);
         assert_eq!(files[2].app_relative(), Some(r"_Redist\b.addon"));
         assert_eq!(files[2].components, "bonus");
+    }
+
+    /// One 5.5.x directory entry: name, 6 condition strings, fixed 27-byte tail.
+    fn dir_entry(out: &mut Vec<u8>, name: &str, components: &str) {
+        for s in [name, components, "", "", "", "", ""] {
+            wstr(out, s);
+        }
+        out.extend_from_slice(&[0u8; 27]);
+    }
+
+    #[test]
+    fn dir_table_ends_where_the_file_table_starts() {
+        // NARUTO X BORUTO's: the game folder, and build01.bat's working folder.
+        let mut b = vec![7u8; 33]; // the tasks before it
+        dir_entry(&mut b, r"{app}\", "");
+        dir_entry(&mut b, r"{app}\data\launch\", "text");
+        let files_start = b.len();
+        entry(&mut b, "", "", u32::MAX, FILE_TYPE_UNINSTALLER);
+        entry(&mut b, r"{tmp}\a.dll", "", 0, 0);
+        b.extend_from_slice(&[0u8; 64]);
+
+        let (_, start, _) = find_file_entries(&b, 2, 1).unwrap();
+        assert_eq!(start, files_start);
+        let dirs = find_dir_entries(&b, start, 2).unwrap();
+        assert_eq!(dirs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), [r"{app}\", r"{app}\data\launch\"]);
+        assert_eq!(dirs[0].app_relative(), None);
+        assert_eq!(dirs[1].app_relative(), Some(r"data\launch"));
+        assert_eq!(dirs[1].components, "text");
+        assert!(find_dir_entries(&b, start, 0).unwrap().is_empty());
     }
 
     /// Runs against a real installer when ARC_UNPACK_TEST_SETUP points at one.

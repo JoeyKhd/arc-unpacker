@@ -4408,6 +4408,33 @@ fn install_setup_files(
     parts_only: bool,
 ) -> Result<usize> {
     let mut skipped = Vec::new();
+    // `[Dirs]` first, as Inno makes them: a step may run in one before any archive fills it
+    // (NARUTO X BORUTO's build01.bat in {app}\data\launch failed to start without it).
+    let mut made = 0;
+    for d in &inno.dirs {
+        let Some(rel) = d.app_relative() else { continue };
+        if !english_or_neutral(&d.languages) || (parts_only && d.components.is_empty()) {
+            continue;
+        }
+        if let Some(sel) = selected
+            && !d.components.is_empty()
+            && !crate::setup_script::eval_components(&d.components, sel).unwrap_or(true)
+        {
+            continue;
+        }
+        if !d.tasks.is_empty() || !d.check.is_empty() {
+            skipped.push(format!("{rel}\\ (depends on {})", if d.check.is_empty() { &d.tasks } else { &d.check }));
+            continue;
+        }
+        let path = target.join(crate::inno::safe_dest(rel)?);
+        if !path.is_dir() {
+            std::fs::create_dir_all(&path).with_context(|| format!("create {}", path.display()))?;
+            made += 1;
+        }
+    }
+    if made > 0 {
+        events::info(sink, format!("{made} folders from setup.exe's [Dirs] made in the game folder"));
+    }
     let written = inno.extract_with(|f| {
         let Some(rel) = f.app_relative() else { return Ok(None) };
         if !english_or_neutral(&f.languages) {
