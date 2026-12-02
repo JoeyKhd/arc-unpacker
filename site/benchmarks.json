@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 157,
-  "overall_speedup": 1.78,
+  "repacks": 158,
+  "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 156,
-  "own_installer_total_s": 70120.8,
-  "arc_unpacker_total_s": 39288.6
+  "byte_identical": 157,
+  "own_installer_total_s": 70575.7,
+  "arc_unpacker_total_s": 39443.8
  },
  "repacks": [
   {
@@ -344,6 +344,15 @@
    "arc_unpacker_s": 115.6,
    "speedup": 2.91,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Skyrim - Anniversay Edition",
+   "download_bytes": 24261999912,
+   "own_installer_s": 454.9,
+   "arc_unpacker_s": 155.2,
+   "speedup": 2.93,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
