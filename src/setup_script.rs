@@ -888,6 +888,10 @@ impl Host for InnoHost<'_> {
                     // DeleteInFile: only archives the install itself produced, never the downloads.
                     match self.writable(&archive) {
                         Some(p) => {
+                            // Not before the extraction has read it: an archive the script made
+                            // extracts beside the next steps (Deus Ex GO, REPLACED, Call of Duty:
+                            // Modern Warfare 3 lost their inner.fgpack before it was opened).
+                            self.runner.barrier()?;
                             let _ = std::fs::remove_file(p);
                         }
                         None => self.messages.push(format!("kept {archive} (the script asked to delete it after extraction)")),

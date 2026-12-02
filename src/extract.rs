@@ -961,8 +961,8 @@ impl<R: Read> Read for Counting<R> {
 
 fn run_block(archive: &Archive, block: &DataBlock, cfg: &Config, opts: &Options, id: usize, sink: &Sink) -> Result<BlockResult> {
     let stages = cfg.resolve(&block.method)?;
-    let mut f = File::open(&archive.path)?;
-    f.seek(SeekFrom::Start(block.pos))?;
+    let mut f = File::open(&archive.path).with_context(|| format!("open {}", archive.path.display()))?;
+    f.seek(SeekFrom::Start(block.pos)).with_context(|| format!("seek in {}", archive.path.display()))?;
     let consumed = Arc::new(AtomicU64::new(0));
     let input: Stream = Box::new(Counting {
         inner: BufReader::with_capacity(CHUNK, f.take(block.compsize)),
@@ -973,7 +973,7 @@ fn run_block(archive: &Archive, block: &DataBlock, cfg: &Config, opts: &Options,
 
     let reg = Registry::default();
     let ctx = Ctx { temp_dir: opts.temp_dir.clone(), host_dir: opts.host_dir.clone(), tune: opts.tune, reg: reg.clone(), readahead: true };
-    let output = stage::build(&stages, input, Some(block.origsize), &ctx)?;
+    let output = stage::build(&stages, input, Some(block.origsize), &ctx).with_context(|| format!("start the decoders for {}", block.method))?;
     let produced = Arc::new(AtomicU64::new(0));
     let output: Stream = Box::new(CountOut { inner: output, n: produced.clone(), id, sink: sink.clone(), reported: 0 });
 
@@ -1009,7 +1009,7 @@ fn run_block(archive: &Archive, block: &DataBlock, cfg: &Config, opts: &Options,
     };
 
     let entries = &archive.entries[block.entries()];
-    let split = split(output, entries, block.first_entry, opts, archive.checksum);
+    let split = split(output, entries, block.first_entry, opts, archive.checksum).with_context(|| format!("decode {}", block.method));
     done.store(true, Ordering::Relaxed);
     let _ = watchdog.join();
     if split.is_err() {
