@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 143,
+  "repacks": 144,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 143,
-  "own_installer_total_s": 63273.4,
-  "arc_unpacker_total_s": 35669.0
+  "byte_identical": 144,
+  "own_installer_total_s": 63477.6,
+  "arc_unpacker_total_s": 35802.7
  },
  "repacks": [
   {
@@ -1019,6 +1019,15 @@
    "arc_unpacker_s": 206.8,
    "speedup": 1.59,
    "arc_unpacker_version": "1.0.6",
+   "byte_identical": true
+  },
+  {
+   "name": "I Am Jesus Christ",
+   "download_bytes": 9441662193,
+   "own_installer_s": 204.2,
+   "arc_unpacker_s": 133.7,
+   "speedup": 1.53,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
