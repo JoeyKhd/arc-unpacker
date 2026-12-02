@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 160,
+  "repacks": 161,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 159,
-  "own_installer_total_s": 71220.0,
-  "arc_unpacker_total_s": 39688.3
+  "byte_identical": 160,
+  "own_installer_total_s": 71606.3,
+  "arc_unpacker_total_s": 40016.7
  },
  "repacks": [
   {
@@ -1361,6 +1361,15 @@
    "arc_unpacker_s": 715.1,
    "speedup": 1.27,
    "arc_unpacker_version": "1.0.13-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "FINAL FANTASY RESONANCE [FitGirl HV Repack]",
+   "download_bytes": 9815074868,
+   "own_installer_s": 386.3,
+   "arc_unpacker_s": 328.4,
+   "speedup": 1.18,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
