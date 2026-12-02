@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 146 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 147 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-02.
 
@@ -55,6 +55,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Hollow Knight | 1.1 GB | 1 min 24 s | 33 s | **2.6×** | 1.0.7 |
 | Outer Wilds | 2.5 GB | 2 min 01 s | 46 s | **2.6×** | 1.0.7 |
 | Transport Fever 3 | 20.7 GB | 6 min 31 s | 2 min 32 s | **2.6×** | 1.0.7 |
+| Violet | 7.0 GB | 3 min 05 s | 1 min 11 s | **2.6×** | 1.0.15-dev |
 | Dice Hoarder | 1.5 GB | 2 min 04 s | 48 s | **2.5×** | 1.0.7 |
 | God of War III Remastered | 30.0 GB | 6 min 14 s | 2 min 30 s | **2.5×** | 1.0.14-dev |
 | Halls of Torment | 0.9 GB | 34 s | 14 s | **2.5×** | 1.0.7 |
@@ -154,7 +155,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| **All 146 measured** | | **1072 min 38 s** | **606 min 53 s** | **1.8×** | |
+| **All 147 measured** | | **1075 min 43 s** | **608 min 04 s** | **1.8×** | |
 
 ## Links
 
