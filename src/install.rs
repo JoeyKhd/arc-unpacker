@@ -2665,11 +2665,12 @@ fn freearc_touches(t: &mut Touches, tool: &Path, args: &[String], dir: &Path) ->
     Ok(())
 }
 
-/// Far Cry 4's FreeArc steps (`tools::FREEARC`): `cmd /C precomp.exe a ... -wX ... &&...&&rd /q /s
-/// X` with X shared by all of them, so they ran one after another. This line with a work folder
-/// of the step's own (`X.arc-unpack-<n>`, in the `rd` too) and `--create-in-workdir`, for
-/// `freearc_touches`; None for any other line. Neither changes the archive's bytes (they say
-/// only where its temporary files go).
+/// Far Cry 4's FreeArc steps (`tools::FREEARC`): after `mkdir temp-fitgirl`, 559 lines `cmd /C
+/// precomp.exe a ... -wtemp-fitgirl ... X.fgpack2 X.fgpack&&del X.fgpack` (the last of each group
+/// with `&&rd /q /s temp-fitgirl`) share that folder, so they ran one after another. This line
+/// with a work folder of the step's own (`X.arc-unpack-<n>`, removed right after FreeArc) and
+/// `--create-in-workdir`, for `freearc_touches`; the rest of the line as it is. None for any other
+/// line. Neither changes the archive's bytes: they say only where its temporary files go.
 fn freearc_own_workdir(args: &str, dir: &Path, n: usize, is_freearc: &mut dyn FnMut(&Path) -> bool) -> Option<String> {
     let (head, line) = match args.find("/C ").or_else(|| args.find("/c ")) {
         Some(i) if args[..i].trim().is_empty() => (&args[..i + 3], &args[i + 3..]),
@@ -2691,24 +2692,18 @@ fn freearc_own_workdir(args: &str, dir: &Path, n: usize, is_freearc: &mut dyn Fn
     if work.contains(['\\', '/', ':', '.']) {
         return None;
     }
-    let rd = |w: &Vec<String>| {
-        let l: Vec<String> = w.iter().map(|x| x.to_ascii_lowercase()).collect();
-        l.len() == 4 && (l[0] == "rd" || l[0] == "rmdir") && l[1..3].contains(&"/q".to_string()) && l[1..3].contains(&"/s".to_string()) && w[3].eq_ignore_ascii_case(work)
-    };
-    let r = words.iter().position(rd)?;
     let own = format!("{work}.arc-unpack-{n}");
     let mut out: Vec<String> = Vec::new();
     for (k, w) in words.iter().enumerate() {
-        out.push(if k == i {
+        if k == i {
             let mut v = w.clone();
             v[*at] = format!("-w{own}");
             v.insert(*at + 1, "--create-in-workdir".into());
-            v.join(" ")
-        } else if k == r {
-            format!("{} {} {} {own}", w[0], w[1], w[2])
+            out.push(v.join(" "));
+            out.push(format!("rd /q /s {own}"));
         } else {
-            segs[k].to_string()
-        });
+            out.push(segs[k].to_string());
+        }
     }
     Some(format!("{head}{}", out.join("&&")))
 }
@@ -5666,30 +5661,39 @@ mod tests {
 
     #[test]
     fn freearc_steps_get_their_own_work_folder() {
-        // Far Cry 4's steps 47 and 48: FreeArc (precomp.exe) shares temp-fitgirl, and deletes it.
+        // Far Cry 4's steps 683 and 684 (the last of mp04's): FreeArc (precomp.exe) shares
+        // temp-fitgirl, which `mkdir temp-fitgirl` made before them, and the last one deletes.
         let dir = std::env::temp_dir().join(format!("arcunp-freearc-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("mp18")).unwrap();
+        std::fs::create_dir_all(dir.join("mp04")).unwrap();
         let d = dir.to_string_lossy().into_owned();
-        let line = |f: &str| format!(r" /C C:\Run\tmp\precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl -m4x4:r0:t0:b64m:precomp:b8388608 --nodir mp18\{f}.fgpack2 mp18\{f}.fgpack&&del mp18\{f}.fgpack&&rd /q /s temp-fitgirl");
+        let line = |f: &str, last: bool| {
+            let rd = if last { "&&rd /q /s temp-fitgirl" } else { "" };
+            format!(r" /C C:\Run\tmp\precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl -m4x4:r0:t0:b64m:precomp:b8388608 --nodir mp04\{f}.fgpack2 mp04\{f}.fgpack&&del mp04\{f}.fgpack{rd}")
+        };
         let is = &mut |p: &Path| p.to_string_lossy().eq_ignore_ascii_case(r"C:\Run\tmp\precomp.exe");
-        let own = freearc_own_workdir(&line("13"), &dir, 47, is).unwrap();
+        let own = freearc_own_workdir(&line("13", false), &dir, 683, is).unwrap();
         assert_eq!(
             own,
-            r" /C C:\Run\tmp\precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl.arc-unpack-47 --create-in-workdir -m4x4:r0:t0:b64m:precomp:b8388608 --nodir mp18\13.fgpack2 mp18\13.fgpack&&del mp18\13.fgpack&&rd /q /s temp-fitgirl.arc-unpack-47"
+            r" /C C:\Run\tmp\precomp.exe a -s; -ep1 -lc8192 -r -wtemp-fitgirl.arc-unpack-683 --create-in-workdir -m4x4:r0:t0:b64m:precomp:b8388608 --nodir mp04\13.fgpack2 mp04\13.fgpack&&rd /q /s temp-fitgirl.arc-unpack-683&&del mp04\13.fgpack"
         );
+        let last = freearc_own_workdir(&line("14", true), &dir, 684, is).unwrap();
+        assert!(last.ends_with(r"&&rd /q /s temp-fitgirl.arc-unpack-684&&del mp04\14.fgpack&&rd /q /s temp-fitgirl"), "{last}");
         let a = touches(CMD, &own, &d).unwrap();
-        let b = touches(CMD, &freearc_own_workdir(&line("14"), &dir, 48, is).unwrap(), &d).unwrap();
+        let b = touches(CMD, &last, &d).unwrap();
         assert_eq!(a.conflict(&b), None);
-        assert!(a.writes.iter().any(|w| w.ends_with(r"\mp18\13.fgpack2")) && a.writes.iter().any(|w| w.ends_with(r"\temp-fitgirl.arc-unpack-47")));
+        assert!(a.writes.iter().any(|w| w.ends_with(r"\mp04\13.fgpack2")) && a.writes.iter().any(|w| w.ends_with(r"\temp-fitgirl.arc-unpack-683")));
+        // The script's own rd still meets its mkdir of temp-fitgirl.
+        let mkdir = touches(CMD, " /C \"mkdir temp-fitgirl\"", &d).unwrap();
+        assert!(b.conflict(&mkdir).is_some() && a.conflict(&mkdir).is_none());
         // As the script has it, every step meets the next one in temp-fitgirl.
-        assert!(touches(CMD, &line("13"), &d).unwrap_err().contains("--create-in-workdir"));
-        // Another program, another command, a shared folder or one in another place: as it is.
-        assert_eq!(freearc_own_workdir(&line("13").replace("precomp.exe", "other.exe"), &dir, 47, is), None);
-        assert_eq!(freearc_own_workdir(&line("13").replace("rd /q /s temp-fitgirl", "rd /q /s other"), &dir, 47, is), None);
-        assert_eq!(freearc_own_workdir(&line("13").replace("-wtemp-fitgirl ", r"-wC:\t "), &dir, 47, is), None);
-        assert_eq!(freearc_own_workdir(&line("13").replace(" a -s;", " x -s;"), &dir, 47, is), None);
+        assert!(touches(CMD, &line("13", false), &d).unwrap_err().contains("--create-in-workdir"));
+        // Another program, another command, a folder in another place: as it is.
+        assert_eq!(freearc_own_workdir(&line("13", false).replace("precomp.exe", "other.exe"), &dir, 683, is), None);
+        assert_eq!(freearc_own_workdir(&line("13", false).replace("-wtemp-fitgirl ", r"-wC:\t "), &dir, 683, is), None);
+        assert_eq!(freearc_own_workdir(&line("13", false).replace(" a -s;", " x -s;"), &dir, 683, is), None);
+        assert_eq!(freearc_own_workdir(&own, &dir, 683, is), None);
         // -r packs files of the name in subfolders too: with one there, it runs alone.
-        std::fs::create_dir_all(dir.join("mp18").join("sub")).unwrap();
+        std::fs::create_dir_all(dir.join("mp04").join("sub")).unwrap();
         assert!(touches(CMD, &own, &d).unwrap_err().contains("subfolders"));
         let _ = std::fs::remove_dir_all(&dir);
     }
