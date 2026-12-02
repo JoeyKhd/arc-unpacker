@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 151,
+  "repacks": 152,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 151,
-  "own_installer_total_s": 65570.6,
-  "arc_unpacker_total_s": 36994.6
+  "byte_identical": 152,
+  "own_installer_total_s": 65593.5,
+  "arc_unpacker_total_s": 37013.9
  },
  "repacks": [
   {
@@ -1289,6 +1289,15 @@
    "arc_unpacker_s": 715.1,
    "speedup": 1.27,
    "arc_unpacker_version": "1.0.13-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Hydro Thunder Hurricane",
+   "download_bytes": 249176877,
+   "own_installer_s": 22.9,
+   "arc_unpacker_s": 19.3,
+   "speedup": 1.19,
+   "arc_unpacker_version": "1.0.15-dev",
    "byte_identical": true
   },
   {
