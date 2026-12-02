@@ -21,14 +21,19 @@
   </g>
   <rect x="0.5" y="0.5" width="1279" height="319" rx="19.5" fill="none" stroke="#27272a"/>
 
-  <!-- Mark: a block whose right side leaves as parallel streams (docs/logo.svg) -->
+  <!-- Mark: a box whose top bands wrap over its edge and leave it as streams (docs/logo.svg) -->
   <g transform="translate(29 31) scale(0.5)">
-    <g stroke-width="8" stroke-linejoin="round" transform="translate(256 258) scale(1.14) translate(-253 -259)">
-      <polygon points="118,188 216,138 314,188 216,238" fill="#ffffff" stroke="#ffffff"/>
-      <polygon points="104,202 206,254 206,380 104,328" fill="#a1a1aa" stroke="#a1a1aa"/>
-      <polygon points="226,256 376,180 376,210 226,286" fill="#ffffff" stroke="#ffffff"/>
-      <polygon points="226,302 402,212 402,242 226,332" fill="#22c55e" stroke="#22c55e"/>
-      <polygon points="226,348 360,280 360,310 226,378" fill="#ffffff" stroke="#ffffff"/>
+    <g transform="translate(86 120) scale(0.66406)">
+      <polygon points="0.00,347.22 194.03,459.24 194.03,235.19 0.00,123.17" fill="#ece9e2"/>
+      <polygon points="195.05,0.00 389.08,112.02 338.29,141.35 144.25,29.33" fill="#ece9e2"/>
+      <polygon points="398.22,127.86 347.43,157.19 347.43,239.30 398.22,209.97" fill="#ece9e2"/>
+      <polygon points="407.37,225.81 512.00,286.22 461.21,315.54 356.57,255.13" fill="#ece9e2"/>
+      <polygon points="126.98,39.30 321.02,151.32 270.22,180.65 76.19,68.62" fill="#22c55e"/>
+      <polygon points="330.16,167.16 279.37,196.48 279.37,325.52 330.16,296.19" fill="#22c55e"/>
+      <polygon points="339.30,312.03 504.89,407.63 454.10,436.95 288.51,341.35" fill="#22c55e"/>
+      <polygon points="58.92,78.59 252.95,190.62 202.16,219.94 8.13,107.92" fill="#ece9e2"/>
+      <polygon points="262.10,206.45 211.30,235.78 211.30,425.81 262.10,396.48" fill="#ece9e2"/>
+      <polygon points="271.24,412.32 355.56,461.00 304.76,490.33 220.44,441.65" fill="#ece9e2"/>
     </g>
   </g>
 

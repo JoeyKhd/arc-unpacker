@@ -28,7 +28,7 @@ const OK: Color32 = Color32::from_rgb(74, 222, 128);
 const BAD: Color32 = Color32::from_rgb(248, 113, 113);
 const WARN: Color32 = Color32::from_rgb(251, 191, 36);
 
-/// The mark, 128 x 128 RGBA (made from docs/logo.svg).
+/// The window icon, 128 x 128 RGBA (docs/logo.svg rendered).
 const LOGO: &[u8] = include_bytes!("../../assets/icon-128.rgba");
 
 fn semibold() -> egui::FontFamily {
@@ -977,23 +977,27 @@ fn save_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The arc-unpack mark (docs/logo.svg without its tile): the box's top and side, and the three
-/// streams leaving it, white, green, white. `at` is its top-left corner, `width` its width.
+/// The arc-unpack mark (docs/logo.svg without its tile): a box whose top carries three bands,
+/// white, green, white, that wrap over its front edge, run down its side and leave it as
+/// streams. Its pieces in units of its width (it is 0.958 as tall); 1 = green.
+const MARK: [(u8, &[(f32, f32)]); 10] = [
+    (0, &[(0.0000, 0.6782), (0.3790, 0.8970), (0.3790, 0.4594), (0.0000, 0.2406)]),
+    (0, &[(0.3810, 0.0000), (0.7599, 0.2188), (0.6607, 0.2761), (0.2817, 0.0573)]),
+    (0, &[(0.7778, 0.2497), (0.6786, 0.3070), (0.6786, 0.4674), (0.7778, 0.4101)]),
+    (0, &[(0.7956, 0.4410), (1.0000, 0.5590), (0.9008, 0.6163), (0.6964, 0.4983)]),
+    (1, &[(0.2480, 0.0768), (0.6270, 0.2955), (0.5278, 0.3528), (0.1488, 0.1340)]),
+    (1, &[(0.6448, 0.3265), (0.5456, 0.3838), (0.5456, 0.6358), (0.6448, 0.5785)]),
+    (1, &[(0.6627, 0.6094), (0.9861, 0.7961), (0.8869, 0.8534), (0.5635, 0.6667)]),
+    (0, &[(0.1151, 0.1535), (0.4940, 0.3723), (0.3948, 0.4296), (0.0159, 0.2108)]),
+    (0, &[(0.5119, 0.4032), (0.4127, 0.4605), (0.4127, 0.8317), (0.5119, 0.7744)]),
+    (0, &[(0.5298, 0.8053), (0.6944, 0.9004), (0.5952, 0.9577), (0.4306, 0.8626)]),
+];
+
+/// Draws the mark with its top-left corner at `at`, `width` wide.
 fn paint_mark(p: &egui::Painter, at: egui::Pos2, width: f32) {
-    use egui::{Shape, Stroke, pos2};
-    // The SVG's group transform, then the scale that makes the drawn mark `width` wide.
-    let k = width / (298.0 * 1.14);
-    let pt = |x: f32, y: f32| pos2(at.x + ((x - 104.0) * 1.14) * k, at.y + ((y - 138.0) * 1.14) * k);
-    let side = Color32::from_rgb(160, 157, 150);
-    for (pts, color) in [
-        (&[(118.0, 188.0), (216.0, 138.0), (314.0, 188.0), (216.0, 238.0)][..], INK),
-        (&[(104.0, 202.0), (206.0, 254.0), (206.0, 380.0), (104.0, 328.0)][..], side),
-        (&[(226.0, 256.0), (376.0, 180.0), (376.0, 210.0), (226.0, 286.0)][..], INK),
-        (&[(226.0, 302.0), (402.0, 212.0), (402.0, 242.0), (226.0, 332.0)][..], ACCENT),
-        (&[(226.0, 348.0), (360.0, 280.0), (360.0, 310.0), (226.0, 378.0)][..], INK),
-    ] {
-        let points: Vec<egui::Pos2> = pts.iter().map(|&(x, y)| pt(x, y)).collect();
-        p.add(Shape::convex_polygon(points, color, Stroke::new(8.0 * 1.14 * k, color)));
+    for (color, pts) in MARK {
+        let points: Vec<egui::Pos2> = pts.iter().map(|&(x, y)| at + egui::vec2(x, y) * width).collect();
+        p.add(egui::Shape::convex_polygon(points, if color == 1 { ACCENT } else { INK }, egui::Stroke::NONE));
     }
 }
 

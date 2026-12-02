@@ -1,11 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="arc-unpacker">
-  <!-- A block whose right side leaves as parallel streams. -->
-  <rect width="512" height="512" rx="116" fill="#0a0a0a"/>
-  <g stroke-width="8" stroke-linejoin="round" transform="translate(256 258) scale(1.14) translate(-253 -259)">
-    <polygon points="118,188 216,138 314,188 216,238" fill="#ffffff" stroke="#ffffff"/>
-    <polygon points="104,202 206,254 206,380 104,328" fill="#a1a1aa" stroke="#a1a1aa"/>
-    <polygon points="226,256 376,180 376,210 226,286" fill="#ffffff" stroke="#ffffff"/>
-    <polygon points="226,302 402,212 402,242 226,332" fill="#22c55e" stroke="#22c55e"/>
-    <polygon points="226,348 360,280 360,310 226,378" fill="#ffffff" stroke="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="arc-unpack">
+  <!-- A box whose top bands wrap over its edge and leave it as streams: unpacking. -->
+  <rect width="512" height="512" rx="116" fill="#111112"/>
+  <g>
+    <polygon points="51.20,337.64 206.43,427.26 206.43,248.02 51.20,158.40" fill="#ece9e2"/>
+    <polygon points="207.24,59.87 362.46,149.49 321.83,172.95 166.60,83.33" fill="#ece9e2"/>
+    <polygon points="369.78,162.16 329.14,185.62 329.14,251.31 369.78,227.85" fill="#ece9e2"/>
+    <polygon points="377.09,240.52 460.80,288.84 420.17,312.31 336.46,263.98" fill="#ece9e2"/>
+    <polygon points="152.79,91.31 308.01,180.93 267.38,204.39 112.15,114.77" fill="#22c55e"/>
+    <polygon points="315.33,193.59 274.69,217.06 274.69,320.28 315.33,296.82" fill="#22c55e"/>
+    <polygon points="322.64,309.49 455.11,385.97 414.48,409.43 282.01,332.95" fill="#22c55e"/>
+    <polygon points="98.34,122.74 253.56,212.36 212.93,235.82 57.70,146.20" fill="#ece9e2"/>
+    <polygon points="260.88,225.03 220.24,248.49 220.24,400.52 260.88,377.06" fill="#ece9e2"/>
+    <polygon points="268.19,389.73 335.64,428.67 295.01,452.13 227.56,413.19" fill="#ece9e2"/>
   </g>
 </svg>
