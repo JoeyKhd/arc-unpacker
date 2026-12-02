@@ -126,12 +126,73 @@ fn bar(ui: &mut egui::Ui, fraction: f32, height: f32) {
     ui.painter().rect_filled(fill, r, ACCENT);
 }
 
+/// A tick box (or, for a pick-one group, a round one) with its label: solid green with a dark
+/// mark when on, as the Install button. Returns the response; the caller flips the value when
+/// it's clicked.
+struct Tick<'a> {
+    on: bool,
+    label: &'a str,
+    radio: bool,
+}
+
+impl egui::Widget for Tick<'_> {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        use egui::{Rect, Stroke, pos2, vec2};
+        let box_size = 17.0;
+        let gap = 10.0;
+        let galley = egui::WidgetText::from(self.label).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+        let size = vec2(box_size + gap + galley.size().x, 26.0f32.max(galley.size().y));
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        let kind = if self.radio { egui::Role::RadioButton } else { egui::Role::CheckBox };
+        response.widget_info(|| egui::WidgetInfo::selected(kind, ui.is_enabled(), self.on, self.label));
+        if !ui.is_rect_visible(rect) {
+            return response;
+        }
+        let enabled = ui.is_enabled();
+        let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+        let b = Rect::from_center_size(pos2(rect.left() + box_size / 2.0, rect.center().y), vec2(box_size, box_size));
+        let p = ui.painter();
+        let radius = if self.radio { box_size / 2.0 } else { 4.0 };
+        if self.on {
+            p.rect_filled(b, radius, dim(ACCENT));
+        } else {
+            let edge = if response.hovered() && enabled { MUTED } else { BORDER_STRONG };
+            p.rect(b, radius, Color32::from_rgb(24, 24, 27), Stroke::new(1.5, dim(edge)), egui::StrokeKind::Inside);
+        }
+        if self.on {
+            let ink = Color32::from_rgb(5, 24, 12);
+            if self.radio {
+                p.circle_filled(b.center(), 3.5, ink);
+            } else {
+                let at = |x: f32, y: f32| b.min + vec2(x, y) * (box_size / 18.0);
+                p.line(vec![at(4.5, 9.5), at(7.5, 12.5), at(13.5, 6.0)], Stroke::new(2.2, ink));
+            }
+        }
+        if response.has_focus() {
+            p.rect_stroke(b.expand(3.0), radius + 3.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Outside);
+        }
+        let text = if enabled { TEXT } else { ui.visuals().weak_text_color() };
+        p.galley(pos2(b.right() + gap, rect.center().y - galley.size().y / 2.0), galley, text);
+        response
+    }
+}
+
+/// A tick box for `value`, flipped when clicked (`changed()` says so).
+fn tick_box(ui: &mut egui::Ui, value: &mut bool, label: &str) -> egui::Response {
+    let mut r = ui.add(Tick { on: *value, label, radio: false });
+    if r.clicked() {
+        *value = !*value;
+        r.mark_changed();
+    }
+    r
+}
+
 /// A bordered group for one section of the window.
 fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
         .fill(SURFACE)
         .stroke(egui::Stroke::new(1.0, BORDER))
-        .corner_radius(10)
+        .corner_radius(12)
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1011,9 +1072,12 @@ fn save_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()> {
 fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, enabled: bool) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.add_sized([74.0, 32.0], egui::Label::new(RichText::new(label).color(MUTED)));
+        ui.allocate_ui_with_layout(egui::vec2(78.0, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_size(egui::vec2(78.0, 32.0));
+            ui.label(RichText::new(label).color(MUTED));
+        });
         let w = ui.available_width() - 104.0;
-        let edit = ui.add_enabled(enabled, egui::TextEdit::singleline(value).hint_text(hint).desired_width(w).margin(egui::vec2(10.0, 7.0)));
+        let edit = ui.add_enabled(enabled, egui::TextEdit::singleline(value).hint_text(hint).desired_width(w).margin(egui::vec2(10.0, 6.0)));
         changed |= edit.changed();
         // Explorer's Copy as path (Ctrl+Shift+C) puts the path in double quotes, a character no
         // Windows file name can have, so a pasted one would never be found.
@@ -1048,23 +1112,26 @@ impl eframe::App for App {
             .logo
             .get_or_insert_with(|| ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([128, 128], LOGO), egui::TextureOptions::LINEAR))
             .clone();
-        egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin::symmetric(22, 18)).show(ui, |ui| {
+        egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin { left: 18, right: 18, top: 12, bottom: 26 }).show(ui, |ui| {
             // Panels come first: the Install bar keeps the foot of the window.
             if self.offers_install() && !dragging {
                 egui::Panel::bottom("install-bar")
-                    .frame(egui::Frame::new().inner_margin(egui::Margin { top: 12, ..Default::default() }))
+                    .frame(egui::Frame::new().inner_margin(egui::Margin { top: 16, ..Default::default() }))
                     .show(ui, |ui| self.install_bar(ui, &ctx));
             }
             ui.horizontal(|ui| {
-                ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(44.0, 44.0)));
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(sb("arc-unpack", 22.0).color(Color32::WHITE));
-                    ui.label(RichText::new("Installs repacks faster, using the installer's own steps").color(MUTED));
-                });
+                ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(32.0, 32.0)));
+                ui.add_space(6.0);
+                ui.label(sb("arc-unpack", 19.0).color(Color32::WHITE));
             });
-            ui.add_space(12.0);
+            // The game, once its repack is read: the installer's own name for it.
+            if let Some(name) = self.game_name() {
+                ui.add_space(5.0);
+                ui.label(sb(name, 28.0).color(Color32::WHITE));
+                ui.add_space(2.0);
+            } else {
+                ui.add_space(12.0);
+            }
 
             let before = self.repack.clone();
             if folder_row(ui, "Repack", &mut self.repack, "the repack folder (with setup.exe and the .bin files)", !busy) && self.repack != before {
@@ -1073,6 +1140,7 @@ impl eframe::App for App {
                     self.target = default_target(Path::new(self.repack.trim()));
                 }
             }
+            ui.add_space(-4.0);
             if folder_row(ui, "Install to", &mut self.target, "where the game goes", !busy) {
                 self.target_auto = false;
             }
@@ -1175,10 +1243,13 @@ impl App {
                 _ => BTreeSet::new(),
             };
             card(ui, |ui| {
-                ui.label(sb("What to install", 15.0));
+                ui.label(sb("What to install", 16.0));
+                // Rows 32 px apart (a row is as tall as its tallest part: the tick, not a button).
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.spacing_mut().interact_size.y = 26.0;
                 for c in &a.choices {
                     ui.horizontal(|ui| {
-                        ui.add_space(22.0 * c.name.matches('\\').count() as f32);
+                        ui.add_space(24.0 * c.name.matches('\\').count() as f32);
                         let on = self.selected.contains(&c.name);
                         let missing = a.not_downloaded.get(&c.name);
                         let explain = |resp: egui::Response| match missing {
@@ -1189,15 +1260,9 @@ impl App {
                             None if a.base.contains(&c.name) => resp.on_hover_text("Untick to add only the parts below to a game that's already installed"),
                             None => resp,
                         };
-                        if c.exclusive {
-                            if explain(ui.add_enabled(missing.is_none(), egui::RadioButton::new(on, &c.label))).clicked() && !on {
-                                toggled = Some((c.name.clone(), true, true));
-                            }
-                        } else {
-                            let mut ticked = on;
-                            if explain(ui.add_enabled(missing.is_none(), egui::Checkbox::new(&mut ticked, &c.label))).changed() {
-                                toggled = Some((c.name.clone(), ticked, false));
-                            }
+                        let tick = Tick { on, label: &c.label, radio: c.exclusive };
+                        if explain(ui.add_enabled(missing.is_none(), tick)).clicked() && !(c.exclusive && on) {
+                            toggled = Some((c.name.clone(), !on, c.exclusive));
                         }
                         if adding && a.base.contains(&c.name) {
                             ui.label(RichText::new("not reinstalled: adding parts to the installed game").weak());
@@ -1237,16 +1302,18 @@ impl App {
         let runtimes = if adding { Vec::new() } else { arc_unpack::runtimes::missing(&a.runtimes) };
         let has_list = a.scan.md5_file.is_some();
         card(ui, |ui| {
-            ui.label(sb("Options", 15.0));
+            ui.label(sb("Options", 16.0));
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().interact_size.y = 26.0;
             if shortcuts > 0 {
-                ui.checkbox(&mut self.create_shortcut, if shortcuts == 1 { "Create a desktop shortcut" } else { "Create desktop shortcuts" });
+                tick_box(ui, &mut self.create_shortcut, if shortcuts == 1 { "Create a desktop shortcut" } else { "Create desktop shortcuts" });
             }
             if menu_entries > 0 {
-                ui.checkbox(&mut self.start_menu, if menu_entries == 1 { "Create a Start menu entry" } else { "Create Start menu entries" });
+                tick_box(ui, &mut self.start_menu, if menu_entries == 1 { "Create a Start menu entry" } else { "Create Start menu entries" });
             }
             if !runtimes.is_empty() {
                 let names = arc_unpack::runtimes::labels(&runtimes);
-                ui.checkbox(&mut self.install_runtimes, format!("Install missing runtimes: {names}")).on_hover_text(
+                tick_box(ui, &mut self.install_runtimes, &format!("Install missing runtimes: {names}")).on_hover_text(
                     "This PC doesn't have them, and the game may not start without them. They're downloaded from Microsoft \
                      (DirectX's installer comes with the repack), checked for Microsoft's signature, and installed silently \
                      after the game. FitGirl's installer offers the same.",
@@ -1254,16 +1321,32 @@ impl App {
             }
             ui.horizontal(|ui| {
                 let hint = "Tells the decoders to stay within this much RAM and runs one memory-hungry decoder at a time. Slower. A game packed with very large settings can still need more.";
-                ui.checkbox(&mut self.limit_ram, "Limit RAM to").on_hover_text(hint);
+                tick_box(ui, &mut self.limit_ram, "Limit RAM to").on_hover_text(hint);
                 ui.add_enabled(self.limit_ram, egui::DragValue::new(&mut self.ram_limit_gb).range(2..=physical_ram_gb()).speed(0.1).suffix(" GB"))
                     .on_hover_text(hint);
             });
-            ui.add_enabled(has_list, egui::Checkbox::new(&mut self.skip_check, "Skip archive check")).on_hover_text(if has_list {
+            let skip = ui.add_enabled(has_list, Tick { on: self.skip_check, label: "Skip archive check", radio: false });
+            if skip.clicked() {
+                self.skip_check = !self.skip_check;
+            }
+            skip.on_hover_text(if has_list {
                 "Don't check the downloaded .bin files before installing. Faster; installed files are still checked as they're written."
             } else {
                 "This repack has no MD5 list for its .bin files."
             });
         });
+    }
+
+    /// The game's name for the window's heading, once its repack is read: setup.exe's AppName,
+    /// else the repack folder's name.
+    fn game_name(&self) -> Option<String> {
+        let Some(Ok(a)) = &self.analysis else { return None };
+        // Not while the folder box says another folder (until that one is read).
+        if self.analyzing.is_some() || self.analyzed.as_deref() != Some(self.repack.trim()) {
+            return None;
+        }
+        let app = a.inno.as_ref().map(|i| i.app.name.trim()).filter(|n| !n.is_empty() && !n.contains('{'));
+        app.map(str::to_string).or_else(|| a.repack.file_name().map(|n| n.to_string_lossy().into_owned()))
     }
 
     /// Whether the window offers to install: a repack was read, nothing is running, and it
@@ -1277,6 +1360,8 @@ impl App {
     /// Install button, in view however long the list of parts is.
     fn install_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(Ok(a)) = self.analysis.clone() else { return };
+        // A hairline sets the foot off from the list above it.
+        ui.add(egui::Separator::default().horizontal().spacing(0.0));
         // Pre-flight: are the needed files here, and does it fit? While a changed selection is
         // re-checked, the previous result stays in place (dimmed if it takes a moment), so
         // nothing moves.
@@ -1335,14 +1420,14 @@ impl App {
         }
 
         // The one primary action.
-        ui.add_space(8.0);
+        ui.add_space(2.0);
         let can = ready && !self.target.trim().is_empty();
         let adding = matches!(&self.check, Some(c) if c.parts.only_optional);
         let label = sb(if adding { "Add to installed game" } else { "Install" }, 17.0);
         let button = egui::Button::new(if can { label.color(Color32::from_rgb(5, 24, 12)) } else { label.color(MUTED) })
             .fill(if can { ACCENT } else { Color32::from_rgb(32, 32, 36) })
             .stroke(egui::Stroke::NONE)
-            .corner_radius(10);
+            .corner_radius(8);
         let clicked = ui
             .with_layout(egui::Layout::top_down_justified(egui::Align::Center), |ui| {
                 ui.add_enabled(can, button.min_size(egui::vec2(0.0, 46.0))).clicked()
@@ -1360,6 +1445,7 @@ impl App {
             } else {
                 format!("Runs the installer's {} into {}", steps(c.steps), self.target.trim())
             };
+            ui.add_space(-4.0);
             ui.label(RichText::new(line).weak());
         }
     }
