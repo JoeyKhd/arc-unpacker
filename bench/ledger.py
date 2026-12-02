@@ -333,10 +333,13 @@ def write_site(repo, rows, out, others):
     e = html.escape
     right, wide = 'class="text-right"', 'class="hidden text-right sm:table-cell"'
 
+    top = max(x[0] for x in out)
+
     def row(name, packed, o, a, speed, v):
         return "".join([
-            f'        <tr><th scope="row" class="text-left font-medium">{e(name)}</th>',
-            f'<td class="text-right font-semibold text-green-400" data-v="{speed:.3f}">{speed:.1f}×</td>' if speed else f'<td {right} data-v="-1">–</td>',
+            f'        <tr><th scope="row" class="text-left">{e(name)}</th>',
+            f'<td class="text-left" data-v="{speed:.3f}"><span class="speed"><span class="speed-bar" style="--w:{speed / top:.3f}"></span>{speed:.1f}×</span></td>'
+            if speed else f'<td class="text-left" data-v="-1">–</td>',
             f'<td {right} data-v="{o:.1f}">{fmt_time(o)}</td>' if o is not None else f'<td {right} data-v="-1">–</td>',
             f'<td {right} data-v="{a:.1f}">{fmt_time(a)}</td>',
             f'<td {wide} data-v="{packed}">{packed / 1e9:.1f} GB</td>',
@@ -360,7 +363,7 @@ def write_site(repo, rows, out, others):
     }
     fill = {
         "OVERALL": overall, "BEST": best, "N": str(n), "IDENTICAL": identical, "ROWS": "\n".join(body),
-        "TOTAL_ORIG": fmt_long(so), "TOTAL_ARC": fmt_long(sa), "MACHINE": e(machine), "CONDITIONS": e(conditions),
+        "TOTAL_ORIG": fmt_long(so), "TOTAL_ARC": fmt_long(sa), "ARC_SHARE": f"{sa / so:.3f}", "MACHINE": e(machine), "CONDITIONS": e(conditions),
         "UPDATED": updated, "JSONLD": json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/"),
     }
     page = (site / "template.html").read_text(encoding="utf-8")

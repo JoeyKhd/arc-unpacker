@@ -5,18 +5,35 @@
 @source "../index.html";
 
 @layer components {
-  /* Table cells, and the heading buttons that sort them (a mark shows the sorted column). On a
-     phone, game names and headings wrap so the times and the speed-up fit beside them. */
-  #results { @apply text-xs sm:text-sm; }
-  #results th, #results td { @apply px-1.5 py-2.5 whitespace-nowrap sm:px-3; }
-  #results tbody th { @apply min-w-28 whitespace-normal sm:whitespace-nowrap; }
-  #results thead th { @apply p-0 font-medium whitespace-normal sm:whitespace-nowrap; }
+  .focus-ring { @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400; }
+
+  /* Total time of all repacks: one bar per installer on one scale (--w is its share of the
+     longest), each followed by its time. */
+  .totals { @apply grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 sm:gap-x-9 sm:gap-y-2.5; }
+  .totals dt { @apply font-semibold text-white sm:text-[19px]; }
+  .totals dd { @apply flex min-w-0 items-center gap-3 whitespace-nowrap tabular-nums sm:gap-4 sm:text-[19px]; }
+  .total-bar { @apply block h-2.5 shrink-0 rounded-[3px] sm:h-[18px]; width: calc(var(--w) * (100% - 8.125rem)); }
+
+  /* Table cells, and the heading buttons that sort them (an arrow marks the sorted column; the
+     others show one on hover). Full size from 1024 px; below that, game names and headings wrap so the times and the
+     speed-up fit beside them. */
+  #results { @apply text-xs sm:text-[15px] lg:text-[18px] lg:leading-[26px]; }
+  #results th, #results td { @apply px-1.5 py-2.5 whitespace-nowrap sm:px-3 lg:px-5 lg:py-[9px]; }
+  #results tbody th { @apply min-w-28 font-semibold whitespace-normal text-white; }
+  #results tbody td { @apply text-zinc-200; }
+  #results thead th { @apply p-0 font-semibold whitespace-normal lg:whitespace-nowrap; }
   .sort {
-    @apply flex w-full items-center gap-1 px-1.5 py-2.5 text-left leading-tight hover:text-white sm:px-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
+    @apply flex w-full items-center gap-1.5 px-1.5 py-2.5 text-left leading-tight hover:text-white sm:px-3 lg:px-5 lg:py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
   }
   #results thead th.text-right .sort { @apply justify-end text-right; }
-  #results th[aria-sort] .sort::after { content: "↕"; @apply text-neutral-600; }
-  #results th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-400; }
-  #results th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-400; }
-  #results tbody tr:hover { @apply bg-neutral-900/60; }
+  #results th[aria-sort] .sort::after { content: "↕"; @apply text-zinc-600 opacity-0; }
+  #results th[aria-sort] .sort:is(:hover, :focus-visible)::after { @apply opacity-100; }
+  #results th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-500 opacity-100; }
+  #results th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-500 opacity-100; }
+  #results tbody tr:hover { @apply bg-zinc-900/60; }
+
+  /* The speed-up: a bar as long as its share of the best one, then the figure. */
+  .speed { @apply flex items-center gap-3 font-semibold text-green-500 lg:gap-3.5; }
+  .speed-bar { @apply relative hidden h-1.5 w-[75px] lg:block; }
+  .speed-bar::before { content: ""; @apply absolute inset-y-0 left-0 rounded-[2px] bg-green-500; width: calc(var(--w) * 100%); }
 }

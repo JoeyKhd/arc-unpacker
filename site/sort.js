@@ -39,5 +39,5 @@ search.addEventListener("input", () => {
     if (!row.hidden) shown++;
   }
   noMatch.hidden = shown > 0;
-  count.textContent = q === "" ? "" : `${shown} of ${names.size} games`;
+  count.textContent = q === "" ? count.dataset.idle : `${shown} of ${names.size} repacks`;
 });
