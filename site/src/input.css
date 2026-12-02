@@ -4,56 +4,115 @@
 @source "../template.html";
 @source "../index.html";
 
-@layer components {
-  .focus-ring { @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400; }
-  .nav-link { @apply hidden rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400 text-[20px] font-semibold whitespace-nowrap text-zinc-100 hover:text-white lg:inline; }
+/* The dark manifest, as the app window: warm off-white ink on near-black, hairlines, one green,
+   condensed DIN-style caps (Bahnschrift SemiBold Condensed on Windows, else Barlow Condensed). */
+@theme {
+  --font-cond: "Bahnschrift SemiBold Condensed", Bahnschrift, "Barlow Condensed", "Arial Narrow", sans-serif;
+  --color-ground: #111112;
+  --color-ink: #ece9e2;
+  --color-dim: #8f8c86;
+  --color-hair: #2c2c2e;
+  --color-bar: #a19e98;
+  --color-on-green: #05180c;
+}
 
-  /* The benchmark card: a tab per comparison, each a panel with arc-unpacker's and the own
-     installer's time as bars on one zero-based axis (--w is a share of the axis), and the
-     time just past each bar's end. */
-  .bench-tabs { @apply flex gap-1 overflow-x-auto border-b border-zinc-800 px-3 lg:gap-2 lg:px-[18px]; scrollbar-width: none; }
+@layer base {
+  body { font-weight: 600; font-stretch: 75%; font-variation-settings: "wdth" 75; }
+  ::selection { background: var(--color-green-500); color: var(--color-on-green); }
+}
+
+@layer components {
+  .caps { text-transform: uppercase; letter-spacing: 0.01em; }
+  .focus-ring { @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400; }
+  .arrow { width: 0.85em; height: 0.85em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+
+  .nav-link {
+    @apply hidden border-r border-hair px-[24px] text-[24px] leading-none whitespace-nowrap text-ink uppercase hover:text-white xl:inline-block;
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400;
+  }
+  .btn-green {
+    @apply rounded-[3px] bg-green-500 leading-none text-on-green hover:bg-green-400;
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400;
+  }
+  .btn-outline {
+    @apply rounded-[3px] border-2 border-ink leading-none text-ink hover:bg-white/5;
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400;
+  }
+  .download-bar {
+    @apply mt-2 flex items-center justify-center gap-4 bg-green-500 py-4 text-[28px] leading-none text-on-green hover:bg-green-400 lg:py-[22px] lg:text-[44px];
+  }
+
+  /* The benchmark card: a tab per comparison, each a panel with the two times as bars on one
+     zero-based axis (--w is a share of the axis) and the time inside its bar (or past its end
+     when the bar is short), gridlines at the ticks. */
+  .bench-tabs { @apply flex overflow-x-auto border-b border-hair; scrollbar-width: none; }
   .bench-tab {
-    @apply relative shrink-0 cursor-pointer px-2 pt-4 pb-3.5 text-[14px] font-medium whitespace-nowrap text-zinc-400 hover:text-zinc-200 lg:px-[10px] lg:pt-[22px] lg:pb-[24px] lg:text-[18px];
+    @apply relative shrink-0 cursor-pointer border-r border-hair px-3 pt-1 pb-3 text-[17px] whitespace-nowrap text-dim uppercase last:border-r-0 hover:text-ink lg:px-[21px] lg:pb-[12px] lg:text-[21px];
     @apply focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
   }
-  .bench-tab[aria-selected="true"] { @apply text-white; }
-  .bench-tab[aria-selected="true"]::after { content: ""; @apply absolute inset-x-0 -bottom-px h-[3px] bg-green-500; }
-  .bench-panel { @apply px-5 pt-6 pb-5 lg:px-7 lg:pt-[30px] lg:pb-[48px]; }
-  .bench-title { @apply text-[22px] leading-tight font-bold tracking-tight text-white lg:text-[38px]; }
-  .bench-sub { @apply mt-1 text-[14px] text-zinc-400 lg:mt-1 lg:text-[22px]; }
-  .bench-chart { @apply relative mt-6 lg:mt-[24px]; --label: 6.5rem; --room: 6.75rem; }
-  .bench-chart::before { content: ""; @apply absolute top-0 bottom-[34px] w-[2px] bg-zinc-500 lg:bottom-[44px]; left: var(--label); }
-  .bench-row { @apply grid h-11 items-center lg:h-[57px]; grid-template-columns: var(--label) 1fr; }
-  .bench-label { @apply text-[14px] lg:text-[22px]; }
-  .bench-track { @apply relative; margin-right: var(--room); }
-  .bench-bar { @apply block h-4 lg:h-[31px]; width: calc(var(--w) * 100%); }
-  .bench-val { @apply absolute top-1/2 -translate-y-1/2 font-mono text-[13px] whitespace-nowrap lg:text-[22px]; left: calc(var(--w) * 100% + 0.75rem); }
-  .bench-axis { @apply relative mt-2 h-[26px] border-t-2 border-zinc-500 text-[12px] text-zinc-400 lg:mt-3 lg:h-[32px] lg:text-[18px]; margin-left: var(--label); margin-right: var(--room); }
-  .bench-axis span { @apply absolute top-2 -translate-x-1/2 whitespace-nowrap lg:top-[14px]; left: calc(var(--w) * 100%); }
-  .bench-axis span::before { content: ""; @apply absolute -top-2 left-1/2 h-1.5 w-[2px] -translate-x-1/2 bg-zinc-500 lg:-top-[14px] lg:h-2.5; }
-  @media (width >= 64rem) { .bench-chart { --label: 9rem; --room: 9.75rem; } }
-  @media (width >= 90rem) { .bench-tab { font-size: 20px; } }
-
-  /* Table cells, and the heading buttons that sort them (an arrow marks the sorted column; the
-     others show one on hover). Full size from 1024 px; below that, game names and headings wrap
-     so the times and the speed-up fit beside them. */
-  #results-table { @apply text-xs sm:text-[15px] lg:text-[18px] lg:leading-[26px]; }
-  #results-table th, #results-table td { @apply px-1.5 py-2.5 whitespace-nowrap sm:px-3 lg:px-5 lg:py-[9px]; }
-  #results-table tbody th { @apply min-w-28 font-semibold whitespace-normal text-white; }
-  #results-table tbody td { @apply text-zinc-200; }
-  #results-table thead th { @apply p-0 font-semibold whitespace-normal lg:whitespace-nowrap; }
-  .sort {
-    @apply flex w-full items-center gap-1.5 px-1.5 py-2.5 text-left leading-tight hover:text-white sm:px-3 lg:px-5 lg:py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
+  .bench-tab:first-child { @apply pl-0; }
+  .bench-tab[aria-selected="true"] { @apply text-ink; }
+  .bench-tab[aria-selected="true"]::after { content: ""; @apply absolute -bottom-px left-0 h-[5px] bg-green-500; right: 0.75rem; }
+  .bench-panel { @apply pt-6 lg:pt-[26px]; }
+  .bench-title { @apply text-[2rem] leading-none text-ink uppercase lg:text-[48px]; }
+  .bench-sub { @apply sr-only; }
+  .bench-chart { @apply relative mt-6 lg:mt-[16px]; --label: 6.2rem; --room: 0.5rem; }
+  .bench-row { @apply grid h-12 items-center lg:h-[62px]; grid-template-columns: var(--label) 1fr; }
+  .bench-label { @apply text-[14px] whitespace-nowrap text-ink uppercase sm:text-[18px] lg:text-[25px]; }
+  .bench-track { @apply relative z-[1] h-full; margin-right: var(--room); }
+  .bench-bar { @apply absolute top-1/2 left-0 block h-7 -translate-y-1/2 lg:h-[41px]; width: calc(var(--w) * 100%); }
+  .bench-val { @apply absolute top-1/2 z-10 -translate-y-1/2 text-[16px] whitespace-nowrap text-ink uppercase lg:text-[25px]; left: calc(var(--w) * 100% + 0.75rem); }
+  .bench-val.inside { @apply text-on-green; left: auto; right: calc((1 - var(--w)) * 100% + 0.9rem); }
+  .bench-axis { @apply relative mt-1 h-[30px] border-t-2 border-dim text-[14px] text-ink lg:h-[42px] lg:text-[21px]; margin-left: var(--label); margin-right: var(--room); }
+  .bench-axis span { @apply absolute top-2 -translate-x-1/2 whitespace-nowrap uppercase lg:top-[14px]; left: calc(var(--w) * 100%); }
+  .bench-axis span::before { content: ""; @apply absolute -top-2 left-1/2 h-1.5 w-[2px] -translate-x-1/2 bg-dim lg:-top-[14px] lg:h-3; }
+  /* Gridlines up through the bars. */
+  .bench-axis span::after { content: ""; @apply absolute left-1/2 w-px -translate-x-1/2 bg-hair; bottom: calc(100% + 0.5rem); height: 6.5rem; }
+  @media (width >= 64rem) {
+    .bench-chart { --label: 10.4rem; --room: 0.75rem; }
+    .bench-axis span::after { bottom: calc(100% + 14px); height: 134px; }
   }
-  #results-table thead th.text-right .sort { @apply justify-end text-right; }
-  #results-table th[aria-sort] .sort::after { content: "↕"; @apply text-zinc-600 opacity-0; }
+  .bench-foot {
+    @apply mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-hair pt-4 text-[15px] text-ink uppercase lg:mt-[22px] lg:pt-[18px] lg:text-[15.5px];
+  }
+  .bench-foot a { @apply flex items-center gap-2 hover:text-white sm:border-l sm:border-hair sm:pl-6; }
+
+  /* The results: numbered hairline rows, the heading buttons sort them (an arrow marks the
+     sorted column; the others show one on hover). */
+  #results-table { @apply text-[13px] uppercase sm:text-[17px]; }
+  #results-table th, #results-table td { @apply border-b border-hair px-1 py-2 text-left font-[inherit] whitespace-normal sm:px-2.5 sm:whitespace-nowrap; }
+  #results-table :is(th, td) + :is(th, td) { @apply border-l border-hair; }
+  #results-table .rank { @apply w-7 text-dim sm:w-10; }
+  #results-table tbody .rank { @apply text-ink; }
+  #results-table tbody th { @apply min-w-20 whitespace-normal text-ink; }
+  #results-table tbody td { @apply text-ink; }
+  #results-table thead th { @apply p-0 text-ink; }
+  #results-table thead .rank { @apply px-1 py-2 sm:px-2.5; }
+  #results-table tfoot :is(th, td) { @apply text-ink; }
+  /* The smallest phones: no room for the row numbers. */
+  @media (width < 25rem) { #results-table .rank, #results-table .c-rank { display: none; } }
+  .sort {
+    @apply flex w-full items-center gap-1 px-1 py-2 text-left uppercase hover:text-white sm:gap-2 sm:px-2.5;
+    @apply focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
+  }
+  /* Full size where the whole table fits (1360 px and up): after the rules above, so it wins. */
+  @media (width >= 85rem) {
+    /* The columns as the design sets them: number, repack, speedup, the two times, size. */
+    #results-table { font-size: 26px; table-layout: fixed; }
+    #results-table .c-rank { width: 4.6%; }
+    #results-table .c-name { width: 42.6%; }
+    #results-table .c-speed { width: 12.3%; }
+    #results-table .c-time { width: 16.3%; }
+    #results-table .c-size { width: 7.9%; }
+    #results-table th, #results-table td { padding: 4px 26px; line-height: 36px; white-space: nowrap; }
+    #results-table .rank { width: 62px; padding-left: 8px; padding-right: 0; }
+    #results-table thead th { padding: 0; }
+    #results-table thead .rank { padding: 10px 0 10px 8px; }
+    .sort { padding: 10px 26px; }
+  }
+  #results-table th[aria-sort] .sort::after { content: "↕"; @apply text-dim opacity-0; }
   #results-table th[aria-sort] .sort:is(:hover, :focus-visible)::after { @apply opacity-100; }
   #results-table th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-500 opacity-100; }
   #results-table th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-500 opacity-100; }
-  #results-table tbody tr:hover { @apply bg-zinc-900/60; }
-
-  /* The speed-up: a bar as long as its share of the best one, then the figure. */
-  .speed { @apply flex items-center gap-3 font-semibold text-green-500 lg:gap-3.5; }
-  .speed-bar { @apply relative hidden h-1.5 w-[75px] lg:block; }
-  .speed-bar::before { content: ""; @apply absolute inset-y-0 left-0 rounded-[2px] bg-green-500; width: calc(var(--w) * 100%); }
+  #results-table tbody tr:hover { @apply bg-white/[0.03]; }
 }

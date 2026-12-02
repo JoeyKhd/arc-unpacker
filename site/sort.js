@@ -1,12 +1,16 @@
 // Sorts the results table by the column whose heading button is pressed (numbers by each cell's
-// data-v, text by its content; pressing the same heading again reverses the order), and filters
-// its rows by the game names the search box matches.
+// data-v, text by its content; pressing the same heading again reverses the order), filters its
+// rows by the game names the search box matches, and numbers the rows in view (first column).
 const table = document.getElementById("results-table");
 const body = table.tBodies[0];
 const heads = [...table.tHead.rows[0].cells];
+const renumber = () => {
+  let i = 0;
+  for (const row of body.rows) if (!row.hidden) row.cells[0].textContent = String(++i).padStart(2, "0");
+};
 
 heads.forEach((th, col) => {
-  th.querySelector("button").addEventListener("click", () => {
+  th.querySelector("button")?.addEventListener("click", () => {
     const dir = th.getAttribute("aria-sort") === "descending" ? "ascending" : "descending";
     const key = (row) => {
       const cell = row.cells[col];
@@ -18,7 +22,8 @@ heads.forEach((th, col) => {
       return dir === "ascending" ? order : -order;
     });
     body.append(...rows);
-    heads.forEach((h) => h.setAttribute("aria-sort", h === th ? dir : "none"));
+    heads.forEach((h) => h.hasAttribute("aria-sort") && h.setAttribute("aria-sort", h === th ? dir : "none"));
+    renumber();
   });
 });
 
@@ -28,7 +33,7 @@ const search = document.getElementById("search");
 const count = document.getElementById("search-count");
 const noMatch = document.getElementById("no-match");
 const plain = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "");
-const names = new Map([...body.rows].map((row) => [row, plain(row.cells[0].textContent)]));
+const names = new Map([...body.rows].map((row) => [row, plain(row.cells[1].textContent)]));
 document.getElementById("search-box").hidden = false;
 
 search.addEventListener("input", () => {
@@ -39,6 +44,7 @@ search.addEventListener("input", () => {
     if (!row.hidden) shown++;
   }
   noMatch.hidden = shown > 0;
+  renumber();
   count.textContent = q === "" ? count.dataset.idle : `${shown} of ${names.size} repacks`;
 });
 

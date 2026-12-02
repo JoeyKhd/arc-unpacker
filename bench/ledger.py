@@ -342,17 +342,19 @@ def bench_card(out, so, sa, n, e):
         on = i == 0
         tabs.append(f'          <button type="button" role="tab" id="bench-tab-{i}" aria-controls="bench-panel-{i}" aria-selected="{str(on).lower()}"'
                     f' tabindex="{0 if on else -1}" class="bench-tab">{e(tab)}</button>')
-        bar = lambda label, s, cls, val_cls: (
-            f'            <div class="bench-row"><span class="bench-label {val_cls}">{label}</span><div class="bench-track">'
-            f'<span class="bench-bar {cls}" style="--w:{s / end:.4f}"></span><span class="bench-val {val_cls}" style="--w:{s / end:.4f}">{fmt(s)}</span></div></div>')
+        # The time sits inside its bar when the bar is long enough, else just past its end.
+        bar = lambda label, s, cls: (
+            f'            <div class="bench-row"><span class="bench-label">{label}</span><div class="bench-track">'
+            f'<span class="bench-bar {cls}" style="--w:{s / end:.4f}"></span>'
+            f'<span class="bench-val{" inside" if s / end >= 0.42 else ""}" style="--w:{s / end:.4f}">{fmt(s)}</span></div></div>')
         tick_html = "".join(f'<span style="--w:{s / end:.4f}">{label}</span>' for s, label in ticks)
         panels.append("\n".join([
             f'        <div role="tabpanel" id="bench-panel-{i}" aria-labelledby="bench-tab-{i}" class="bench-panel"{"" if on else " hidden"}>',
             f'          <h2 class="bench-title">{e(title)}</h2>',
             f'          <p class="bench-sub">{sub}</p>',
             '          <div class="bench-chart">',
-            bar("arc-unpacker", arc, "bg-green-500", "font-semibold text-white"),
-            bar("Own installer", own, "bg-zinc-400", "text-zinc-300"),
+            bar("arc-unpacker", arc, "bg-green-500"),
+            bar("Own installer", own, "bg-bar"),
             f'            <div class="bench-axis" aria-hidden="true">{tick_html}</div>',
             '          </div>',
             '        </div>',
@@ -376,26 +378,24 @@ def write_site(repo, rows, out, others):
     versions = sorted({x[5] for x in out} | {x[3] for x in others}, key=version_key)
     rank = {v: i for i, v in enumerate(versions)}
     e = html.escape
-    right, wide = 'class="text-right"', 'class="hidden text-right sm:table-cell"'
+    # Numbered rows (the sort script renumbers them), the size on wider screens; the version last
+    # measured is the row's tooltip.
+    size = 'class="max-md:hidden"'
 
-    top = max(x[0] for x in out)
-
-    def row(name, packed, o, a, speed, v):
+    def row(i, name, packed, o, a, speed, v):
         return "".join([
-            f'        <tr><th scope="row" class="text-left">{e(name)}</th>',
-            f'<td class="text-left" data-v="{speed:.3f}"><span class="speed"><span class="speed-bar" style="--w:{speed / top:.3f}"></span>{speed:.1f}×</span></td>'
-            if speed else f'<td class="text-left" data-v="-1">–</td>',
-            f'<td {right} data-v="{o:.1f}">{fmt_time(o)}</td>' if o is not None else f'<td {right} data-v="-1">–</td>',
-            f'<td {right} data-v="{a:.1f}">{fmt_time(a)}</td>',
-            f'<td {wide} data-v="{packed}">{packed / 1e9:.1f} GB</td>',
-            f'<td {wide} data-v="{rank[v]}">{e(v)}</td></tr>',
+            f'        <tr title="Measured with arc-unpacker {e(v)}"><td class="rank">{i:02}</td><th scope="row">{e(name)}</th>',
+            f'<td data-v="{speed:.3f}">{speed:.1f}×</td>' if speed else '<td data-v="-1">–</td>',
+            f'<td data-v="{o:.1f}">{fmt_time(o)}</td>' if o is not None else '<td data-v="-1">–</td>',
+            f'<td data-v="{a:.1f}">{fmt_time(a)}</td>',
+            f'<td {size} data-v="{packed}">{packed / 1e9:.1f} GB</td></tr>',
         ])
 
     tabs, panels = bench_card(out, so, sa, n, e)
-    rig = " · ".join([*machine.split(", "), conditions.split(";")[0].strip(), "medians of the runs"])
-    identical_short = "byte-identical in every one" if same == n else f"byte-identical in {same} of {n}"
-    body = [row(name, packed, o, a, speed, v) for speed, name, packed, o, a, v, _ in out]
-    body += [row(name, packed, None, a, None, v) for name, packed, a, v in others]
+    rig = ", ".join([machine, conditions.split(";")[0].strip(), "medians of the runs"])
+    identical_tail = "in every one" if same == n else f"in {same} of {n}"
+    body = [row(i, name, packed, o, a, speed, v) for i, (speed, name, packed, o, a, v, _) in enumerate(out, 1)]
+    body += [row(len(out) + i, name, packed, None, a, None, v) for i, (name, packed, a, v) in enumerate(others, 1)]
     jsonld = {
         "@context": "https://schema.org", "@type": "Dataset",
         "name": "FitGirl repack install times: own installer vs arc-unpacker",
@@ -412,7 +412,7 @@ def write_site(repo, rows, out, others):
     fill = {
         "OVERALL": overall, "BEST": best, "N": str(n), "IDENTICAL": identical, "ROWS": "\n".join(body),
         "TOTAL_ORIG": fmt_long(so), "TOTAL_ARC": fmt_long(sa), "MACHINE": e(machine), "CONDITIONS": e(conditions),
-        "BENCH_TABS": tabs, "BENCH_PANELS": panels, "RIG": e(rig), "IDENTICAL_SHORT": identical_short,
+        "BENCH_TABS": tabs, "BENCH_PANELS": panels, "RIG": e(rig), "IDENTICAL_TAIL": identical_tail,
         "UPDATED": updated, "JSONLD": json.dumps(jsonld, ensure_ascii=False).replace("</", "<\\/"),
     }
     page = (site / "template.html").read_text(encoding="utf-8")

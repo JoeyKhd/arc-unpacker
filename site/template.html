@@ -11,97 +11,114 @@
 <meta property="og:title" content="FitGirl repacks install {{OVERALL}}× faster with arc-unpacker">
 <meta property="og:description" content="{{N}} FitGirl repacks timed with their own installer and with arc-unpacker. Up to {{BEST}}× faster, byte-identical results.">
 <meta name="twitter:card" content="summary">
-<meta name="theme-color" content="#09090b">
+<meta name="theme-color" content="#111112">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="alternate" type="text/plain" href="llms.txt" title="The results as plain text">
+<!-- Bahnschrift (Windows) sets the page; elsewhere Barlow Condensed, fetched only then. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="application/ld+json">{{JSONLD}}</script>
 </head>
-<body class="bg-[#09090b] text-zinc-100 antialiased">
+<body class="font-cond bg-ground text-ink antialiased">
 <div class="mx-auto max-w-[1440px] px-4 sm:px-9">
-  <header class="flex items-center justify-between gap-4 py-5 lg:py-[14px]">
-    <a href="https://github.com/JoeyKhd/arc-unpacker" class="focus-ring inline-flex items-center gap-3 rounded-lg lg:gap-4">
-      <img src="logo.svg" alt="" width="44" height="44" class="size-9 lg:size-16">
-      <span class="text-xl font-semibold tracking-tight whitespace-nowrap lg:text-[31px]">arc-unpacker</span>
+  <header class="flex items-center justify-between gap-6 py-4 lg:py-[20px]">
+    <a href="https://github.com/JoeyKhd/arc-unpacker" class="focus-ring flex items-center gap-3 lg:gap-6" aria-label="arc-unpacker on GitHub">
+      <svg class="h-8 w-auto sm:h-10 lg:h-[62px]" viewBox="0 0 512 490.33" aria-hidden="true">
+        <polygon points="0.00,347.22 194.03,459.24 194.03,235.19 0.00,123.17" fill="#ece9e2"/>
+        <polygon points="195.05,0.00 389.08,112.02 338.29,141.35 144.25,29.33" fill="#ece9e2"/>
+        <polygon points="398.22,127.86 347.43,157.19 347.43,239.30 398.22,209.97" fill="#ece9e2"/>
+        <polygon points="407.37,225.81 512.00,286.22 461.21,315.54 356.57,255.13" fill="#ece9e2"/>
+        <polygon points="126.98,39.30 321.02,151.32 270.22,180.65 76.19,68.62" fill="#22c55e"/>
+        <polygon points="330.16,167.16 279.37,196.48 279.37,325.52 330.16,296.19" fill="#22c55e"/>
+        <polygon points="339.30,312.03 504.89,407.63 454.10,436.95 288.51,341.35" fill="#22c55e"/>
+        <polygon points="58.92,78.59 252.95,190.62 202.16,219.94 8.13,107.92" fill="#ece9e2"/>
+        <polygon points="262.10,206.45 211.30,235.78 211.30,425.81 262.10,396.48" fill="#ece9e2"/>
+        <polygon points="271.24,412.32 355.56,461.00 304.76,490.33 220.44,441.65" fill="#ece9e2"/>
+      </svg>
+      <span class="caps text-[22px] leading-none whitespace-nowrap sm:text-3xl lg:text-[45px]">arc-unpacker</span>
     </a>
-    <nav aria-label="Site" class="flex items-center gap-7 lg:gap-10">
+    <nav aria-label="Site" class="flex items-center">
       <a href="#results" class="nav-link">Benchmarks</a>
       <a href="https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md" class="nav-link">How it works</a>
       <a href="https://github.com/JoeyKhd/arc-unpacker" class="nav-link">GitHub</a>
-      <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest" class="focus-ring rounded-lg bg-green-500 px-4 py-2 text-[15px] font-semibold whitespace-nowrap text-[#05180c] hover:bg-green-400 lg:px-[18px] lg:py-[10px] lg:text-[19px]">Download<span class="hidden sm:inline"> for Windows</span></a>
+      <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest" class="btn-green caps ml-2 px-3 py-2 text-base whitespace-nowrap sm:px-4 sm:text-lg xl:ml-7 lg:px-[15px] lg:py-[12px] lg:text-[22px]">Download<span class="hidden sm:inline"> for Windows</span></a>
     </nav>
   </header>
 
   <main>
-    <section class="mt-8 grid grid-cols-1 items-start gap-10 lg:mt-[41px] min-[1360px]:grid-cols-[minmax(0,1fr)_minmax(0,1.58fr)] min-[1360px]:gap-[28px]">
+    <section class="hero mt-6 grid grid-cols-1 gap-10 lg:mt-[12px] min-[1360px]:grid-cols-[minmax(0,472px)_1px_minmax(0,1fr)] min-[1360px]:gap-[28px]">
       <div>
-        <p class="text-[15px] text-zinc-400 lg:text-[21px]">Free and open source · Windows</p>
-        <h1 class="mt-3 text-[2.75rem] leading-[0.95] font-bold tracking-[-0.03em] text-white lg:mt-4 lg:text-[78px] lg:leading-[0.92]">Install FitGirl repacks {{OVERALL}}× faster.</h1>
-        <p class="mt-5 max-w-[33rem] text-[17px] leading-relaxed text-zinc-400 lg:mt-7 lg:text-[21px] lg:leading-[1.36]">arc-unpacker runs the repack's own install steps, in parallel where it's safe, and checks every file as it writes it. Same files, byte for byte.</p>
-        <div class="mt-7 flex flex-wrap gap-4 lg:mt-8">
-          <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest" class="focus-ring rounded-xl bg-green-500 px-6 py-3.5 text-[17px] font-semibold text-[#05180c] hover:bg-green-400 lg:px-[28px] lg:py-[16px] lg:text-[23px]">Download for Windows</a>
-          <a href="https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md" class="focus-ring rounded-xl border-2 border-zinc-600 px-6 py-3 text-[17px] text-white hover:border-zinc-400 lg:px-[24px] lg:py-[13px] lg:text-[23px]">How it works</a>
+        <p class="caps text-xl text-ink lg:text-[28px]">Free and open source · Windows</p>
+        <h1 class="caps mt-3 text-[3rem] leading-[0.9] text-ink lg:mt-[8px] lg:text-[53px] lg:leading-[1.2]">Install FitGirl repacks {{OVERALL}}× faster.</h1>
+        <p class="caps mt-4 text-xl leading-tight text-dim lg:mt-[10px] lg:text-[20.5px] lg:leading-[1.45]">{{N}} repacks timed. Up to {{BEST}}× faster. <span class="whitespace-nowrap">Byte-identical</span> results {{IDENTICAL_TAIL}}.</p>
+        <div class="mt-7 grid gap-[18px] lg:mt-[24px]">
+          <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest" class="btn-green caps flex items-center justify-between px-6 py-3 text-2xl lg:h-[56px] lg:px-[20px] lg:py-0 lg:text-[28px]">Download for Windows<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
+          <a href="https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md" class="btn-outline caps flex items-center justify-between px-6 py-2.5 text-2xl lg:h-[52px] lg:px-[20px] lg:py-0 lg:text-[28px]">How it works<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
         </div>
-        <p class="mt-5 font-mono text-[12px] text-zinc-400 lg:mt-6 lg:text-[13px]">{{N}} repacks timed · up to {{BEST}}× faster · {{IDENTICAL_SHORT}}</p>
       </div>
+      <div class="hidden bg-hair min-[1360px]:block" aria-hidden="true"></div>
 
-      <section aria-label="Install times" class="bench rounded-xl min-[1360px]:mt-[15px] border border-zinc-800 bg-[#111113]">
+      <section aria-label="Install times" class="bench">
         <div role="tablist" aria-label="Which install" class="bench-tabs">
 {{BENCH_TABS}}
         </div>
 {{BENCH_PANELS}}
-        <p class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-zinc-800 px-5 py-4 text-[13px] text-zinc-400 lg:mx-6 lg:px-0 lg:pt-[17px] lg:pb-[24px] lg:text-[16px]">
-          <span>{{RIG}}</span>
-          <a href="#method" class="focus-ring rounded text-zinc-200 underline decoration-green-500 decoration-2 underline-offset-[6px] hover:text-white">Methodology →</a>
+        <p class="bench-foot">
+          <span>Measured on {{RIG}}.</span>
+          <a href="#method" class="focus-ring">Methodology<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
         </p>
       </section>
     </section>
 
-    <section id="results" aria-label="All results" class="mt-14 scroll-mt-6 lg:mt-[48px]">
-      <div id="search-box" class="mb-4 flex flex-col gap-3 lg:mb-6 lg:flex-row lg:items-center lg:justify-between" hidden>
+    <section id="results" aria-label="All results" class="mt-14 scroll-mt-6 lg:mt-[30px]">
+      <div id="search-box" class="mb-4 flex flex-col gap-3 lg:mb-[10px] lg:flex-row lg:items-center lg:justify-between" hidden>
         <label for="search" class="sr-only">Search for a game</label>
-        <input id="search" type="search" placeholder="Search for a game…" autocomplete="off" spellcheck="false"
-          class="w-full rounded-lg border border-zinc-800 bg-[#111113] px-4 py-2.5 text-[15px] text-zinc-100 placeholder:text-zinc-400 focus:border-green-500 focus:outline-none lg:max-w-md lg:px-5 lg:py-3 lg:text-[17px]">
-        <p id="search-count" class="text-sm text-zinc-400 lg:text-[17px]" aria-live="polite" data-idle="{{N}} repacks · select a heading to sort">{{N}} repacks · select a heading to sort</p>
+        <input id="search" type="search" placeholder="SEARCH FOR A GAME…" autocomplete="off" spellcheck="false"
+          class="caps w-full border border-hair bg-transparent px-4 py-2 text-lg text-ink placeholder:text-dim focus:border-green-500 focus:outline-none lg:max-w-md lg:text-[22px]">
+        <p id="search-count" class="caps text-lg text-dim lg:text-[22px]" aria-live="polite" data-idle="{{N}} repacks · select a heading to sort">{{N}} repacks · select a heading to sort</p>
       </div>
 
-      <div class="overflow-x-auto rounded-xl border border-zinc-800">
+      <div class="overflow-x-auto min-[1360px]:overflow-visible">
         <table id="results-table" class="w-full tabular-nums">
           <caption class="sr-only">Install time of each FitGirl repack with its own installer and with arc-unpacker. Select a column heading to sort.</caption>
-          <thead class="bg-[#111113] text-zinc-300">
+          <colgroup><col class="c-rank"><col class="c-name"><col class="c-speed"><col class="c-time"><col class="c-time"><col class="c-size"></colgroup>
+          <thead>
             <tr>
-              <th scope="col" class="text-left" aria-sort="none"><button type="button" class="sort">Game</button></th>
-              <th scope="col" class="text-left" aria-sort="descending"><button type="button" class="sort">Faster</button></th>
-              <th scope="col" class="text-right" aria-sort="none"><button type="button" class="sort">Own installer</button></th>
-              <th scope="col" class="text-right" aria-sort="none"><button type="button" class="sort">arc-unpacker</button></th>
-              <th scope="col" class="hidden text-right sm:table-cell" aria-sort="none"><button type="button" class="sort">Download</button></th>
-              <th scope="col" class="hidden text-right sm:table-cell" aria-sort="none"><button type="button" class="sort">Version</button></th>
+              <th scope="col" class="rank">#</th>
+              <th scope="col" class="text-left" aria-sort="none"><button type="button" class="sort">Repack (FitGirl)</button></th>
+              <th scope="col" class="text-left" aria-sort="descending"><button type="button" class="sort">Speedup</button></th>
+              <th scope="col" class="text-left" aria-sort="none"><button type="button" class="sort">Own installer</button></th>
+              <th scope="col" class="text-left" aria-sort="none"><button type="button" class="sort">arc-unpacker</button></th>
+              <th scope="col" class="text-left max-md:hidden" aria-sort="none"><button type="button" class="sort">Size</button></th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-zinc-800">
+          <tbody>
 {{ROWS}}
           </tbody>
-          <tfoot class="border-t border-zinc-700 bg-[#111113] font-semibold text-white">
+          <tfoot>
             <tr>
+              <td class="rank"></td>
               <th scope="row" class="text-left">All {{N}} measured</th>
-              <td class="text-left text-green-500">{{OVERALL}}×</td>
-              <td class="text-right">{{TOTAL_ORIG}}</td>
-              <td class="text-right">{{TOTAL_ARC}}</td>
-              <td class="hidden sm:table-cell"></td>
-              <td class="hidden sm:table-cell"></td>
+              <td class="text-green-500">{{OVERALL}}×</td>
+              <td>{{TOTAL_ORIG}}</td>
+              <td>{{TOTAL_ARC}}</td>
+              <td class="max-md:hidden"></td>
             </tr>
           </tfoot>
         </table>
       </div>
-      <p id="no-match" class="mt-4 text-sm text-zinc-400" hidden>No game matches that search.</p>
+      <p id="no-match" class="caps mt-4 text-lg text-dim" hidden>No game matches that search.</p>
     </section>
   </main>
 
-  <footer id="method" class="mt-8 mb-12 max-w-[60rem] scroll-mt-6 text-sm leading-relaxed text-zinc-400 lg:mb-16 lg:text-[15px]">
-    <p>Measured on {{MACHINE}}, {{CONDITIONS}}. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs; "Version" is the arc-unpacker version last measured. Updated {{UPDATED}}.</p>
-    <p class="mt-3">The same results as <a href="benchmarks.json" class="focus-ring rounded text-zinc-300 underline decoration-zinc-600 underline-offset-4 hover:text-white">JSON</a> and as <a href="llms.txt" class="focus-ring rounded text-zinc-300 underline decoration-zinc-600 underline-offset-4 hover:text-white">plain text</a>.</p>
+  <footer id="method" class="mt-10 mb-12 max-w-[64rem] scroll-mt-6 text-lg leading-snug text-dim lg:mt-12 lg:text-[20px]">
+    <p>Measured on {{MACHINE}}, {{CONDITIONS}}. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs, with the arc-unpacker version last measured shown on each row's tooltip. Updated {{UPDATED}}.</p>
+    <p class="mt-3">The same results as <a href="benchmarks.json" class="focus-ring text-ink underline decoration-hair underline-offset-4 hover:decoration-green-500">JSON</a> and as <a href="llms.txt" class="focus-ring text-ink underline decoration-hair underline-offset-4 hover:decoration-green-500">plain text</a>.</p>
   </footer>
 </div>
+<a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest" class="download-bar caps focus-ring">Download for Windows<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
 <script src="sort.js" defer></script>
 </body>
 </html>
