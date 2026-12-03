@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 169,
+  "repacks": 170,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 169,
-  "own_installer_total_s": 74037.3,
-  "arc_unpacker_total_s": 41786.6
+  "byte_identical": 170,
+  "own_installer_total_s": 74099.1,
+  "arc_unpacker_total_s": 41812.2
  },
  "repacks": [
   {
@@ -578,6 +578,15 @@
    "arc_unpacker_s": 179,
    "speedup": 2.41,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Needy Streamer Overload",
+   "download_bytes": 954508125,
+   "own_installer_s": 61.8,
+   "arc_unpacker_s": 25.6,
+   "speedup": 2.41,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {

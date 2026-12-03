@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 169 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 170 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-03.
 
@@ -71,6 +71,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Ghost of Tsushima DC | 47.1 GB | 10 min 19 s | 4 min 18 s | **2.4×** | 1.0.12-dev |
 | Graveyard Keeper 2 | 0.6 GB | 2 min 15 s | 56 s | **2.4×** | 1.0.15 |
 | Mad Max | 4.0 GB | 7 min 11 s | 2 min 59 s | **2.4×** | 1.0.7 |
+| Needy Streamer Overload | 1.0 GB | 1 min 02 s | 26 s | **2.4×** | 1.0.15 |
 | Persona 3 Reload | 12.3 GB | 3 min 38 s | 1 min 31 s | **2.4×** | 1.0.7 |
 | Rise of the Tomb Raider | 21.5 GB | 8 min 10 s | 3 min 26 s | **2.4×** | 1.0.15-dev |
 | Tomb Raider DE | 12.2 GB | 6 min 01 s | 2 min 28 s | **2.4×** | 1.0.15-dev |
@@ -177,7 +178,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
 | Gothic 1 Remake | 23.8 GB | 12 min 32 s | 13 min 52 s | **0.9×** | 1.0.15 |
-| **All 169 measured** | | **1233 min 57 s** | **696 min 27 s** | **1.8×** | |
+| **All 170 measured** | | **1234 min 59 s** | **696 min 52 s** | **1.8×** | |
 
 ## Links
 
