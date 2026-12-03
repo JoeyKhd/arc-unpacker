@@ -297,9 +297,14 @@ function Remove-Original($target, $snapshot) {
     $log = @()
     $unins = Join-Path $target 'unins000.exe'
     if (Test-Path -LiteralPath $unins) {
-        Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+        # An uninstaller can hang on a prompt nobody sees (Forza Horizon 3's InstallApp.exe waited
+        # six hours for input, and -Wait waited with it, holding up the whole batch): it gets 10
+        # minutes, then it and everything it started are ended.
+        $p = Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        if (-not $p.WaitForExit(600000)) { & taskkill.exe /F /T /PID $p.Id 2>&1 | Out-Null; $log += 'uninstaller hung: ended after 10 minutes' }
         $u = [Diagnostics.Stopwatch]::StartNew()
         while ((Get-Process | Where-Object { $_.Name -like '_iu*' }) -and $u.Elapsed.TotalMinutes -lt 10) { Start-Sleep -Seconds 2 }
+        foreach ($left in Get-Process | Where-Object { $_.Name -like '_iu*' }) { & taskkill.exe /F /T /PID $left.Id 2>&1 | Out-Null; $log += 'uninstaller hung: ended after 10 minutes' }
         $log += 'uninstaller ran'
     }
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue; $log += 'removed folder' }
