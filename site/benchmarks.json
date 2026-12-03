@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 166,
-  "overall_speedup": 1.79,
+  "repacks": 167,
+  "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 166,
-  "own_installer_total_s": 72307.1,
-  "arc_unpacker_total_s": 40392.6
+  "byte_identical": 167,
+  "own_installer_total_s": 73059.2,
+  "arc_unpacker_total_s": 41225.0
  },
  "repacks": [
   {
@@ -1505,6 +1505,15 @@
    "arc_unpacker_s": 2157.4,
    "speedup": 0.96,
    "arc_unpacker_version": "1.0.8",
+   "byte_identical": true
+  },
+  {
+   "name": "Gothic 1 Remake",
+   "download_bytes": 23765370396,
+   "own_installer_s": 752.1,
+   "arc_unpacker_s": 832.4,
+   "speedup": 0.9,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   }
  ]
