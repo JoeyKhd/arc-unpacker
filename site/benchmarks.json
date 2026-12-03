@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 168,
+  "repacks": 169,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 168,
-  "own_installer_total_s": 73641.8,
-  "arc_unpacker_total_s": 41616.8
+  "byte_identical": 169,
+  "own_installer_total_s": 74037.3,
+  "arc_unpacker_total_s": 41786.6
  },
  "repacks": [
   {
@@ -623,6 +623,15 @@
    "arc_unpacker_s": 121,
    "speedup": 2.31,
    "arc_unpacker_version": "1.0.7",
+   "byte_identical": true
+  },
+  {
+   "name": "Hades II",
+   "download_bytes": 9059317263,
+   "own_installer_s": 395.5,
+   "arc_unpacker_s": 169.8,
+   "speedup": 2.33,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {

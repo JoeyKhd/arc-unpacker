@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 168 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 169 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-03.
 
@@ -76,6 +76,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Tomb Raider DE | 12.2 GB | 6 min 01 s | 2 min 28 s | **2.4×** | 1.0.15-dev |
 | EA SPORTS FC 27 | 79.1 GB | 9 min 46 s | 4 min 13 s | **2.3×** | 1.0.12-dev |
 | GTA - The Original Trilogy | 6.8 GB | 4 min 39 s | 2 min 01 s | **2.3×** | 1.0.7 |
+| Hades II | 9.1 GB | 6 min 36 s | 2 min 50 s | **2.3×** | 1.0.15 |
 | over the hill | 2.1 GB | 3 min 35 s | 1 min 35 s | **2.3×** | 1.0.7 |
 | Silver Pines | 2.1 GB | 2 min 28 s | 1 min 04 s | **2.3×** | 1.0.7 |
 | CONTROL Resonant | 70.6 GB | 13 min 51 s | 6 min 23 s | **2.2×** | 1.0.12 |
@@ -176,7 +177,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
 | Gothic 1 Remake | 23.8 GB | 12 min 32 s | 13 min 52 s | **0.9×** | 1.0.15 |
-| **All 168 measured** | | **1227 min 22 s** | **693 min 37 s** | **1.8×** | |
+| **All 169 measured** | | **1233 min 57 s** | **696 min 27 s** | **1.8×** | |
 
 ## Links
 
