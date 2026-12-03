@@ -1,30 +1,41 @@
 // Sorts the results table by the column whose heading button is pressed (numbers by each cell's
-// data-v, text by its content; pressing the same heading again reverses the order), filters its
-// rows by the game names the search box matches, and numbers the rows in view (first column).
+// data-v, text by its content; pressing the same heading again reverses the order), filters the
+// games by the names the search box matches, numbers the games in view (first column), and opens
+// a game's details under its row when its name is pressed. Each game is its own <tbody> (its row
+// and its details), so sorting and searching move and hide the two together.
 const table = document.getElementById("results-table");
-const body = table.tBodies[0];
+const games = [...table.tBodies];
 const heads = [...table.tHead.rows[0].cells];
 const renumber = () => {
   let i = 0;
-  for (const row of body.rows) if (!row.hidden) row.cells[0].textContent = String(++i).padStart(2, "0");
+  for (const game of table.tBodies) if (!game.hidden) game.rows[0].cells[0].textContent = String(++i).padStart(2, "0");
 };
 
 heads.forEach((th, col) => {
   th.querySelector("button")?.addEventListener("click", () => {
     const dir = th.getAttribute("aria-sort") === "descending" ? "ascending" : "descending";
-    const key = (row) => {
-      const cell = row.cells[col];
+    const key = (game) => {
+      const cell = game.rows[0].cells[col];
       return cell.dataset.v !== undefined ? Number(cell.dataset.v) : cell.textContent.trim().toLowerCase();
     };
-    const rows = [...body.rows].sort((a, b) => {
+    const sorted = [...table.tBodies].sort((a, b) => {
       const x = key(a), y = key(b);
       const order = typeof x === "number" ? x - y : x.localeCompare(y);
       return dir === "ascending" ? order : -order;
     });
-    body.append(...rows);
+    table.tFoot.before(...sorted);
     heads.forEach((h) => h.hasAttribute("aria-sort") && h.setAttribute("aria-sort", h === th ? dir : "none"));
     renumber();
   });
+});
+
+// A game's name opens its details under its row (several can be open at once, to compare).
+table.addEventListener("click", (ev) => {
+  const open = ev.target.closest("button.open");
+  if (!open) return;
+  const on = open.getAttribute("aria-expanded") !== "true";
+  open.setAttribute("aria-expanded", String(on));
+  document.getElementById(open.getAttribute("aria-controls")).hidden = !on;
 });
 
 // Search: case, spaces and punctuation don't matter ("hollow knight silksong" finds
@@ -33,15 +44,15 @@ const search = document.getElementById("search");
 const count = document.getElementById("search-count");
 const noMatch = document.getElementById("no-match");
 const plain = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "");
-const names = new Map([...body.rows].map((row) => [row, plain(row.cells[1].textContent)]));
+const names = new Map(games.map((game) => [game, plain(game.rows[0].cells[1].textContent)]));
 document.getElementById("search-box").hidden = false;
 
 search.addEventListener("input", () => {
   const q = plain(search.value);
   let shown = 0;
-  for (const [row, name] of names) {
-    row.hidden = q !== "" && !name.includes(q);
-    if (!row.hidden) shown++;
+  for (const [game, name] of names) {
+    game.hidden = q !== "" && !name.includes(q);
+    if (!game.hidden) shown++;
   }
   noMatch.hidden = shown > 0;
   renumber();

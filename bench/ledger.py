@@ -216,25 +216,63 @@ def fmt_time(s):
     return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
 
 
+def shown_runs(mine):
+    """The runs the page shows for one repack (`mine`, its rows): its own installer's usable runs,
+    and arc-unpack's usable runs with the newest version it was measured with (only re-measured
+    repacks change), and that version."""
+    orig = [r for r in mine if r["tool"] == "original" and r.get("ok")]
+    vs = [r["version"] for r in mine if r["tool"] == "arc-unpack" and r.get("ok")]
+    if not vs:
+        return orig, [], None
+    v = max(vs, key=version_key)
+    return orig, [r for r in mine if r["tool"] == "arc-unpack" and r["version"] == v and r.get("ok")], v
+
+
+def verdict(runs):
+    """Whether these arc-unpack runs wrote what the own installer writes: True, False, or None
+    when none was compared with anything usable."""
+    verdicts = [r.get("identical_to_original") for r in runs if r.get("identical_to_original") is not None]
+    return all(verdicts) if verdicts else None
+
+
 def doc_rows(rows, names):
     """One row per repack, fastest gain first: (speed-up, name, packed bytes, original seconds,
-    arc-unpack seconds, arc-unpack version, identical to the original), from the newest
-    arc-unpack version each repack was measured with (only re-measured repacks change)."""
+    arc-unpack seconds, arc-unpack version, identical to the original), from shown_runs()."""
     out = []
     for rid in {r["repack"] for r in rows}:
         mine = [r for r in rows if r["repack"] == rid]
-        orig = [r["seconds"] for r in mine if r["tool"] == "original" and r.get("ok")]
-        vs = [r["version"] for r in mine if r["tool"] == "arc-unpack" and r.get("ok")]
-        if not orig or not vs:
+        orig, runs, v = shown_runs(mine)
+        if not orig or not runs:
             continue
-        v = max(vs, key=version_key)
-        runs = [r for r in mine if r["tool"] == "arc-unpack" and r["version"] == v and r.get("ok")]
-        o, a = statistics.median(orig), statistics.median([r["seconds"] for r in runs])
-        # (Runs without a verdict, compared with nothing usable, say nothing either way.)
-        verdicts = [r.get("identical_to_original") for r in runs if r.get("identical_to_original") is not None]
-        same = bool(verdicts) and all(verdicts)
-        out.append((o / a, display(names.get(rid) or rid[:12]), mine[0]["packed_bytes"], o, a, v, same))
+        o, a = statistics.median([r["seconds"] for r in orig]), statistics.median([r["seconds"] for r in runs])
+        out.append((o / a, display(names.get(rid) or rid[:12]), mine[0]["packed_bytes"], o, a, v, verdict(runs) is True))
     out.sort(key=lambda x: (-round(x[0], 1), x[1].lower()))
+    return out
+
+
+def doc_details(rows, names):
+    """What a row of the page reveals when it's opened, by the row's name: the repack, the two
+    installs and the check, from the same runs as the row (shown_runs, medians where there are
+    several)."""
+    med = lambda runs, k: statistics.median(vals) if (vals := [r[k] for r in runs if r.get(k) is not None]) else None
+    out = {}
+    for rid in {r["repack"] for r in rows}:
+        mine = [r for r in rows if r["repack"] == rid]
+        orig, runs, v = shown_runs(mine)
+        if not runs:
+            continue
+        last = max(runs, key=lambda r: r["date"])
+        parts = [p for p in (last.get("parts") or "").split(",") if p]
+        out[display(names.get(rid) or rid[:12])] = {
+            "archives": last.get("archives"), "packed": last.get("packed_bytes"), "installed": med(runs, "bytes"),
+            "files": last.get("files"), "parts": len(parts) or None,
+            "orig": {k: med(orig, k) for k in ("seconds", "install_s", "verify_s", "avg_cpu_pct", "ram_rise_gb")} if orig else None,
+            "arc": {k: med(runs, k) for k in ("seconds", "avg_cpu_pct", "ram_rise_gb")},
+            "identical": verdict(runs),
+            "md5": all(r.get("md5_checked") for r in runs) if last.get("md5_list") else None,
+            "date": last["date"], "version": v, "commit": last.get("commit"),
+            "machine": last.get("machine", ""), "conditions": last.get("conditions", ""),
+        }
     return out
 
 
@@ -245,12 +283,10 @@ def unpaired(rows, names, measured_ids):
     out = []
     for rid in sorted({r["repack"] for r in rows} - measured_ids, key=lambda i: (names.get(i) or i).lower()):
         mine = [r for r in rows if r["repack"] == rid]
-        vs = [r["version"] for r in mine if r["tool"] == "arc-unpack" and r.get("ok")]
-        if not vs or any(r["tool"] == "original" and r.get("ok") for r in mine):
+        orig, runs, v = shown_runs(mine)
+        if orig or not runs:
             continue
-        v = max(vs, key=version_key)
-        a = statistics.median([r["seconds"] for r in mine if r["tool"] == "arc-unpack" and r["version"] == v and r.get("ok")])
-        out.append((display(names.get(rid) or rid[:12]), mine[0]["packed_bytes"], a, v))
+        out.append((display(names.get(rid) or rid[:12]), mine[0]["packed_bytes"], statistics.median([r["seconds"] for r in runs]), v))
     return out
 
 
@@ -378,17 +414,61 @@ def write_site(repo, rows, out, others):
     versions = sorted({x[5] for x in out} | {x[3] for x in others}, key=version_key)
     rank = {v: i for i, v in enumerate(versions)}
     e = html.escape
+    info = doc_details(rows, load_names())
     # Numbered rows (the sort script renumbers them), the size on wider screens; the version last
     # measured is the row's tooltip.
     size = 'class="max-md:hidden"'
 
-    def row(i, name, packed, o, a, speed, v):
+    def details(i, name, d):
+        """The row's panel (direction E2, a manifest sheet): the repack, the two installs side by
+        side, and the check; a dash wherever the ledger has nothing."""
+        dash = "–"
+        gb = lambda b: f"{b / 1e9:.1f} GB" if b else dash
+        kv = lambda k, v, cls="": f'<div><dt>{k}</dt><dd{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}>{v}</dd></div>'
+        o, a = d["orig"] or {}, d["arc"]
+        t = lambda x: fmt_time(x) if x is not None else dash
+        cpu = lambda x: f"{x:.0f}%" if x is not None else dash
+        ram = lambda x: f"+{x:.1f} GB" if x is not None else dash
+        check = (f"{t(o.get('verify_s'))} after" if o.get("verify_s") is not None else dash) if o else dash
+        installs = [("Time", t(o.get("seconds")), t(a["seconds"])), ("Installing", t(o.get("install_s")), t(a["seconds"])),
+                    ("File check", check, "during the install" if d["md5"] else dash),
+                    ("CPU", cpu(o.get("avg_cpu_pct")), cpu(a["avg_cpu_pct"])), ("RAM", ram(o.get("ram_rise_gb")), ram(a["ram_rise_gb"]))]
+        same = {True: ("Yes", "yes"), False: ("No", "no")}.get(d["identical"], ("No verdict", ""))
+        md5 = {True: (f"All {d['files']:,} files", "yes"), False: ("Not checked", "")}.get(d["md5"], ("None in the repack", ""))
+        y, m, day = d["date"][:10].split("-")
+        measured = f"{int(day)} {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][int(m) - 1]} {y}"
+        v = d["version"]
+        url = f"{REPO_URL}/releases/tag/v{v}" if "-" not in v else (f"{REPO_URL}/commit/{d['commit']}" if d.get("commit") else None)
+        version = f'<a href="{e(url)}">{e(v)}</a>' if url else e(v)
+        cache = "Flushed" if "file cache flushed" in d["conditions"] else (d["conditions"].split(";")[0] or dash)
         return "".join([
-            f'        <tr title="Measured with arc-unpacker {e(v)}"><td class="rank">{i:02}</td><th scope="row">{e(name)}</th>',
+            f'<tr class="details" id="details-{i}" hidden><td colspan="6"><div class="sheet">',
+            '<section><h3>The repack</h3><dl><div class="gap" aria-hidden="true"></div>',
+            kv("Archives", d["archives"] or dash), kv("Packed", gb(d["packed"])), kv("Installed", gb(d["installed"])),
+            kv("Files", f"{d['files']:,}" if d["files"] else dash), kv("Parts", d["parts"] or dash), "</dl></section>",
+            f'<section><h3>The two installs</h3><table><caption class="sr-only">{e(name)}: its own installer and arc-unpacker</caption>',
+            '<thead><tr><td></td><th scope="col">Own installer</th><th scope="col">arc-unpacker</th></tr></thead><tbody>',
+            *[f'<tr><th scope="row">{k}</th><td>{x}</td><td>{z}</td></tr>' for k, x, z in installs],
+            "</tbody></table></section>",
+            "<section><h3>The check</h3><dl>",
+            kv("Byte-identical", same[0], same[1]), kv("MD5 list", md5[0], md5[1]), kv("Measured", measured),
+            kv("Version", version), kv("Machine", e(d["machine"]) or dash), kv("File cache", e(cache)),
+            "</dl></section></div></td></tr>",
+        ])
+
+    def row(i, name, packed, o, a, speed, v):
+        # Each game is its own <tbody>: its row, and the panel that opens under it (the sort
+        # script moves and hides them together). The name is the button that opens it.
+        return "".join([
+            f'        <tbody><tr title="Measured with arc-unpacker {e(v)}"><td class="rank">{i:02}</td>',
+            f'<th scope="row"><button type="button" class="open" aria-expanded="false" aria-controls="details-{i}">',
+            f'<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>{e(name)}</button></th>',
             f'<td data-v="{speed:.3f}">{speed:.1f}×</td>' if speed else '<td data-v="-1">–</td>',
             f'<td data-v="{o:.1f}">{fmt_time(o)}</td>' if o is not None else '<td data-v="-1">–</td>',
             f'<td data-v="{a:.1f}">{fmt_time(a)}</td>',
             f'<td {size} data-v="{packed}">{packed / 1e9:.1f} GB</td></tr>',
+            details(i, name, info[name]) if name in info else "",
+            "</tbody>",
         ])
 
     tabs, panels = bench_card(out, so, sa, n, e)

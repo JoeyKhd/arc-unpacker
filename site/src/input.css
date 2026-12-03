@@ -78,22 +78,58 @@
   .bench-foot a { @apply flex items-center gap-2 hover:text-white sm:border-l sm:border-hair sm:pl-6; }
 
   /* The results: numbered hairline rows, the heading buttons sort them (an arrow marks the
-     sorted column; the others show one on hover). */
+     sorted column; the others show one on hover). Each game is its own <tbody>: its row, and its
+     details under it. The rules reach the table's own rows only (">"), not the small table in a
+     game's details. */
   #results-table { @apply text-[13px] uppercase sm:text-[17px]; }
-  #results-table th, #results-table td { @apply border-b border-hair px-1 py-2 text-left font-[inherit] whitespace-normal sm:px-2.5 sm:whitespace-nowrap; }
-  #results-table :is(th, td) + :is(th, td) { @apply border-l border-hair; }
+  #results-table > * > tr > :is(th, td) { @apply border-b border-hair px-1 py-2 text-left font-[inherit] whitespace-normal sm:px-2.5 sm:whitespace-nowrap; }
+  #results-table > * > tr > :is(th, td) + :is(th, td) { @apply border-l border-hair; }
   #results-table .rank { @apply w-7 text-dim sm:w-10; }
-  #results-table tbody .rank { @apply text-ink; }
-  #results-table tbody th { @apply min-w-20 whitespace-normal text-ink; }
-  #results-table tbody td { @apply text-ink; }
-  #results-table thead th { @apply p-0 text-ink; }
-  #results-table thead .rank { @apply px-1 py-2 sm:px-2.5; }
-  #results-table tfoot :is(th, td) { @apply text-ink; }
+  #results-table > tbody > tr > .rank { @apply text-ink; }
+  #results-table > tbody > tr > th { @apply min-w-20 whitespace-normal text-ink; }
+  #results-table > tbody > tr > td { @apply text-ink; }
+  #results-table > thead > tr > th { @apply p-0 text-ink; }
+  #results-table > thead .rank { @apply px-1 py-2 sm:px-2.5; }
+  #results-table > tfoot > tr > :is(th, td) { @apply text-ink; }
   /* The smallest phones: no room for the row numbers. */
   @media (width < 25rem) { #results-table .rank, #results-table .c-rank { display: none; } }
   .sort {
     @apply flex w-full items-center gap-1 px-1 py-2 text-left uppercase hover:text-white sm:gap-2 sm:px-2.5;
     @apply focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-400;
+  }
+  /* A game's name opens its details: a chevron that turns down when they're open. */
+  .open {
+    @apply flex w-full cursor-pointer items-center gap-[0.65em] text-left uppercase hover:text-white;
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400;
+  }
+  .chevron { @apply size-[0.68em] flex-none transition-transform duration-150 motion-reduce:transition-none; fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: square; }
+  .open[aria-expanded="true"] .chevron { @apply rotate-90; }
+
+  /* A game's details (direction E2, a manifest sheet): the repack, the two installs side by
+     side, the check; hairline rows, dim labels, values in ink. Stacked on narrow screens. */
+  #results-table > tbody > tr.details > td { @apply p-0 whitespace-normal; }
+  .sheet { @apply grid gap-6 px-1 pt-2 pb-5 text-[13px] uppercase sm:px-2.5 sm:text-[15px]; }
+  .sheet h3 { @apply border-b border-hair py-1.5 text-[15px] leading-tight text-ink sm:text-[17px]; }
+  .sheet dl > div, .sheet tr { @apply border-b border-hair; }
+  /* One label column per list, its rows on it (subgrid), so the values line up. */
+  .sheet dl { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3; }
+  .sheet dl > div { @apply col-span-full grid grid-cols-subgrid py-1.5; }
+  .sheet dl > .gap { @apply hidden; }
+  .sheet dt, .sheet tbody th { @apply font-[inherit] text-dim; }
+  .sheet dd { @apply text-ink; }
+  .sheet table { @apply w-full table-fixed border-collapse; }
+  .sheet :is(th, td) { @apply py-1.5 pr-3 text-left align-top font-[inherit] whitespace-normal; }
+  .sheet thead :is(th, td) { @apply text-ink; }
+  .sheet .yes { @apply text-green-500; }
+  .sheet .no { @apply text-red-400; }
+  .sheet a { @apply text-ink underline decoration-hair underline-offset-4 hover:decoration-green-500; @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green-400; }
+  @media (width >= 64rem) {
+    /* Side by side, as the design: the three, a hairline between them, each as wide as its
+       widest text needs (the check takes the rest: the machine's name is the longest). */
+    .sheet { grid-template-columns: minmax(0, 190fr) minmax(0, 480fr) minmax(0, 660fr); column-gap: 24px; }
+    @media (width >= 85rem) { .sheet { grid-template-columns: 210px 487px minmax(0, 1fr); } }
+    .sheet section + section { border-left: 1px solid var(--color-hair); padding-left: 24px; }
+    .sheet dl > .gap { display: block; }
   }
   /* Full size where the whole table fits (1360 px and up): after the rules above, so it wins. */
   @media (width >= 85rem) {
@@ -104,15 +140,29 @@
     #results-table .c-speed { width: 12.3%; }
     #results-table .c-time { width: 16.3%; }
     #results-table .c-size { width: 7.9%; }
-    #results-table th, #results-table td { padding: 4px 26px; line-height: 36px; white-space: nowrap; }
+    #results-table > * > tr > :is(th, td) { padding: 4px 26px; line-height: 36px; white-space: nowrap; }
     #results-table .rank { width: 62px; padding-left: 8px; padding-right: 0; }
-    #results-table thead th { padding: 0; }
-    #results-table thead .rank { padding: 10px 0 10px 8px; }
+    #results-table > thead > tr > th { padding: 0; }
+    #results-table > thead .rank { padding: 10px 0 10px 8px; }
     .sort { padding: 10px 26px; }
+    /* The details as the design measures them: 26 px headings on a 38 px line, 30 px rows of
+       22 px caps; the label columns fit their widest label, the values theirs. */
+    #results-table > tbody > tr.details > td { padding: 0; }
+    .sheet { padding: 10px 13px 20px 25px; font-size: 22px; }
+    .sheet h3 { font-size: 26px; line-height: 38px; padding: 0; }
+    .sheet dl > div, .sheet tr { height: 30px; }
+    /* (A value too long for its column, the machine's name below 1440 px, takes a second line.) */
+    .sheet dl > div { height: auto; min-height: 30px; padding: 0; line-height: 30px; align-items: start; }
+    .sheet :is(th, td) { padding: 0; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sheet section:first-child dl { grid-template-columns: 125px minmax(0, 1fr); }
+    .sheet section:last-child dl { grid-template-columns: 153px minmax(0, 1fr); }
+    .sheet dl { column-gap: 0; }
+    .sheet table :is(th, td):first-child { width: 115px; }
+    .sheet table :is(th, td):nth-child(2) { width: 165px; }
   }
   #results-table th[aria-sort] .sort::after { content: "↕"; @apply text-dim opacity-0; }
   #results-table th[aria-sort] .sort:is(:hover, :focus-visible)::after { @apply opacity-100; }
   #results-table th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-500 opacity-100; }
   #results-table th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-500 opacity-100; }
-  #results-table tbody tr:hover { @apply bg-white/[0.03]; }
+  #results-table > tbody > tr:not(.details):hover { @apply bg-white/[0.03]; }
 }
