@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 172,
+  "repacks": 173,
   "overall_speedup": 1.78,
   "best_speedup": 5.6,
-  "byte_identical": 172,
-  "own_installer_total_s": 74495.8,
-  "arc_unpacker_total_s": 41967.5
+  "byte_identical": 173,
+  "own_installer_total_s": 75420.5,
+  "arc_unpacker_total_s": 42407.3
  },
  "repacks": [
   {
@@ -767,6 +767,15 @@
    "arc_unpacker_s": 909.9,
    "speedup": 2.13,
    "arc_unpacker_version": "1.0.14-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Forza Horizon 3",
+   "download_bytes": 33001232065,
+   "own_installer_s": 924.7,
+   "arc_unpacker_s": 439.8,
+   "speedup": 2.1,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {

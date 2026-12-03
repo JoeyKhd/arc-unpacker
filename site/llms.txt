@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 172 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 173 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-03.
 
@@ -92,6 +92,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | BOXROOM | 1.3 GB | 1 min 01 s | 29 s | **2.1×** | 1.0.7 |
 | Call of Duty - Modern Warfare 3 | 16.6 GB | 14 min 46 s | 7 min 10 s | **2.1×** | 1.0.15-dev |
 | ELDEN RING | 52.9 GB | 32 min 17 s | 15 min 10 s | **2.1×** | 1.0.14-dev |
+| Forza Horizon 3 | 33.0 GB | 15 min 25 s | 7 min 20 s | **2.1×** | 1.0.15 |
 | Halo - Campaign Evolved | 60.6 GB | 45 min 13 s | 21 min 37 s | **2.1×** | 1.0.14 |
 | Metal Gear Tri-Pack | 3.2 GB | 2 min 22 s | 1 min 09 s | **2.1×** | 1.0.15-dev |
 | Rocksmith 2014 Remastered | 11.7 GB | 5 min 19 s | 2 min 29 s | **2.1×** | 1.0.6 |
@@ -180,7 +181,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
 | Gothic 1 Remake | 23.8 GB | 12 min 32 s | 13 min 52 s | **0.9×** | 1.0.15 |
-| **All 172 measured** | | **1241 min 36 s** | **699 min 28 s** | **1.8×** | |
+| **All 173 measured** | | **1257 min 00 s** | **706 min 47 s** | **1.8×** | |
 
 ## Links
 
