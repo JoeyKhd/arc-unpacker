@@ -3962,6 +3962,24 @@ impl crate::setup_script::Runner for ScriptRunner<'_> {
 }
 
 /// A step in plain words, for the window.
+/// What a `cmd /C ...` step that runs no program of the repack's does, from the first command
+/// word in it (`if exist x del x` deletes): Far Cry 4's 55 copies and 48 mkdirs read as such, not
+/// as hundreds of "Finishing up files". The same words for every file, so the window can group
+/// a run of them.
+fn cmd_label(args: &str) -> &'static str {
+    args.split(|c: char| c.is_whitespace() || matches!(c, '"' | '(' | ')' | '&' | '|'))
+        .find_map(|t| match t.to_ascii_lowercase().as_str() {
+            "copy" | "xcopy" | "robocopy" => Some("Copying files"),
+            "move" => Some("Moving files"),
+            "del" | "erase" => Some("Deleting files"),
+            "ren" | "rename" => Some("Renaming files"),
+            "mkdir" | "md" => Some("Making folders"),
+            "rd" | "rmdir" => Some("Removing folders"),
+            _ => None,
+        })
+        .unwrap_or("Finishing up files")
+}
+
 fn step_label(step: &crate::setup_script::Step) -> String {
     use crate::setup_script::Step;
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -3981,7 +3999,7 @@ fn step_label(step: &crate::setup_script::Step) -> String {
                 .filter(|_| name(program).eq_ignore_ascii_case("cmd.exe"))
                 .unwrap_or_else(|| name(program));
             if tool.eq_ignore_ascii_case("cmd.exe") {
-                "Finishing up files".to_string()
+                cmd_label(args).to_string()
             } else {
                 format!("Running the repack's tools ({tool})")
             }
@@ -4472,6 +4490,17 @@ fn install_setup_files(
 mod tests {
     use super::*;
     use crate::tools::Memory;
+
+    #[test]
+    fn cmd_steps_say_what_they_do() {
+        // As Far Cry 4's script words them.
+        assert_eq!(cmd_label(r#"/C "copy /Y "data\a.forge" "C:\Games\Far Cry 4\data_win32\a.forge"""#), "Copying files");
+        assert_eq!(cmd_label(r#"/C "mkdir temp-fitgirl""#), "Making folders");
+        assert_eq!(cmd_label(r#"/C "rd /S /Q temp-fitgirl""#), "Removing folders");
+        assert_eq!(cmd_label(r#"/C "if exist x.tmp del /Q x.tmp""#), "Deleting files");
+        assert_eq!(cmd_label(r#"/C "if exist a ren a b""#), "Renaming files");
+        assert_eq!(cmd_label("/C echo done"), "Finishing up files");
+    }
 
     /// What an installer unpacks into the codec cache's `setup` folder (FitGirl's layout).
     const SETUP: &[(&str, &[u8])] = &[

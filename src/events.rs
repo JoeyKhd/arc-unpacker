@@ -60,3 +60,35 @@ pub fn info(sink: &Sink, text: impl Into<String>) {
 pub fn warn(sink: &Sink, text: impl Into<String>) {
     sink(Event::Message { level: Level::Warn, text: text.into() });
 }
+
+/// The step an install's log line reports as done (as `install.rs` words them), how long it took
+/// and whether it failed: "step 31: run build01.bat (in …) (71.1s)", "… (71.1s) FAILED", or
+/// "step 31 finished (71.1s)" for a step that ran beside the next ones. The window lists the
+/// steps with their times from these.
+pub fn step_done(text: &str) -> Option<(usize, f64, bool)> {
+    let rest = text.strip_prefix("step ")?;
+    let n = rest[..rest.find(|c: char| !c.is_ascii_digit())?].parse().ok()?;
+    let (body, failed) = match text.strip_suffix(" FAILED") {
+        Some(b) => (b, true),
+        None => (text, false),
+    };
+    let secs = body.strip_suffix("s)")?.rsplit_once('(')?.1.parse().ok()?;
+    Some((n, secs, failed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_done;
+
+    #[test]
+    fn step_done_reads_the_engines_step_lines() {
+        assert_eq!(step_done(r"step 30: run run.exe (in C:\Games\Watch Dogs) (0.0s)"), Some((30, 0.0, false)));
+        assert_eq!(step_done(r"step 31: run build01.bat (in C:\Games\Watch Dogs\temp) (71.1s)"), Some((31, 71.1, false)));
+        assert_eq!(step_done("step 7: extract fg-02.bin (12.5s) FAILED"), Some((7, 12.5, true)));
+        assert_eq!(step_done("step 12 finished (44.0s)"), Some((12, 44.0, false)));
+        // Not an end: a start beside the next steps, a wait, other lines.
+        assert_eq!(step_done(r"step 12: run x2.exe (in C:\g) (runs beside the next steps)"), None);
+        assert_eq!(step_done("step 12 waited 2.0s for a free CPU (8 steps running)"), None);
+        assert_eq!(step_done("    build01.bat: 813s cpu / 71s wall (11.4 cores)"), None);
+    }
+}

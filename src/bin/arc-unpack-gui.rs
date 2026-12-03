@@ -535,6 +535,16 @@ struct JobView {
     finished: Option<(f64, Option<String>)>,
 }
 
+/// A step of the install's script, as the left column lists it.
+struct StepView {
+    index: usize,
+    label: String,
+    started: Instant,
+    /// How long it took, from the engine's line for it; None while it runs.
+    secs: Option<f64>,
+    failed: bool,
+}
+
 #[derive(Default)]
 struct Progress {
     phase: String,
@@ -545,6 +555,8 @@ struct Progress {
     /// Decoded bytes the whole install produces (0 if unknown).
     total_out: u64,
     step: Option<(usize, usize, String)>,
+    /// The script's steps so far, in order.
+    steps: Vec<StepView>,
     log: Vec<(Level, String)>,
     /// (time, bytes done) over the last few seconds, for a steady speed readout.
     samples: std::collections::VecDeque<(Instant, u64)>,
@@ -850,6 +862,7 @@ impl App {
                     p.total_out = 0;
                     p.samples.clear();
                     p.step = None;
+                    p.steps.clear();
                 }
                 Event::Total { compressed, output } => {
                     p.total = compressed;
@@ -863,7 +876,10 @@ impl App {
                 }
                 Event::Plan { compressed, .. } if !p.total_fixed => p.total += compressed,
                 Event::Plan { .. } => {}
-                Event::Step { index, total, label } => p.step = Some((index, total, label)),
+                Event::Step { index, total, label } => {
+                    p.steps.push(StepView { index, label: label.clone(), started: Instant::now(), secs: None, failed: false });
+                    p.step = Some((index, total, label));
+                }
                 Event::JobStarted { id, label, compressed, output, .. } => {
                     p.jobs.insert(
                         id,
@@ -882,7 +898,15 @@ impl App {
                         j.finished = Some((secs, error));
                     }
                 }
-                Event::Message { level, text } => p.log.push((level, text)),
+                Event::Message { level, text } => {
+                    if let Some((n, secs, failed)) = arc_unpack::events::step_done(&text)
+                        && let Some(st) = p.steps.iter_mut().rev().find(|st| st.index == n)
+                    {
+                        st.secs = Some(secs);
+                        st.failed = failed;
+                    }
+                    p.log.push((level, text));
+                }
             }
         }
         if let Ok(r) = run.result.try_recv() {
@@ -1245,8 +1269,18 @@ impl App {
         let table = Rect::from_min_max(pos2(area.left(), area.top() + 34.0), body.max);
         painter.hline(table.x_range(), table.top(), Stroke::new(1.0, HAIR));
         ui.scope_builder(UiBuilder::new().max_rect(table.with_min_y(table.top() + 1.0)), |ui| {
-            // The log follows its newest line, as a console does.
-            egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(self.show_log).show(ui, |ui| {
+            // The log, and the steps while installing, keep to their newest line, as a console does
+            // (scrolling up stops that until the end is back in view). Each view scrolls on its own
+            // (egui only keeps to the end of a list that was at its end), so they open at the end
+            // and the parts at the top.
+            let (view, follow) = if self.show_log && !self.progress.log.is_empty() {
+                ("log", true)
+            } else if busy {
+                ("steps", true)
+            } else {
+                ("list", false)
+            };
+            egui::ScrollArea::vertical().id_salt(view).auto_shrink([false, false]).stick_to_bottom(follow).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 if self.show_log && !self.progress.log.is_empty() {
                     self.log_rows(ui);
@@ -1299,19 +1333,26 @@ impl App {
             Some(Check { installed: Some(Ok(g)), .. }) if adding => g.parts.clone(),
             _ => BTreeSet::new(),
         };
-        let parent_label = |name: &str| {
-            let parent = name.rsplit_once('\\').map(|(p, _)| p)?;
-            a.choices.iter().find(|c| c.name == parent).map(|c| c.label.clone())
+        // A part inside a group (Watch Dogs' languages in "Speech packs (select at least one)") sits
+        // under the group's row, indented, with its own name only.
+        let depth = |name: &str| {
+            let mut d = 0;
+            let mut n = name;
+            while let Some((parent, _)) = n.rsplit_once('\\')
+                && a.choices.iter().any(|c| c.name == parent)
+            {
+                d += 1;
+                n = parent;
+            }
+            d
         };
         let mut toggled: Option<(String, bool, bool)> = None;
         for (i, c) in a.choices.iter().enumerate() {
             let on = self.selected.contains(&c.name);
             let missing = a.not_downloaded.get(&c.name);
             let enabled = missing.is_none();
-            let label = match parent_label(&c.name) {
-                Some(p) => format!("{p}: {}", c.label).to_uppercase(),
-                None => c.label.to_uppercase(),
-            };
+            let label = c.label.to_uppercase();
+            let indent = 22.0 * depth(&c.name) as f32;
             let note = if adding && a.base.contains(&c.name) {
                 "NOT REINSTALLED"
             } else if installed_parts.contains(&c.name) {
@@ -1322,7 +1363,7 @@ impl App {
                 ""
             };
             let number = one_line(ui, cd(format!("{:02}", i + 1), 22.0).color(INK), 40.0);
-            let text = one_line(ui, cd(&label, 22.0).color(if enabled { INK } else { INK_DIM }), ui.available_width() - 90.0 - if note.is_empty() { 0.0 } else { 120.0 });
+            let text = one_line(ui, cd(&label, 22.0).color(if enabled { INK } else { INK_DIM }), ui.available_width() - 90.0 - indent - if note.is_empty() { 0.0 } else { 120.0 });
             let note_g = one_line(ui, cd(note, 15.0).color(INK_DIM), 130.0);
             let resp = Self::row(ui, 35.0, if enabled { egui::Sense::click() } else { egui::Sense::hover() }, |p, r, hovered| {
                 let y = r.center().y;
@@ -1330,7 +1371,7 @@ impl App {
                 p.vline(r.left() + 29.0, r.y_range(), Stroke::new(1.0, HAIR));
                 p.vline(r.left() + 70.0, r.y_range(), Stroke::new(1.0, HAIR));
                 paint_tick(p, Rect::from_center_size(pos2(r.left() + 49.5, y), vec2(21.0, 21.0)), on, enabled, c.exclusive, hovered);
-                p.galley(pos2(r.left() + 80.0, y - text.size().y / 2.0), text.clone(), INK);
+                p.galley(pos2(r.left() + 80.0 + indent, y - text.size().y / 2.0), text.clone(), INK);
                 if !note.is_empty() {
                     p.galley(pos2(r.right() - note_g.size().x - 6.0, y - note_g.size().y / 2.0), note_g.clone(), INK_DIM);
                 }
@@ -1364,35 +1405,83 @@ impl App {
         }
     }
 
-    /// While installing: each decoder (running ones with their own bar), then the finished ones.
+    /// While installing: the script's steps in order, each with how long it took (one still
+    /// running with its time so far, its number in green; a failed one in red), then the decoders
+    /// at work under them, each with its bar. Without steps (the archive check, or an install with
+    /// no script): the finished decoders, then the running ones. The newest rows are at the foot,
+    /// where the list keeps to.
     fn job_rows(&mut self, ui: &mut egui::Ui) {
         use egui::pos2;
         let p = &self.progress;
-        let running: Vec<&JobView> = p.jobs.values().filter(|j| j.finished.is_none()).collect();
-        let finished: Vec<&JobView> = p.jobs.values().filter(|j| j.finished.is_some()).collect();
-        for j in &running {
+        let width = ui.available_width();
+        // A run of finished steps with the same label (Far Cry 4's hundreds of precomp.exe runs,
+        // Watch Dogs' six fart.exe ones) is one row: its first number, "· N STEPS", their time.
+        let mut i = 0;
+        while i < p.steps.len() {
+            let st = &p.steps[i];
+            let done = |s: &StepView| s.secs.is_some() && !s.failed;
+            let mut end = i + 1;
+            if done(st) {
+                while end < p.steps.len() && p.steps[end].label == st.label && done(&p.steps[end]) {
+                    end += 1;
+                }
+            }
+            let group = &p.steps[i..end];
+            let running = st.secs.is_none();
+            let (ink, number_ink) = if st.failed {
+                (BAD, BAD)
+            } else if running {
+                (INK, ACCENT)
+            } else {
+                (INK_DIM, INK_DIM)
+            };
+            let time = match st.secs {
+                _ if st.failed => "FAILED".to_string(),
+                Some(_) => duration(group.iter().filter_map(|s| s.secs).sum()).to_uppercase(),
+                None => clock(st.started.elapsed().as_secs_f64()),
+            };
+            let text = if group.len() > 1 { format!("{} · {} STEPS", st.label, group.len()) } else { st.label.clone() };
+            let number = one_line(ui, cd(format!("{:02}", st.index), 20.0).color(number_ink), 44.0);
+            let time = one_line(ui, cd(time, 18.0).color(ink), 110.0);
+            let label = one_line(ui, cd(text.to_uppercase(), 20.0).color(ink), width - 48.0 - time.size().x - 16.0);
+            let resp = Self::row(ui, 35.0, egui::Sense::hover(), |pt, r, _| {
+                let y = r.center().y;
+                pt.galley(pos2(r.left(), y - number.size().y / 2.0), number.clone(), number_ink);
+                pt.galley(pos2(r.left() + 48.0, y - label.size().y / 2.0), label.clone(), ink);
+                pt.galley(pos2(r.right() - time.size().x, y - time.size().y / 2.0), time.clone(), ink);
+            });
+            if let [first, .., last] = group {
+                resp.on_hover_text(format!("Steps {} to {}", first.index, last.index));
+            }
+            i = end;
+        }
+        let stepped = !p.steps.is_empty();
+        // Finished decoders: listed when there are no steps to show; with steps, only a failure.
+        for j in p.jobs.values() {
+            let (text, color) = match &j.finished {
+                Some((_, Some(err))) => (format!("{} FAILED: {}", j.label, err.lines().next().unwrap_or("")).to_uppercase(), BAD),
+                Some((secs, None)) if !stepped => (format!("{} · DONE IN {}", j.label, duration(*secs)).to_uppercase(), INK_DIM),
+                _ => continue,
+            };
+            let g = one_line(ui, cd(text, 19.0).color(color), width);
+            Self::row(ui, 35.0, egui::Sense::hover(), |pt, r, _| {
+                pt.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g.clone(), color);
+            });
+        }
+        // The decoders at work, under the steps (indented as their labels).
+        let inset = if stepped { 48.0 } else { 0.0 };
+        for j in p.jobs.values().filter(|j| j.finished.is_none()) {
             let (d, t) = if j.out_total > 0 && j.out_done > 0 { (j.out_done, j.out_total) } else { (j.done, j.total) };
             let rate = d as f64 / j.started.elapsed().as_secs_f64().max(0.1);
-            let name = one_line(ui, cd(j.label.to_uppercase(), 21.0).color(INK), ui.available_width() - 120.0);
+            let name = one_line(ui, cd(j.label.to_uppercase(), 21.0).color(INK), width - inset - 120.0);
             let speed = one_line(ui, cd(format!("{}/S", human(rate as u64)).to_uppercase(), 18.0).color(INK_DIM), 120.0);
             let frac = d as f32 / t.max(1) as f32;
             Self::row(ui, 46.0, egui::Sense::hover(), |pt, r, _| {
-                pt.galley(pos2(r.left(), r.top() + 6.0 - CAP_DROP * 21.0), name.clone(), INK);
+                pt.galley(pos2(r.left() + inset, r.top() + 6.0 - CAP_DROP * 21.0), name.clone(), INK);
                 pt.galley(pos2(r.right() - speed.size().x, r.top() + 8.0 - CAP_DROP * 18.0), speed.clone(), INK_DIM);
-                let track = egui::Rect::from_min_max(pos2(r.left(), r.bottom() - 11.0), pos2(r.right(), r.bottom() - 7.0));
+                let track = egui::Rect::from_min_max(pos2(r.left() + inset, r.bottom() - 11.0), pos2(r.right(), r.bottom() - 7.0));
                 pt.rect_filled(track, 0, HAIR);
                 pt.rect_filled(track.with_max_x(track.left() + track.width() * frac.clamp(0.0, 1.0)), 0, ACCENT);
-            });
-        }
-        for j in finished.iter().rev() {
-            let (text, color) = match &j.finished {
-                Some((secs, None)) => (format!("{} · DONE IN {}", j.label, duration(*secs)).to_uppercase(), INK_DIM),
-                Some((_, Some(err))) => (format!("{} FAILED: {}", j.label, err.lines().next().unwrap_or("")).to_uppercase(), BAD),
-                None => continue,
-            };
-            let g = one_line(ui, cd(text, 19.0).color(color), ui.available_width());
-            Self::row(ui, 35.0, egui::Sense::hover(), |pt, r, _| {
-                pt.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g.clone(), color);
             });
         }
     }
