@@ -6,7 +6,7 @@
   <img alt="Licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%2F%20Apache%202.0-2c2c2e?style=for-the-badge&labelColor=111112">
 </p>
 
-**Installs FitGirl-style repacks 1.8× faster than their own installer across 164 tested repacks (up to 5.6×), with byte-identical results.** It runs the installer's own steps on a parallel engine and checks every file as it writes it.
+**Installs FitGirl-style repacks 1.8× faster than their own installer across 165 tested repacks (up to 5.6×), with byte-identical results.** It runs the installer's own steps on a parallel engine and checks every file as it writes it.
 
 <p align="center">
   <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest"><img src="docs/button-download.svg" alt="Download for Windows" height="48"></a>&nbsp;
@@ -36,7 +36,7 @@
 
 ## What it handles
 
-- **Inno Setup + FreeArc repacks,** the format FitGirl uses "in 99.9% of cases": the installer's ISDone steps, its tools and its CLS codecs (xtool, srep, lolz, …). **Tested end to end** on 164 repacks, each compared file by file with what its own installer writes.
+- **Inno Setup + FreeArc repacks,** the format FitGirl uses "in 99.9% of cases": the installer's ISDone steps, its tools and its CLS codecs (xtool, srep, lolz, …). **Tested end to end** on 165 repacks, each compared file by file with what its own installer writes.
 - **Runtimes** (DirectX, Visual C++, .NET): offered when this PC is missing one, from the same Microsoft links the installer uses, and checked for Microsoft's signature. Otherwise arc-unpack never goes online.
 - **Shortcuts and uninstalling:** a desktop shortcut, a Start menu entry, and an uninstaller in Settings → Apps that removes exactly what the install added. Your saves stay.
 

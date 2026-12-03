@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 164,
+  "repacks": 165,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 164,
-  "own_installer_total_s": 71921.8,
-  "arc_unpacker_total_s": 40181.1
+  "byte_identical": 165,
+  "own_installer_total_s": 72224.8,
+  "arc_unpacker_total_s": 40359.3
  },
  "repacks": [
   {
@@ -1019,6 +1019,15 @@
    "arc_unpacker_s": 7,
    "speedup": 1.7,
    "arc_unpacker_version": "1.0.15-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Disco Elysium - The Final Cut",
+   "download_bytes": 8553876514,
+   "own_installer_s": 303,
+   "arc_unpacker_s": 178.2,
+   "speedup": 1.7,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {
