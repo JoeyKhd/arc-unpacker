@@ -627,6 +627,10 @@ struct App {
     editing: Option<Field>,
     /// The left column shows the log instead of its table.
     show_log: bool,
+    /// The window was closed during an install: asking whether to stop it.
+    confirm_close: bool,
+    /// STOP AND CLOSE was pressed: close once the install has stopped.
+    close_when_stopped: bool,
 }
 
 /// The two paths the window asks for.
@@ -675,6 +679,8 @@ impl App {
             auto_install: flags.auto_install,
             editing: None,
             show_log: false,
+            confirm_close: false,
+            close_when_stopped: false,
         };
         if let Some(d) = flags.repack {
             app.set_repack(&d);
@@ -1016,6 +1022,20 @@ fn cond() -> egui::FontFamily {
     egui::FontFamily::Name("cond".into())
 }
 
+/// A bar button, as the window's INSTALL and the website's: green with dark caps, or outlined in
+/// ink; 44 high.
+fn bar_button(ui: &mut egui::Ui, label: &str, green: bool, width: f32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 44.0), egui::Sense::click());
+    let p = ui.painter();
+    if green {
+        p.rect_filled(rect, 3, if resp.hovered() { OK } else { ACCENT });
+    } else {
+        p.rect_stroke(rect, 3, egui::Stroke::new(2.0, if resp.hovered() { Color32::WHITE } else { INK }), egui::StrokeKind::Inside);
+    }
+    p.text(rect.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::new(21.0, cond()), if green { ON_GREEN } else { INK });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Text in the condensed face.
 fn cd(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(egui::FontId::new(size, cond()))
@@ -1121,11 +1141,56 @@ impl eframe::App for App {
             self.left_column(ui, left, &ready, busy, dragging);
             self.right_column(ui, right, &ready, busy, &ctx);
         });
+        self.guard_close(&ctx);
         self.test_hooks(&ctx);
     }
 }
 
 impl App {
+    /// Closing the window during an install asks first, since closing would end it halfway. STOP
+    /// AND CLOSE stops it as STOP INSTALLING does and closes once it has stopped; KEEP INSTALLING,
+    /// Esc or a click beside the question carries on.
+    fn guard_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && self.running.is_some() && !self.close_when_stopped {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.confirm_close = true;
+        }
+        if self.close_when_stopped && self.running.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if !self.confirm_close || self.running.is_none() {
+            self.confirm_close = false;
+            return;
+        }
+        let frame = egui::Frame::new().fill(SURFACE).stroke(egui::Stroke::new(1.0, BORDER_STRONG)).corner_radius(3).inner_margin(28);
+        let modal = egui::Modal::new(egui::Id::unique("confirm-close")).frame(frame).backdrop_color(Color32::from_black_alpha(170)).show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+            ui.label(cd("STOP INSTALLING AND CLOSE?", 30.0).color(INK));
+            ui.add_space(10.0);
+            ui.label(cd("THE INSTALL STOPS WHERE IT IS, AND THE GAME FOLDER IS LEFT UNFINISHED. INSTALL AGAIN TO COMPLETE IT.", 19.0).color(INK_DIM));
+            ui.add_space(26.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let keep = bar_button(ui, "KEEP INSTALLING", true, 214.0).clicked();
+                let stop = bar_button(ui, "STOP AND CLOSE", false, 214.0).clicked();
+                (keep, stop)
+            })
+            .inner
+        });
+        let (keep, stop) = modal.inner;
+        if stop {
+            if let Some(r) = &self.running {
+                r.cancel.store(true, Ordering::Relaxed);
+            }
+            self.close_when_stopped = true;
+            self.confirm_close = false;
+        } else if keep || modal.should_close() {
+            self.confirm_close = false;
+        }
+    }
+
     /// Left: what's in the repack (the parts list), then, while installing, each decoder's
     /// progress, and once done, what the install did. Its foot is the status row.
     fn left_column(&mut self, ui: &mut egui::Ui, area: egui::Rect, ready: &Readiness, busy: bool, dragging: bool) {
