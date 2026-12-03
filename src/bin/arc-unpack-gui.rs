@@ -54,7 +54,7 @@ fn apply_theme(ctx: &egui::Context) {
     let mut condensed: Vec<String> = Vec::new();
     if let Ok(bytes) = std::fs::read(dir.join("bahnschrift.ttf")) {
         use egui::epaint::text::{FontTweak, VariationCoords};
-        let tweak = FontTweak { coords: VariationCoords::new([(b"wdth", 75.0), (b"wght", 600.0)]), ..Default::default() };
+        let tweak = FontTweak { coords: VariationCoords::new([(b"wdth", 75.0), (b"wght", 600.0)]), y_offset_factor: CAP_DROP, ..Default::default() };
         fonts.font_data.insert("bahnschrift-condensed".into(), Arc::new(egui::FontData::from_owned(bytes).tweak(tweak)));
         condensed.push("bahnschrift-condensed".into());
     }
@@ -1003,6 +1003,13 @@ fn paint_mark(p: &egui::Painter, at: egui::Pos2, width: f32) {
     }
 }
 
+/// How far Bahnschrift's capitals are moved down, in ems, to sit in the middle of their row. egui
+/// puts the baseline at the font's ascent (0.794 em) and the line gap (0.200 em) under the
+/// descent, so in a 1.2 em row the capitals (0.710 em tall) are centred at 0.439 em instead of
+/// 0.600 em: everything centred on its row would read high. Text placed by its top edge
+/// subtracts `CAP_DROP * size` to stay where it is.
+const CAP_DROP: f32 = 0.161;
+
 /// The condensed face for the whole window: Bahnschrift SemiBold Condensed (Windows' own
 /// DIN-style font, its width and weight axes set), falling back to Segoe UI Semibold.
 fn cond() -> egui::FontFamily {
@@ -1103,9 +1110,9 @@ impl eframe::App for App {
             paint_mark(&painter, pos2(r.left() + m, r.top() + 35.0), 91.0);
             let title = self.game_name().unwrap_or_else(|| "arc-unpack".into()).to_uppercase();
             let x = r.left() + m + 107.0;
-            painter.galley(pos2(x, r.top() + 34.0), one_line(ui, cd(title, 54.0).color(INK), r.right() - m - x), INK);
+            painter.galley(pos2(x, r.top() + 34.0 - CAP_DROP * 54.0), one_line(ui, cd(title, 54.0).color(INK), r.right() - m - x), INK);
             painter.galley(
-                pos2(x, r.top() + 90.0),
+                pos2(x, r.top() + 90.0 - CAP_DROP * 20.0),
                 one_line(ui, cd("INSTALLS REPACKS FASTER, USING THE INSTALLER'S OWN STEPS.", 20.0).color(INK), r.right() - m - x),
                 INK,
             );
@@ -1151,7 +1158,7 @@ impl App {
         } else {
             "PARTS LIST".into()
         };
-        painter.galley(pos2(area.left(), area.top() + 4.0), one_line(ui, cd(label, 21.0).color(INK), area.width() - 90.0), INK);
+        painter.galley(pos2(area.left(), area.top() + 4.0 - CAP_DROP * 21.0), one_line(ui, cd(label, 21.0).color(INK), area.width() - 90.0), INK);
         if !self.progress.log.is_empty() {
             let at = Rect::from_min_max(pos2(area.right() - 90.0, area.top()), pos2(area.right(), area.top() + 30.0));
             let text = if self.show_log { "HIDE LOG".to_string() } else { format!("LOG ({})", self.progress.log.len()) };
@@ -1295,8 +1302,8 @@ impl App {
             let speed = one_line(ui, cd(format!("{}/S", human(rate as u64)).to_uppercase(), 18.0).color(INK_DIM), 120.0);
             let frac = d as f32 / t.max(1) as f32;
             Self::row(ui, 46.0, egui::Sense::hover(), |pt, r, _| {
-                pt.galley(pos2(r.left(), r.top() + 6.0), name.clone(), INK);
-                pt.galley(pos2(r.right() - speed.size().x, r.top() + 8.0), speed.clone(), INK_DIM);
+                pt.galley(pos2(r.left(), r.top() + 6.0 - CAP_DROP * 21.0), name.clone(), INK);
+                pt.galley(pos2(r.right() - speed.size().x, r.top() + 8.0 - CAP_DROP * 18.0), speed.clone(), INK_DIM);
                 let track = egui::Rect::from_min_max(pos2(r.left(), r.bottom() - 11.0), pos2(r.right(), r.bottom() - 7.0));
                 pt.rect_filled(track, 0, HAIR);
                 pt.rect_filled(track.with_max_x(track.left() + track.width() * frac.clamp(0.0, 1.0)), 0, ACCENT);
@@ -1669,7 +1676,7 @@ impl App {
         ui.add_space(14.0);
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), egui::Sense::hover());
         let g = one_line(ui, cd("OPTIONS", 21.0).color(INK), head.width());
-        ui.painter().galley(pos2(head.left(), head.top() + 2.0), g, INK);
+        ui.painter().galley(pos2(head.left(), head.top() + 2.0 - CAP_DROP * 21.0), g, INK);
         ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0, HAIR));
         ui.add_space(4.0);
         let row = |ui: &mut egui::Ui, value: &mut bool, label: &str, enabled: bool, tip: &str| {
@@ -1708,8 +1715,10 @@ impl App {
                 ui.set_width(w);
                 row(ui, &mut self.limit_ram, "Limit RAM to", true, hint);
             });
-            // The limit itself, in the manifest's type: drag or type it.
+            // The limit itself, in the manifest's type: drag or type it. As tall as the row (a 24 pt
+            // line and 4 pt above and below), so it centres on the row as the label does.
             ui.style_mut().override_font_id = Some(egui::FontId::new(20.0, cond()));
+            ui.spacing_mut().button_padding.y = 4.0;
             let w = &mut ui.visuals_mut().widgets;
             w.inactive.weak_bg_fill = Color32::TRANSPARENT;
             w.inactive.bg_stroke = egui::Stroke::new(1.0, HAIR);
