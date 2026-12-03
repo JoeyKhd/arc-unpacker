@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 173,
+  "repacks": 174,
   "overall_speedup": 1.78,
   "best_speedup": 5.6,
-  "byte_identical": 173,
-  "own_installer_total_s": 75420.5,
-  "arc_unpacker_total_s": 42407.3
+  "byte_identical": 174,
+  "own_installer_total_s": 76048.8,
+  "arc_unpacker_total_s": 42691.2
  },
  "repacks": [
   {
@@ -677,6 +677,15 @@
    "arc_unpacker_s": 383.2,
    "speedup": 2.17,
    "arc_unpacker_version": "1.0.12",
+   "byte_identical": true
+  },
+  {
+   "name": "Days Gone",
+   "download_bytes": 40375698657,
+   "own_installer_s": 628.3,
+   "arc_unpacker_s": 283.9,
+   "speedup": 2.21,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {
