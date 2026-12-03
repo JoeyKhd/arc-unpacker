@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FitGirl repack install times: own installer vs arc-unpacker (1.8× faster)</title>
-<meta name="description" content="Benchmarks of 170 FitGirl repacks: arc-unpacker installs them 1.8× faster than their own installer (up to 5.6×), with byte-identical results.">
+<meta name="description" content="Benchmarks of 171 FitGirl repacks: arc-unpacker installs them 1.8× faster than their own installer (up to 5.6×), with byte-identical results.">
 <link rel="canonical" href="https://joeykhd.github.io/arc-unpacker/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://joeykhd.github.io/arc-unpacker/">
 <meta property="og:title" content="FitGirl repacks install 1.8× faster with arc-unpacker">
-<meta property="og:description" content="170 FitGirl repacks timed with their own installer and with arc-unpacker. Up to 5.6× faster, byte-identical results.">
+<meta property="og:description" content="171 FitGirl repacks timed with their own installer and with arc-unpacker. Up to 5.6× faster, byte-identical results.">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#111112">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Dataset", "name": "FitGirl repack install times: own installer vs arc-unpacker", "description": "Install times of 170 FitGirl repacks with their own installer and with arc-unpacker, a free Windows tool that installs them 1.8x faster overall (up to 5.6x), with byte-identical results in every one.", "url": "https://joeykhd.github.io/arc-unpacker/", "dateModified": "2026-12-03", "variableMeasured": ["install time with the repack's own installer", "install time with arc-unpacker", "speed-up"], "distribution": [{"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://joeykhd.github.io/arc-unpacker/benchmarks.json"}, {"@type": "DataDownload", "encodingFormat": "text/plain", "contentUrl": "https://joeykhd.github.io/arc-unpacker/llms.txt"}], "about": {"@type": "SoftwareApplication", "name": "arc-unpacker", "operatingSystem": "Windows", "applicationCategory": "UtilitiesApplication", "url": "https://github.com/JoeyKhd/arc-unpacker", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Dataset", "name": "FitGirl repack install times: own installer vs arc-unpacker", "description": "Install times of 171 FitGirl repacks with their own installer and with arc-unpacker, a free Windows tool that installs them 1.8x faster overall (up to 5.6x), with byte-identical results in every one.", "url": "https://joeykhd.github.io/arc-unpacker/", "dateModified": "2026-12-03", "variableMeasured": ["install time with the repack's own installer", "install time with arc-unpacker", "speed-up"], "distribution": [{"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://joeykhd.github.io/arc-unpacker/benchmarks.json"}, {"@type": "DataDownload", "encodingFormat": "text/plain", "contentUrl": "https://joeykhd.github.io/arc-unpacker/llms.txt"}], "about": {"@type": "SoftwareApplication", "name": "arc-unpacker", "operatingSystem": "Windows", "applicationCategory": "UtilitiesApplication", "url": "https://github.com/JoeyKhd/arc-unpacker", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}}</script>
 </head>
 <body class="font-cond bg-ground text-ink antialiased">
 <div class="mx-auto max-w-[1440px] px-4 sm:px-9">
@@ -53,7 +53,7 @@
       <div>
         <p class="caps text-xl text-ink lg:text-[28px]">Free and open source · Windows</p>
         <h1 class="caps mt-3 text-[3rem] leading-[0.9] text-ink lg:mt-[8px] lg:text-[53px] lg:leading-[1.2]">Install FitGirl repacks 1.8× faster.</h1>
-        <p class="caps mt-4 text-xl leading-tight text-dim lg:mt-[10px] lg:text-[20.5px] lg:leading-[1.45]">170 repacks timed. Up to 5.6× faster. <span class="whitespace-nowrap">Byte-identical</span> results in every one.</p>
+        <p class="caps mt-4 text-xl leading-tight text-dim lg:mt-[10px] lg:text-[20.5px] lg:leading-[1.45]">171 repacks timed. Up to 5.6× faster. <span class="whitespace-nowrap">Byte-identical</span> results in every one.</p>
         <div class="mt-7 grid gap-[18px] lg:mt-[24px]">
           <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest" class="btn-green caps flex items-center justify-between px-6 py-3 text-2xl lg:h-[56px] lg:px-[20px] lg:py-0 lg:text-[28px]">Download for Windows<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
           <a href="https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md" class="btn-outline caps flex items-center justify-between px-6 py-2.5 text-2xl lg:h-[52px] lg:px-[20px] lg:py-0 lg:text-[28px]">How it works<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M13 5l7 7-7 7"/></svg></a>
@@ -63,17 +63,17 @@
 
       <section aria-label="Install times" class="bench">
         <div role="tablist" aria-label="Which install" class="bench-tabs">
-          <button type="button" role="tab" id="bench-tab-0" aria-controls="bench-panel-0" aria-selected="true" tabindex="0" class="bench-tab">All 170 repacks</button>
+          <button type="button" role="tab" id="bench-tab-0" aria-controls="bench-panel-0" aria-selected="true" tabindex="0" class="bench-tab">All 171 repacks</button>
           <button type="button" role="tab" id="bench-tab-1" aria-controls="bench-panel-1" aria-selected="false" tabindex="-1" class="bench-tab">Pro Evolution Soccer 2017</button>
           <button type="button" role="tab" id="bench-tab-2" aria-controls="bench-panel-2" aria-selected="false" tabindex="-1" class="bench-tab">God of War</button>
           <button type="button" role="tab" id="bench-tab-3" aria-controls="bench-panel-3" aria-selected="false" tabindex="-1" class="bench-tab">Batman - Arkham City</button>
         </div>
         <div role="tabpanel" id="bench-panel-0" aria-labelledby="bench-tab-0" class="bench-panel">
-          <h2 class="bench-title">Installing all 170 repacks</h2>
+          <h2 class="bench-title">Installing all 171 repacks</h2>
           <p class="bench-sub">total time · lower is better</p>
           <div class="bench-chart">
-            <div class="bench-row"><span class="bench-label">arc-unpacker</span><div class="bench-track"><span class="bench-bar bg-green-500" style="--w:0.4646"></span><span class="bench-val inside" style="--w:0.4646">11 h 36 min</span></div></div>
-            <div class="bench-row"><span class="bench-label">Own installer</span><div class="bench-track"><span class="bench-bar bg-bar" style="--w:0.8233"></span><span class="bench-val inside" style="--w:0.8233">20 h 34 min</span></div></div>
+            <div class="bench-row"><span class="bench-label">arc-unpacker</span><div class="bench-track"><span class="bench-bar bg-green-500" style="--w:0.4648"></span><span class="bench-val inside" style="--w:0.4648">11 h 37 min</span></div></div>
+            <div class="bench-row"><span class="bench-label">Own installer</span><div class="bench-track"><span class="bench-bar bg-bar" style="--w:0.8236"></span><span class="bench-val inside" style="--w:0.8236">20 h 35 min</span></div></div>
             <div class="bench-axis" aria-hidden="true"><span style="--w:0.0000">0 h</span><span style="--w:0.2000">5 h</span><span style="--w:0.4000">10 h</span><span style="--w:0.6000">15 h</span><span style="--w:0.8000">20 h</span><span style="--w:1.0000">25 h</span></div>
           </div>
         </div>
@@ -116,7 +116,7 @@
         <label for="search" class="sr-only">Search for a game</label>
         <input id="search" type="search" placeholder="SEARCH FOR A GAME…" autocomplete="off" spellcheck="false"
           class="caps w-full border border-hair bg-transparent px-4 py-2 text-lg text-ink placeholder:text-dim focus:border-green-500 focus:outline-none lg:max-w-md lg:text-[22px]">
-        <p id="search-count" class="caps text-lg text-dim lg:text-[22px]" aria-live="polite" data-idle="170 repacks · select a heading to sort">170 repacks · select a heading to sort</p>
+        <p id="search-count" class="caps text-lg text-dim lg:text-[22px]" aria-live="polite" data-idle="171 repacks · select a heading to sort">171 repacks · select a heading to sort</p>
       </div>
 
       <div class="overflow-x-auto min-[1360px]:overflow-visible">
@@ -290,28 +290,29 @@
         <tr title="Measured with arc-unpacker 1.0.12-dev"><td class="rank">154</td><th scope="row">Mixtape</th><td data-v="1.261">1.3×</td><td data-v="310.4">5 min 10 s</td><td data-v="246.2">4 min 06 s</td><td class="max-md:hidden" data-v="9089559723">9.1 GB</td></tr>
         <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">155</td><th scope="row">Nocturnal 2</th><td data-v="1.296">1.3×</td><td data-v="40.7">41 s</td><td data-v="31.4">31 s</td><td class="max-md:hidden" data-v="784805338">0.8 GB</td></tr>
         <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">156</td><th scope="row">Palworld</th><td data-v="1.265">1.3×</td><td data-v="648.4">10 min 48 s</td><td data-v="512.6">8 min 33 s</td><td class="max-md:hidden" data-v="25417803293">25.4 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.9"><td class="rank">157</td><th scope="row">RimWorld</th><td data-v="1.270">1.3×</td><td data-v="62.6">1 min 03 s</td><td data-v="49.3">49 s</td><td class="max-md:hidden" data-v="517145162">0.5 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.13-dev"><td class="rank">158</td><th scope="row">The Sinking City 2</th><td data-v="1.274">1.3×</td><td data-v="911.0">15 min 11 s</td><td data-v="715.1">11 min 55 s</td><td class="max-md:hidden" data-v="41459160013">41.5 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.15-dev"><td class="rank">159</td><th scope="row">FINAL FANTASY RESONANCE [FitGirl HV Repack]</th><td data-v="1.176">1.2×</td><td data-v="386.3">6 min 26 s</td><td data-v="328.4">5 min 28 s</td><td class="max-md:hidden" data-v="9815074868">9.8 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.15-dev"><td class="rank">160</td><th scope="row">Hydro Thunder Hurricane</th><td data-v="1.187">1.2×</td><td data-v="22.9">23 s</td><td data-v="19.3">19 s</td><td class="max-md:hidden" data-v="249176877">0.2 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.9"><td class="rank">161</td><th scope="row">One More Night</th><td data-v="1.238">1.2×</td><td data-v="359.9">6 min 00 s</td><td data-v="290.7">4 min 51 s</td><td class="max-md:hidden" data-v="9575152534">9.6 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">162</td><th scope="row">REANIMAL</th><td data-v="1.153">1.2×</td><td data-v="433.7">7 min 14 s</td><td data-v="376.3">6 min 16 s</td><td class="max-md:hidden" data-v="10240724218">10.2 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">163</td><th scope="row">Tokyo Xtreme Racer</th><td data-v="1.242">1.2×</td><td data-v="214.1">3 min 34 s</td><td data-v="172.4">2 min 52 s</td><td class="max-md:hidden" data-v="8273692201">8.3 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">164</td><th scope="row">Unravel Two</th><td data-v="1.198">1.2×</td><td data-v="200.9">3 min 21 s</td><td data-v="167.7">2 min 48 s</td><td class="max-md:hidden" data-v="3571912212">3.6 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">165</td><th scope="row">Beast of Reincarnation</th><td data-v="1.084">1.1×</td><td data-v="916.2">15 min 16 s</td><td data-v="845.2">14 min 05 s</td><td class="max-md:hidden" data-v="22619196232">22.6 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">166</td><th scope="row">Need for Speed Heat</th><td data-v="1.147">1.1×</td><td data-v="953.8">15 min 54 s</td><td data-v="831.7">13 min 52 s</td><td class="max-md:hidden" data-v="19700453612">19.7 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.11"><td class="rank">167</td><th scope="row">Red Dead Redemption 2</th><td data-v="1.131">1.1×</td><td data-v="2588.5">43 min 08 s</td><td data-v="2288.9">38 min 09 s</td><td class="max-md:hidden" data-v="73906425861">73.9 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">168</td><th scope="row">Saloon Simulator</th><td data-v="1.101">1.1×</td><td data-v="338.9">5 min 39 s</td><td data-v="307.7">5 min 08 s</td><td class="max-md:hidden" data-v="7626511872">7.6 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.8"><td class="rank">169</td><th scope="row">Grand Theft Auto V Enhanced</th><td data-v="0.957">1.0×</td><td data-v="2065.5">34 min 26 s</td><td data-v="2157.4">35 min 57 s</td><td class="max-md:hidden" data-v="42434812336">42.4 GB</td></tr>
-        <tr title="Measured with arc-unpacker 1.0.15"><td class="rank">170</td><th scope="row">Gothic 1 Remake</th><td data-v="0.904">0.9×</td><td data-v="752.1">12 min 32 s</td><td data-v="832.4">13 min 52 s</td><td class="max-md:hidden" data-v="23765370396">23.8 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.15"><td class="rank">157</td><th scope="row">ReStory</th><td data-v="1.344">1.3×</td><td data-v="25.0">25 s</td><td data-v="18.6">19 s</td><td class="max-md:hidden" data-v="444722082">0.4 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.9"><td class="rank">158</td><th scope="row">RimWorld</th><td data-v="1.270">1.3×</td><td data-v="62.6">1 min 03 s</td><td data-v="49.3">49 s</td><td class="max-md:hidden" data-v="517145162">0.5 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.13-dev"><td class="rank">159</td><th scope="row">The Sinking City 2</th><td data-v="1.274">1.3×</td><td data-v="911.0">15 min 11 s</td><td data-v="715.1">11 min 55 s</td><td class="max-md:hidden" data-v="41459160013">41.5 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.15-dev"><td class="rank">160</td><th scope="row">FINAL FANTASY RESONANCE [FitGirl HV Repack]</th><td data-v="1.176">1.2×</td><td data-v="386.3">6 min 26 s</td><td data-v="328.4">5 min 28 s</td><td class="max-md:hidden" data-v="9815074868">9.8 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.15-dev"><td class="rank">161</td><th scope="row">Hydro Thunder Hurricane</th><td data-v="1.187">1.2×</td><td data-v="22.9">23 s</td><td data-v="19.3">19 s</td><td class="max-md:hidden" data-v="249176877">0.2 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.9"><td class="rank">162</td><th scope="row">One More Night</th><td data-v="1.238">1.2×</td><td data-v="359.9">6 min 00 s</td><td data-v="290.7">4 min 51 s</td><td class="max-md:hidden" data-v="9575152534">9.6 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">163</td><th scope="row">REANIMAL</th><td data-v="1.153">1.2×</td><td data-v="433.7">7 min 14 s</td><td data-v="376.3">6 min 16 s</td><td class="max-md:hidden" data-v="10240724218">10.2 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">164</td><th scope="row">Tokyo Xtreme Racer</th><td data-v="1.242">1.2×</td><td data-v="214.1">3 min 34 s</td><td data-v="172.4">2 min 52 s</td><td class="max-md:hidden" data-v="8273692201">8.3 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">165</td><th scope="row">Unravel Two</th><td data-v="1.198">1.2×</td><td data-v="200.9">3 min 21 s</td><td data-v="167.7">2 min 48 s</td><td class="max-md:hidden" data-v="3571912212">3.6 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">166</td><th scope="row">Beast of Reincarnation</th><td data-v="1.084">1.1×</td><td data-v="916.2">15 min 16 s</td><td data-v="845.2">14 min 05 s</td><td class="max-md:hidden" data-v="22619196232">22.6 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">167</td><th scope="row">Need for Speed Heat</th><td data-v="1.147">1.1×</td><td data-v="953.8">15 min 54 s</td><td data-v="831.7">13 min 52 s</td><td class="max-md:hidden" data-v="19700453612">19.7 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.11"><td class="rank">168</td><th scope="row">Red Dead Redemption 2</th><td data-v="1.131">1.1×</td><td data-v="2588.5">43 min 08 s</td><td data-v="2288.9">38 min 09 s</td><td class="max-md:hidden" data-v="73906425861">73.9 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.7"><td class="rank">169</td><th scope="row">Saloon Simulator</th><td data-v="1.101">1.1×</td><td data-v="338.9">5 min 39 s</td><td data-v="307.7">5 min 08 s</td><td class="max-md:hidden" data-v="7626511872">7.6 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.8"><td class="rank">170</td><th scope="row">Grand Theft Auto V Enhanced</th><td data-v="0.957">1.0×</td><td data-v="2065.5">34 min 26 s</td><td data-v="2157.4">35 min 57 s</td><td class="max-md:hidden" data-v="42434812336">42.4 GB</td></tr>
+        <tr title="Measured with arc-unpacker 1.0.15"><td class="rank">171</td><th scope="row">Gothic 1 Remake</th><td data-v="0.904">0.9×</td><td data-v="752.1">12 min 32 s</td><td data-v="832.4">13 min 52 s</td><td class="max-md:hidden" data-v="23765370396">23.8 GB</td></tr>
           </tbody>
           <tfoot>
             <tr>
               <td class="rank"></td>
-              <th scope="row" class="text-left">All 170 measured</th>
+              <th scope="row" class="text-left">All 171 measured</th>
               <td class="text-green-500">1.8×</td>
-              <td>20 h 34 min</td>
-              <td>11 h 36 min</td>
+              <td>20 h 35 min</td>
+              <td>11 h 37 min</td>
               <td class="max-md:hidden"></td>
             </tr>
           </tfoot>

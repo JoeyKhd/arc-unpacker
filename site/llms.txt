@@ -1,6 +1,6 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 170 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 171 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
 Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-03.
 
@@ -164,6 +164,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Mixtape | 9.1 GB | 5 min 10 s | 4 min 06 s | **1.3×** | 1.0.12-dev |
 | Nocturnal 2 | 0.8 GB | 41 s | 31 s | **1.3×** | 1.0.7 |
 | Palworld | 25.4 GB | 10 min 48 s | 8 min 33 s | **1.3×** | 1.0.7 |
+| ReStory | 0.4 GB | 25 s | 19 s | **1.3×** | 1.0.15 |
 | RimWorld | 0.5 GB | 1 min 03 s | 49 s | **1.3×** | 1.0.9 |
 | The Sinking City 2 | 41.5 GB | 15 min 11 s | 11 min 55 s | **1.3×** | 1.0.13-dev |
 | FINAL FANTASY RESONANCE [FitGirl HV Repack] | 9.8 GB | 6 min 26 s | 5 min 28 s | **1.2×** | 1.0.15-dev |
@@ -178,7 +179,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
 | Gothic 1 Remake | 23.8 GB | 12 min 32 s | 13 min 52 s | **0.9×** | 1.0.15 |
-| **All 170 measured** | | **1234 min 59 s** | **696 min 52 s** | **1.8×** | |
+| **All 171 measured** | | **1235 min 24 s** | **697 min 11 s** | **1.8×** | |
 
 ## Links
 
