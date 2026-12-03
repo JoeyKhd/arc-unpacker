@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 163,
+  "repacks": 164,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 163,
-  "own_installer_total_s": 71786.8,
-  "arc_unpacker_total_s": 40125.0
+  "byte_identical": 164,
+  "own_installer_total_s": 71921.8,
+  "arc_unpacker_total_s": 40181.1
  },
  "repacks": [
   {
@@ -551,6 +551,15 @@
    "arc_unpacker_s": 258.2,
    "speedup": 2.4,
    "arc_unpacker_version": "1.0.12-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "Graveyard Keeper 2",
+   "download_bytes": 622468358,
+   "own_installer_s": 135,
+   "arc_unpacker_s": 56.1,
+   "speedup": 2.41,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {
