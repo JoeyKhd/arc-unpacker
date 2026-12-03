@@ -1,16 +1,16 @@
 {
  "title": "FitGirl repack install times: own installer vs arc-unpacker",
  "url": "https://joeykhd.github.io/arc-unpacker/",
- "updated": "2026-12-02",
+ "updated": "2026-12-03",
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 162,
+  "repacks": 163,
   "overall_speedup": 1.79,
   "best_speedup": 5.6,
-  "byte_identical": 162,
-  "own_installer_total_s": 71735.2,
-  "arc_unpacker_total_s": 40093.4
+  "byte_identical": 163,
+  "own_installer_total_s": 71786.8,
+  "arc_unpacker_total_s": 40125.0
  },
  "repacks": [
   {
@@ -1109,6 +1109,15 @@
    "arc_unpacker_s": 222,
    "speedup": 1.62,
    "arc_unpacker_version": "1.0.9",
+   "byte_identical": true
+  },
+  {
+   "name": "Little Nightmares - EE",
+   "download_bytes": 2916739803,
+   "own_installer_s": 51.6,
+   "arc_unpacker_s": 31.6,
+   "speedup": 1.63,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {

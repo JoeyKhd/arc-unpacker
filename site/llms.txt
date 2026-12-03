@@ -1,8 +1,8 @@
 # FitGirl repack install times: own installer vs arc-unpacker
 
-> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 162 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
+> arc-unpacker is a free Windows tool that installs FitGirl repacks faster than their own installer, with byte-identical results. Across 163 FitGirl repacks it installs them 1.8× faster overall (up to 5.6×), with byte-identical results in every one.
 
-Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-02.
+Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms system timer. The own installer is timed up to the end of its own file check; arc-unpacker checks every file while writing it. Default settings and the same parts for both, and each install is compared file by file with the original's. Times are medians of the runs. Updated 2026-12-03.
 
 ## Results
 
@@ -130,6 +130,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Call of Duty - MW4 | 68.3 GB | 22 min 49 s | 13 min 54 s | **1.6×** | 1.0.7 |
 | GTA IV - Complete Edition | 14.6 GB | 6 min 22 s | 3 min 52 s | **1.6×** | 1.0.9 |
 | Hades | 9.2 GB | 6 min 00 s | 3 min 42 s | **1.6×** | 1.0.9 |
+| Little Nightmares - EE | 2.9 GB | 52 s | 32 s | **1.6×** | 1.0.15 |
 | MGS 4 - Master Collection Version | 18.5 GB | 8 min 00 s | 5 min 08 s | **1.6×** | 1.0.7 |
 | Takeover 2 | 4.2 GB | 3 min 15 s | 1 min 59 s | **1.6×** | 1.0.7 |
 | Wicked Seed | 6.5 GB | 5 min 30 s | 3 min 27 s | **1.6×** | 1.0.6 |
@@ -170,7 +171,7 @@ Measured on i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB, file cache flushed; 1 ms 
 | Red Dead Redemption 2 | 73.9 GB | 43 min 08 s | 38 min 09 s | **1.1×** | 1.0.11 |
 | Saloon Simulator | 7.6 GB | 5 min 39 s | 5 min 08 s | **1.1×** | 1.0.7 |
 | Grand Theft Auto V Enhanced | 42.4 GB | 34 min 26 s | 35 min 57 s | **1.0×** | 1.0.8 |
-| **All 162 measured** | | **1195 min 35 s** | **668 min 13 s** | **1.8×** | |
+| **All 163 measured** | | **1196 min 27 s** | **668 min 45 s** | **1.8×** | |
 
 ## Links
 
