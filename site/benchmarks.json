@@ -5,12 +5,12 @@
  "machine": "i9-13900K, 32 GB RAM, Samsung 990 PRO 2TB",
  "conditions": "file cache flushed; 1 ms system timer",
  "summary": {
-  "repacks": 167,
+  "repacks": 168,
   "overall_speedup": 1.77,
   "best_speedup": 5.6,
-  "byte_identical": 167,
-  "own_installer_total_s": 73059.2,
-  "arc_unpacker_total_s": 41225.0
+  "byte_identical": 168,
+  "own_installer_total_s": 73641.8,
+  "arc_unpacker_total_s": 41616.8
  },
  "repacks": [
   {
@@ -1217,6 +1217,15 @@
    "arc_unpacker_s": 728.6,
    "speedup": 1.53,
    "arc_unpacker_version": "1.0.13-dev",
+   "byte_identical": true
+  },
+  {
+   "name": "The Legend of Zelda - Breath of the Wild",
+   "download_bytes": 6910622148,
+   "own_installer_s": 582.6,
+   "arc_unpacker_s": 391.8,
+   "speedup": 1.49,
+   "arc_unpacker_version": "1.0.15",
    "byte_identical": true
   },
   {
