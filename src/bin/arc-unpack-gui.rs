@@ -1160,18 +1160,28 @@ impl App {
         };
         painter.galley(pos2(area.left(), area.top() + 4.0 - CAP_DROP * 21.0), one_line(ui, cd(label, 21.0).color(INK), area.width() - 90.0), INK);
         if !self.progress.log.is_empty() {
-            let at = Rect::from_min_max(pos2(area.right() - 90.0, area.top()), pos2(area.right(), area.top() + 30.0));
+            let at = Rect::from_min_max(pos2(area.right() - 200.0, area.top()), pos2(area.right(), area.top() + 30.0));
             let text = if self.show_log { "HIDE LOG".to_string() } else { format!("LOG ({})", self.progress.log.len()) };
             ui.scope_builder(UiBuilder::new().max_rect(at).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
-                if ui.add(egui::Label::new(cd(text, 16.0).color(INK_DIM)).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let link = |ui: &mut egui::Ui, text: String| {
+                    ui.add(egui::Label::new(cd(text, 16.0).color(INK_DIM)).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                };
+                if link(ui, text) {
                     self.show_log = !self.show_log;
+                }
+                if self.show_log {
+                    ui.add_space(20.0);
+                    if link(ui, "COPY LOG".into()) {
+                        ui.ctx().copy_text(self.log_text());
+                    }
                 }
             });
         }
         let table = Rect::from_min_max(pos2(area.left(), area.top() + 34.0), body.max);
         painter.hline(table.x_range(), table.top(), Stroke::new(1.0, HAIR));
         ui.scope_builder(UiBuilder::new().max_rect(table.with_min_y(table.top() + 1.0)), |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // The log follows its newest line, as a console does.
+            egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(self.show_log).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 if self.show_log && !self.progress.log.is_empty() {
                     self.log_rows(ui);
@@ -1374,32 +1384,47 @@ impl App {
         }
     }
 
-    /// The log, as the terminal prints it (warning: and error: say what the colours do), and a
-    /// button that copies it all.
+    /// The log as the terminal prints it (warning: and error: say what the colours do), for COPY LOG.
+    fn log_text(&self) -> String {
+        let lines: Vec<String> = self
+            .progress
+            .log
+            .iter()
+            .map(|(level, text)| match level {
+                Level::Info => text.clone(),
+                Level::Warn => format!("warning: {text}"),
+                Level::Error => format!("error: {text}"),
+            })
+            .collect();
+        lines.join("\n")
+    }
+
+    /// The log as hairline rows, one line each in the window's caps (cut with "…", the whole line
+    /// on hover): the steps in ink, their details dimmer and indented, warnings and errors in their
+    /// colours, and the game's and the repack's folders shortened to their names.
     fn log_rows(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        if ui.button("Copy log").clicked() {
-            let lines: Vec<String> = self
-                .progress
-                .log
-                .iter()
-                .map(|(level, text)| match level {
-                    Level::Info => text.clone(),
-                    Level::Warn => format!("warning: {text}"),
-                    Level::Error => format!("error: {text}"),
-                })
-                .collect();
-            ui.ctx().copy_text(lines.join("\n"));
-        }
-        ui.add_space(6.0);
-        ui.spacing_mut().item_spacing.y = 2.0;
+        let folders: Vec<(String, String)> = [self.target.trim(), self.repack.trim()]
+            .into_iter()
+            .map(|d| d.trim_end_matches(['\\', '/']))
+            .filter_map(|d| Some((d.to_string(), Path::new(d).file_name()?.to_string_lossy().into_owned())))
+            .collect();
         for (level, text) in &self.progress.log {
-            let color = match level {
-                Level::Info => INK,
-                Level::Warn => WARN,
-                Level::Error => BAD,
+            let detail = text.starts_with(char::is_whitespace);
+            let (color, prefix) = match level {
+                Level::Info => (if detail { INK_DIM } else { INK }, ""),
+                Level::Warn => (WARN, "WARNING: "),
+                Level::Error => (BAD, "ERROR: "),
             };
-            ui.colored_label(color, text);
+            let mut line = text.trim().to_string();
+            for (dir, name) in &folders {
+                line = line.replace(dir.as_str(), name);
+            }
+            let indent = if detail { 18.0 } else { 0.0 };
+            let g = one_line(ui, cd(format!("{prefix}{line}").to_uppercase(), 17.0).color(color), ui.available_width() - indent);
+            Self::row(ui, 28.0, egui::Sense::hover(), |p, r, _| {
+                p.galley(egui::pos2(r.left() + indent, r.center().y - g.size().y / 2.0), g.clone(), color);
+            })
+            .on_hover_text(text.trim());
         }
     }
 
@@ -1474,7 +1499,13 @@ impl App {
             let free_t = free.map(|f| cd(human(f), 21.0).color(if short { BAD } else { INK })).unwrap_or_else(dash);
             let drive = if target.is_empty() { "SPACE".to_string() } else { format!("SPACE ON {}", drive_of(&target).trim_end_matches(':')) };
             Self::kv_row(ui, &drive, free_t.into(), 35.0);
-            let steps_t = check.as_ref().filter(|c| c.steps > 0).map(|c| cd(c.steps.to_string(), 21.0).color(INK)).unwrap_or_else(dash);
+            // While installing, the install's own count (it can differ from the dry run's), as the
+            // left column's STEP n OF N says.
+            let live = if busy { self.progress.step.as_ref().map(|(_, n, _)| *n) } else { None };
+            let steps_t = live
+                .or(check.as_ref().map(|c| c.steps).filter(|n| *n > 0))
+                .map(|n| cd(n.to_string(), 21.0).color(INK))
+                .unwrap_or_else(dash);
             Self::kv_row(ui, "STEPS", steps_t.into(), 35.0);
         });
 
@@ -1491,6 +1522,10 @@ impl App {
                 Self::kv_row(ui, "LEFT", cd(left, 21.0).color(INK).into(), 35.0);
                 let speed = v.speed.map(|b| format!("{}/S", human(b as u64)).to_uppercase()).unwrap_or_else(|| "—".into());
                 Self::kv_row(ui, "SPEED", cd(speed, 21.0).color(INK).into(), 35.0);
+                // What runs now: a long tool step (no bytes flowing) reads as work, not as a hang.
+                if let Some((_, _, label)) = &self.progress.step {
+                    Self::kv_row(ui, "NOW", cd(label.to_uppercase(), 21.0).color(INK).into(), 35.0);
+                }
                 // Skip the archive check while it runs.
                 if let Some(r) = &self.running
                     && self.progress.phase == "Verifying archives"
@@ -1813,7 +1848,9 @@ impl App {
             ),
             other => (other.to_string(), other.to_uppercase()),
         };
-        let left = (frac > 0.02 && elapsed > 5.0 && !p.jobs.is_empty()).then(|| elapsed * (1.0 - frac) / frac);
+        // Projected from the bytes unpacked so far: once they're (nearly) all out, what's left is
+        // the repack's own tools, which give no measure, so it says nothing rather than "0:02".
+        let left = (frac > 0.02 && frac < 0.98 && elapsed > 5.0 && !p.jobs.is_empty()).then(|| elapsed * (1.0 - frac) / frac);
         ProgressView { title, sub, frac, show_bar: !p.jobs.is_empty() || p.total_fixed, speed, left, elapsed, cancelled }
     }
 }
