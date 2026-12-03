@@ -29,10 +29,13 @@ heads.forEach((th, col) => {
   });
 });
 
-// A game's name opens its details under its row (several can be open at once, to compare).
+// A game's row opens its details under it (several can be open at once, to compare). Its name is
+// the button keyboards and screen readers use; a click anywhere on the row does the same, unless
+// it ends a text selection (copying a time shouldn't toggle the row).
 table.addEventListener("click", (ev) => {
-  const open = ev.target.closest("button.open");
-  if (!open) return;
+  const row = ev.target.closest("#results-table > tbody > tr:not(.details)");
+  if (!row || (getSelection()?.toString() ?? "") !== "") return;
+  const open = row.querySelector("button.open");
   const on = open.getAttribute("aria-expanded") !== "true";
   open.setAttribute("aria-expanded", String(on));
   document.getElementById(open.getAttribute("aria-controls")).hidden = !on;

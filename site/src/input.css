@@ -164,5 +164,6 @@
   #results-table th[aria-sort] .sort:is(:hover, :focus-visible)::after { @apply opacity-100; }
   #results-table th[aria-sort="ascending"] .sort::after { content: "↑"; @apply text-green-500 opacity-100; }
   #results-table th[aria-sort="descending"] .sort::after { content: "↓"; @apply text-green-500 opacity-100; }
+  #results-table > tbody > tr:not(.details) { @apply cursor-pointer; }
   #results-table > tbody > tr:not(.details):hover { @apply bg-white/[0.03]; }
 }
