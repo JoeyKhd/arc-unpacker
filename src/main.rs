@@ -446,6 +446,11 @@ struct InstallArgs {
     /// Create the installer's desktop shortcut and Start menu entry after a successful install.
     #[arg(long)]
     shortcuts: bool,
+    /// Only extract these archives (file names, comma-separated, e.g. fg-03.bin,fg-04.bin).
+    /// Other extract steps are skipped: use this to finish a stopped install without unpacking
+    /// archives that already succeeded.
+    #[arg(long, value_delimiter = ',')]
+    archives: Option<Vec<String>>,
     /// Wait for Enter before exiting (used when relaunched in its own elevated window).
     #[arg(long, hide = true)]
     keep_open: bool,
@@ -469,6 +474,9 @@ fn install(a: InstallArgs) -> Result<()> {
         }
         if let Some(c) = &a.components {
             args.extend(["--components".into(), c.join(",")]);
+        }
+        if let Some(list) = &a.archives {
+            args.extend(["--archives".into(), list.join(",")]);
         }
         if let Some(gb) = a.memory_limit {
             args.extend(["--memory-limit".into(), gb.to_string()]);
@@ -526,6 +534,10 @@ fn install(a: InstallArgs) -> Result<()> {
         uninstaller: !a.no_uninstaller,
         desktop_shortcut: a.shortcuts,
         start_menu: a.shortcuts,
+        only_archives: a.archives.and_then(|v| {
+            let joined = v.join(",");
+            arc_unpack::install::parse_archive_names(&joined)
+        }),
     };
     let started = Instant::now();
     let (sink, term) = arc_unpack::progress::terminal();

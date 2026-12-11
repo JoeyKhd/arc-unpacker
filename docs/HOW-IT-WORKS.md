@@ -37,8 +37,15 @@ FitGirl's scripts extract every archive that is in the repack folder; the compon
 - **Unticked parts are left out.**
 - **Untick the base game to add parts to an installed game.** The chosen folder must have this repack's game installed, by arc-unpack or by the original installer: every file on the repack's list must be there, and the game's own copy of the list must match (or, if `_Redist` was deleted, a few files are checked by MD5). Only the ticked parts' archives are needed; the main `.bin` files can be gone.
 - **Adding a part** runs only that part's steps, adds its file list (`*.addon`) to the game's `_Redist\fitgirl.md5` the way the installer does, and checks the part's files against it. Game files a part replaces (a language pack, say) are moved to `_arc-unpack-backup\<part>` first.
+- **Finish selected archives only (`--archives` / Only archives).** After a stop or a failed archive, pass the `.bin` names that still need work (comma-separated). Extracts into the game folder for other archives are skipped; extracts the script does into `{tmp}` (codec helpers such as `awc.exe` / `ttpf.exe` from a small tools archive) still run, or the selected archives can't decode. Early extraction (prefetch into a staging folder next to the game) is off for this mode: a selective retry must not stage a second full copy of a large `.bin` when free space is tight, and an elevated relaunch does not keep `ARC_UNPACK_NO_PREFETCH`. The disk-space estimate only counts bytes still missing under the target (files already present at full size need no extra room). Overlap-extract beside other steps also refuses every archive that lives in the repack folder, so filtering the prefetch list cannot accidentally start a skipped `.bin` as a side job.
 
 From a terminal, list the parts to add without the base game's component: `arc-unpack install "<repack>" "<game folder>" --components bonus`.
+
+To redo only failed archives into an existing game folder:
+
+```powershell
+arc-unpack install "<repack>" "<game folder>" --archives fg-03.bin,fg-04.bin --cache-dir S:\arc-unpack-cache
+```
 
 Preview what an installer will do without changing anything:
 
@@ -58,7 +65,7 @@ If a script needs a function arc-unpack doesn't provide, the install stops with 
 
 ## What makes it fast
 
-- **Early extraction.** arc-unpack plans the whole script first. While the script works through one step, the repack archives it needs later are already being extracted, into a staging folder next to the game folder. When the script reaches them, the files are moved into place (a rename on the same drive), so the order of effects is the script's own. An archive waits only for steps that can change its codec settings: a FitGirl batch file is read first (with the lists it hands to the repack's `run.exe`), and one that only uses its own `work` folder and the game folder lets the archives after it extract while it runs.
+- **Early extraction.** arc-unpack plans the whole script first. While the script works through one step, the repack archives it needs later are already being extracted, into a staging folder next to the game folder. When the script reaches them, the files are moved into place (a rename on the same drive), so the order of effects is the script's own. An archive waits only for steps that can change its codec settings: a FitGirl batch file is read first (with the lists it hands to the repack's `run.exe`), and one that only uses its own `work` folder and the game folder lets the archives after it extract while it runs. Off when `--archives` is set (see above), or with `ARC_UNPACK_NO_PREFETCH=1`.
 - **Checking while writing.** Every file named in the repack's MD5 list is hashed as it's written. Files changed by a later step are re-checked from disk at the end. There's no second read of the whole game.
 - **Checking the downloads while installing.** The `.bin` files are hashed against the repack's list while they're being decoded, not in a pass before. A damaged archive stops the install with its name.
 - **A small plugin inside xtool.** xtool, the precompressor most repacks use, loads every plugin next to it. arc-unpack places a 10 KB one there ([`xtool-timer/`](../xtool-timer/src/lib.rs)) that registers no codecs and does two things inside xtool's own process:
@@ -151,6 +158,8 @@ To measure a single codec: run `test`, `extract` or `install` with `--tee-dir <f
 | Flag | Meaning |
 |---|---|
 | `--components a,b` | `install`: components to install (default: the installer's defaults plus downloaded optional parts). Optional parts left out aren't installed; without the base game's component, the parts are added to the game already in the target folder. |
+| `--archives a.bin,b.bin` | `install`: only extract these archives by file name (see *Finish selected archives only*). Other game extracts are skipped; temp/codec archives the script needs still unpack. Prefetch is off. Passed through when relaunching elevated. |
+| `--cache-dir FOLDER` | `install`: where prepared codecs, script temps and progress markers go (default `%LOCALAPPDATA%\arc-unpack`). Use a drive with free space if C: is tight. In the window: **Cache folder**. |
 | `--no-verify` | `install`: skip the MD5 check of the downloaded archives. |
 | `--no-script` | `install`: don't run the installer's script; extract every archive into the target. |
 | `--runtimes` | `install`: afterwards, install the runtimes the game needs that this PC is missing (downloads them; see Runtimes). |

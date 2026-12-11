@@ -23,6 +23,8 @@
 3. Drop the repack folder onto the window, tick the parts you want and press **Install**.
 
 - **Add a bonus or language pack later:** untick the base game, set **To** to the game's folder and press **Add to installed game**. The main `.bin` files needn't be there any more, and it works whichever installer put the game there.
+- **Finish a stopped or partial install:** set **Only archives** to the `.bin` names that still need unpacking (for example `fg-03.bin, fg-04.bin`), leave the others blank, and install again into the same folder. Already-good archives are skipped; codec tools the script keeps in its temp folder still unpack so the selected ones can decode. The free-space check credits files already on disk at full size. From a terminal: `--archives fg-03.bin,fg-04.bin`.
+- **Short on disk for temp files:** set **Cache folder** to a drive with room (default is `%LOCALAPPDATA%\arc-unpack`). From a terminal: `--cache-dir S:\arc-unpack-cache`.
 - **Short on RAM:** tick **Limit RAM to** and set how many GB the install may use. It's slower.
 - **From a terminal:** `arc-unpack install "<repack>" "<folder>"`. `arc-unpack script "<repack>"` lists every step a repack takes, without installing it.
 
