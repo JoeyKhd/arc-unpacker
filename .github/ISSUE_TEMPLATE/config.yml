@@ -4,7 +4,7 @@ contact_links:
     url: https://github.com/JoeyKhd/arc-unpacker/security/advisories/new
     about: Privately, through GitHub. Please don't open a public issue for it.
   - name: How to use arc-unpack
-    url: https://github.com/JoeyKhd/arc-unpacker#use-it
+    url: https://github.com/JoeyKhd/arc-unpacker#install-a-repack
     about: Installing a repack with the window, adding parts later, limiting RAM.
   - name: How it works
     url: https://github.com/JoeyKhd/arc-unpacker/blob/main/docs/HOW-IT-WORKS.md

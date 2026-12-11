@@ -36,9 +36,20 @@
 
 ## What it handles
 
-- **Inno Setup + FreeArc repacks,** the format FitGirl uses "in 99.9% of cases": the installer's ISDone steps, its tools and its CLS codecs (xtool, srep, lolz, …). **Tested end to end** on 176 repacks, each compared file by file with what its own installer writes.
+- **Inno Setup + FreeArc repacks,** the format FitGirl uses "in 99.9% of cases": the installer's ISDone steps, its tools and its CLS codecs (xtool, srep, lolz, …). **Tested end to end** on 176 repacks, each compared file by file with what its own installer writes. [Yours isn't one of them, or it fails?](#a-repack-that-doesnt-work) Tell us and it gets tested.
 - **Runtimes** (DirectX, Visual C++, .NET): offered when this PC is missing one, from the same Microsoft links the installer uses, and checked for Microsoft's signature. Otherwise arc-unpack never goes online.
 - **Shortcuts and uninstalling:** a desktop shortcut, a Start menu entry, and an uninstaller in Settings → Apps that removes exactly what the install added. Your saves stay.
+
+## A repack that doesn't work
+
+Every repack that fails is one we can test and fix, so **please open an issue**. It's how the list of tested repacks grows.
+
+- **It fails, stops with an error, crashes, or its files differ from its own installer's:** [report a repack that fails](https://github.com/JoeyKhd/arc-unpacker/issues/new?template=bug_report.yml).
+- **It works, but slower than the repack's own installer:** [report a slow install](https://github.com/JoeyKhd/arc-unpacker/issues/new?template=slow_install.yml).
+
+Name the game and the repack exactly as the repack shows them (its folder name or its installer's title), and paste the error and the window's log (**Log** → **Copy log**). `arc-unpack script "<repack>"` helps too: it lists what the installer does, or names what isn't supported, without installing anything. Check the [benchmarks](https://joeykhd.github.io/arc-unpacker/) first: if your repack is there, say which version you have.
+
+> **Never post download links** to repacks, torrents or game files. The name and version are enough.
 
 ## Build
 
