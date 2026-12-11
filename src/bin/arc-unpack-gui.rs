@@ -507,17 +507,21 @@ struct Check {
     installed: Option<Result<install::InstalledGame, String>>,
 }
 
-fn check(a: &Analysis, selected: &BTreeSet<String>, target: &str) -> Check {
+fn check(a: &Analysis, selected: &BTreeSet<String>, target: &str, only_archives: Option<&[String]>) -> Check {
+    let target_path = Path::new(target.trim());
     let (Some(inno), Some(script), Some(exe)) = (&a.inno, &a.script, &a.setup_exe) else {
-        let (need, _) = install::needed_size(&a.scan, None);
+        let (need, _) = install::install_need(&a.scan, None, only_archives, Some(target_path).filter(|p| !p.as_os_str().is_empty()));
         return Check { need, ..Default::default() };
     };
     match ss::plan_with(inno, script, exe, &a.repack, Path::new("C:\\arc-unpack-plan"), Some(selected.clone())) {
         Ok(plan) => {
             let pf = ss::preflight(&plan, &a.repack);
-            let (need, _) = install::needed_size(&a.scan, Some(&pf));
-            let installed = plan.parts.only_optional.then(|| install::find_installed(inno, Path::new(target.trim())).map_err(|e| format!("{e:#}")));
-            let archives = pf.needed.len();
+            let (need, _) = install::install_need(&a.scan, Some(&pf), only_archives, Some(target_path).filter(|p| !p.as_os_str().is_empty()));
+            let installed = plan.parts.only_optional.then(|| install::find_installed(inno, target_path).map_err(|e| format!("{e:#}")));
+            let archives = match only_archives {
+                Some(names) => pf.needed.iter().filter(|p| install::archive_wanted(p, Some(names))).count(),
+                None => pf.needed.len(),
+            };
             Check { missing: pf.missing, need, steps: plan.steps.len(), error: plan.error, parts: plan.parts, archives, installed }
         }
         Err(e) => Check { error: Some(format!("{e:#}")), ..Default::default() },
@@ -603,8 +607,8 @@ struct App {
     analyzing: Option<(String, Receiver<Result<Analysis, String>>)>,
     selected: BTreeSet<String>,
     check: Option<Check>,
-    checking: Option<((BTreeSet<String>, String), Receiver<Check>)>,
-    checked_for: Option<(BTreeSet<String>, String)>,
+    checking: Option<((BTreeSet<String>, String, String), Receiver<Check>)>,
+    checked_for: Option<(BTreeSet<String>, String, String)>,
     /// `--select`: the parts to tick once the repack is read.
     preset: Option<BTreeSet<String>>,
     /// The parts being added to an installed game (for the result's title), if that's the run.
@@ -615,6 +619,10 @@ struct App {
     /// The limit to use when `limit_ram` is ticked, in GB.
     ram_limit_gb: u32,
     skip_check: bool,
+    /// Only these archives (comma-separated names); empty = all. See `--archives`.
+    only_archives: String,
+    /// Optional `--cache-dir` (codec temp folder); empty = `%LOCALAPPDATA%\arc-unpack`.
+    cache_dir: String,
     /// Install the runtimes this PC is missing after the game (opt-in: it downloads).
     install_runtimes: bool,
     progress: Progress,
@@ -672,6 +680,8 @@ impl App {
             limit_ram: flags.ram_limit.is_some(),
             ram_limit_gb: flags.ram_limit.map_or_else(default_ram_limit_gb, |gb| gb.clamp(2, physical_ram_gb())),
             skip_check: false,
+            only_archives: String::new(),
+            cache_dir: String::new(),
             // As FitGirl's installer, which ticks DirectX and Visual C++ (only offered when missing).
             install_runtimes: true,
             progress: Progress::default(),
@@ -760,7 +770,7 @@ impl App {
                 self.analyzed = Some(path.clone());
             }
         }
-        let key = (self.selected.clone(), self.target.trim().to_string());
+        let key = (self.selected.clone(), self.target.trim().to_string(), self.only_archives.trim().to_string());
         if let Some((for_key, rx)) = &self.checking
             && let Ok(c) = rx.try_recv()
         {
@@ -776,9 +786,10 @@ impl App {
             && self.checked_for.as_ref() != Some(&key)
         {
             let (tx, rx) = unbounded();
+            let only = install::parse_archive_names(&key.2);
             let (a, sel, target, c) = (a.clone(), key.0.clone(), key.1.clone(), ctx.clone());
             std::thread::spawn(move || {
-                let _ = tx.send(check(&a, &sel, &target));
+                let _ = tx.send(check(&a, &sel, &target, only.as_deref()));
                 c.request_repaint();
             });
             self.checking = Some((key, rx));
@@ -811,10 +822,14 @@ impl App {
             (Some(Ok(a)), Some(c)) if c.parts.only_optional => Some(part_labels(a, &self.selected)),
             _ => None,
         };
+        let cache = {
+            let t = self.cache_dir.trim();
+            if t.is_empty() { install::default_cache_dir() } else { PathBuf::from(t) }
+        };
         let opts = InstallOptions {
             repack_dir: PathBuf::from(self.repack.trim()),
             target_dir: PathBuf::from(self.target.trim()),
-            cache_dir: install::default_cache_dir(),
+            cache_dir: cache,
             config: None,
             verify_md5: !self.skip_check,
             jobs: 3,
@@ -834,6 +849,7 @@ impl App {
             uninstaller: true,
             desktop_shortcut: self.create_shortcut && self.adding.is_none(),
             start_menu: self.start_menu && self.adding.is_none(),
+            only_archives: install::parse_archive_names(&self.only_archives),
         };
         self.desktop_asked = opts.desktop_shortcut;
         let done_ctx = ctx.clone();
@@ -1848,7 +1864,7 @@ impl App {
 
     /// OPTIONS, as the repack's own installer offers them.
     fn options(&mut self, ui: &mut egui::Ui) {
-        use egui::{Rect, Stroke, pos2, vec2};
+        use egui::{Rect, Stroke, UiBuilder, pos2, vec2};
         let Some(Ok(a)) = self.analysis.clone() else { return };
         let adding = adding_parts(&a, &self.selected);
         let (shortcuts, menu_entries) = match &a.inno {
@@ -1920,6 +1936,34 @@ impl App {
             "This repack has no MD5 list for its .bin files."
         };
         row(ui, &mut self.skip_check, "Skip archive check", has_list, skip_tip);
+        ui.add_space(6.0);
+        let option_field = |ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, tip: &str| {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::hover());
+            let key_g = one_line(ui, cd(format!("{label}:"), 18.0).color(INK), 118.0);
+            ui.painter().galley(pos2(rect.left(), rect.center().y - key_g.size().y / 2.0), key_g, INK);
+            let cell = Rect::from_min_max(pos2(rect.left() + 124.0, rect.top() + 2.0), pos2(rect.right(), rect.bottom() - 2.0));
+            ui.scope_builder(UiBuilder::new().max_rect(cell).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+                ui.style_mut().override_font_id = Some(egui::FontId::new(18.0, cond()));
+                let edit = ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(ui.available_width()).margin(vec2(6.0, 3.0)));
+                if !tip.is_empty() {
+                    edit.on_hover_text(tip);
+                }
+            });
+        };
+        option_field(
+            ui,
+            "Only archives",
+            &mut self.only_archives,
+            "all, or e.g. fg-03.bin, fg-04.bin",
+            "Comma-separated .bin names to unpack; leave blank for every archive. Use this to finish a stopped install without redoing archives that already succeeded.",
+        );
+        option_field(
+            ui,
+            "Cache folder",
+            &mut self.cache_dir,
+            "%LOCALAPPDATA%\\arc-unpack",
+            "Where codec temp files go. Put this on a drive with plenty of free space (not C: if C: is nearly full); blank uses the default.",
+        );
     }
 
     /// Whether the last install succeeded (then the window shows what it did, until another

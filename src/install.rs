@@ -97,6 +97,10 @@ pub struct InstallOptions {
     /// entries.
     pub desktop_shortcut: bool,
     pub start_menu: bool,
+    /// Only extract these archives (matched by file name, e.g. `fg-03.bin`). Other extract
+    /// steps are skipped, so a stopped install can finish without unpacking archives that
+    /// already succeeded. `None` = every archive the script names.
+    pub only_archives: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -719,7 +723,22 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
         }
     }
 
-    let need = scan.game_bytes();
+    let only = opts.only_archives.as_deref();
+    if let Some(names) = only {
+        ensure!(
+            scan.archives.iter().any(|a| archive_wanted(&a.archive.path, Some(names))),
+            "none of --archives matched a repack archive: {}",
+            names.join(", ")
+        );
+        events::info(
+            sink,
+            format!(
+                "only unpacking {}: other game archives are skipped",
+                names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")
+            ),
+        );
+    }
+    let (need, _) = install_need(&scan, None, only, Some(&opts.target_dir));
     if let Some(free) = crate::guard::free_space(&opts.target_dir) {
         ensure!(
             free > need + (1 << 30),
@@ -820,7 +839,10 @@ fn install_game(opts: &InstallOptions, sink: &Sink) -> Result<InstallReport> {
         events::info(sink, format!("{} files will be checked against the repack's MD5 list as they are written", l.len()));
     }
 
-    let game = by_role(Role::Game);
+    let game: Vec<&ScannedArchive> = by_role(Role::Game)
+        .into_iter()
+        .filter(|a| archive_wanted(&a.archive.path, opts.only_archives.as_deref()))
+        .collect();
     let mut summary = run_role(&game, &cfg, &opts.target_dir, overwrite, opts, Some(done_dir), md5.clone(), sink)?;
     let mut setup_files = 0;
     if !summary.cancelled
@@ -976,7 +998,22 @@ fn install_scripted(
             if pf.missing.len() == 1 { "it" } else { "them" }
         );
     }
-    let (need, packed) = needed_size(scan, needed.as_ref());
+    let only = opts.only_archives.as_deref();
+    if let Some(names) = only {
+        ensure!(
+            scan.archives.iter().any(|a| archive_wanted(&a.archive.path, Some(names))),
+            "none of --archives matched a repack archive: {}",
+            names.join(", ")
+        );
+        events::info(
+            sink,
+            format!(
+                "only unpacking {}: other extract steps are skipped",
+                names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")
+            ),
+        );
+    }
+    let (need, packed) = install_need(scan, needed.as_ref(), only, Some(&target));
     if let Some(free) = crate::guard::free_space(&target) {
         ensure!(free > need + (1 << 30), "not enough space on the target drive: need {}, {} free", human(need), human(free));
     }
@@ -1000,8 +1037,21 @@ fn install_scripted(
     sink(Event::Total { compressed: packed, output: need });
     let damaged: Mutex<Option<String>> = Mutex::new(None);
     // Only the archives this install uses are checked (not left-out parts, nor the base game's
-    // archives when adding parts).
-    let uses: Option<HashSet<String>> = needed.as_ref().map(|pf| pf.needed.iter().map(|p| norm_path(p)).collect());
+    // archives when adding parts). With `--archives`, only those names.
+    let uses: Option<HashSet<String>> = {
+        let from_plan: Option<HashSet<String>> = needed.as_ref().map(|pf| pf.needed.iter().map(|p| norm_path(p)).collect());
+        match (from_plan, only) {
+            (plan, Some(names)) => Some(
+                scan.archives
+                    .iter()
+                    .filter(|a| archive_wanted(&a.archive.path, Some(names)))
+                    .map(|a| norm_path(&a.archive.path))
+                    .filter(|p| plan.as_ref().is_none_or(|n| n.contains(p)))
+                    .collect(),
+            ),
+            (plan, None) => plan,
+        }
+    };
     std::thread::scope(|threads| {
         let check = opts.verify_md5.then(|| {
             threads.spawn(|| match verify_md5(scan, uses.as_ref(), &opts.cancel, &opts.skip_verify, sink) {
@@ -1112,8 +1162,15 @@ fn run_scripted(
     let staging = staging_dir(&target);
     let _ = std::fs::remove_dir_all(&staging);
     // (Not when adding parts: their archives replace game files one at a time, with backups.)
+    // Skip prefetch for `--archives`: a selective retry must not stage a second full copy of a
+    // large bin next to the game (often not enough free space), and elevation does not keep
+    // ARC_UNPACK_NO_PREFETCH.
     let prefetch = match plan {
-        Some(p) if !parts.only_optional && std::env::var_os("ARC_UNPACK_NO_PREFETCH").is_none() => {
+        Some(p)
+            if !parts.only_optional
+                && opts.only_archives.is_none()
+                && std::env::var_os("ARC_UNPACK_NO_PREFETCH").is_none() =>
+        {
             plan_prefetches(p, &abs(&opts.repack_dir), &target, &staging)
         }
         _ => Vec::new(),
@@ -1242,11 +1299,67 @@ fn fresh_run_dir(cache_dir: &Path, target: &Path) -> Result<PathBuf> {
 /// Space the install needs (everything the needed archives hold; inner archives are extracted
 /// and deleted again) and the compressed bytes it reads. Without a plan: every archive.
 pub fn needed_size(scan: &Scan, needed: Option<&crate::setup_script::Preflight>) -> (u64, u64) {
+    install_need(scan, needed, None, None)
+}
+
+/// Like [`needed_size`], optionally limited to `--archives` and reduced by files already in
+/// `target` (a retry that overwrites a full-size file needs no more room for it).
+pub fn install_need(scan: &Scan, needed: Option<&crate::setup_script::Preflight>, only: Option<&[String]>, target: Option<&Path>) -> (u64, u64) {
     // Script paths can carry doubled separators ("R:\\fg-01.bin" from "{src}\\..." with
     // {src} = "R:\\"): compare normalized, case-insensitively.
     let needed: Option<Vec<String>> = needed.map(|n| n.needed.iter().map(|x| norm_path(x)).collect());
-    let wanted = |a: &&ScannedArchive| needed.as_ref().is_none_or(|n| n.contains(&norm_path(&a.archive.path)));
-    scan.archives.iter().filter(wanted).fold((0, 0), |(t, c), a| (t + unpacked_size(&a.archive), c + a.archive.len))
+    let archives = scan.archives.iter().filter(|a| {
+        needed.as_ref().is_none_or(|n| n.contains(&norm_path(&a.archive.path))) && archive_wanted(&a.archive.path, only)
+    });
+    let packed = archives.clone().map(|a| a.archive.len).sum();
+    let bytes = archives.map(|a| match target {
+        Some(dir) if dir.as_os_str().len() > 0 => remaining_for_archive(&a.archive, dir),
+        _ => unpacked_size(&a.archive),
+    }).sum();
+    (bytes, packed)
+}
+
+/// File names from a comma/semicolon list (`fg-03.bin, fg-04.bin`), for `--archives` / the window.
+pub fn parse_archive_names(s: &str) -> Option<Vec<String>> {
+    let names: Vec<String> = s
+        .split(|c| c == ',' || c == ';')
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .map(|x| Path::new(x).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| x.to_string()))
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// Whether this archive is one `--archives` asked to unpack (`None` = every archive).
+pub fn archive_wanted(archive: &Path, only: Option<&[String]>) -> bool {
+    let Some(only) = only else { return true };
+    let name = archive.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    only.iter().any(|n| {
+        let n = Path::new(n).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| n.clone());
+        n.eq_ignore_ascii_case(&name)
+    })
+}
+
+/// Bytes still needed for `archive`'s files under `target`: each file's size less what is
+/// already there (same path under `target` or `target\game`, which is where FitGirl scripts put them).
+fn remaining_for_archive(a: &Archive, target: &Path) -> u64 {
+    if a.unlisted.is_some() {
+        return a.len;
+    }
+    a.entries.iter().filter(|e| !e.is_dir).map(|e| {
+        let have = existing_entry_bytes(target, &e.path).min(e.size);
+        e.size.saturating_sub(have)
+    }).sum()
+}
+
+fn existing_entry_bytes(target: &Path, rel: &str) -> u64 {
+    let rel = rel.replace('/', "\\");
+    for p in [target.join(&rel), target.join("game").join(&rel)] {
+        if let Ok(m) = std::fs::metadata(p) {
+            return m.len();
+        }
+    }
+    0
 }
 
 /// What an archive unpacks to, for the space check. One whose directory arc-unpack can't read
@@ -3110,6 +3223,14 @@ impl ScriptRunner<'_> {
     }
 
     fn extract(&mut self, archive: &Path, out: &Path, arc_ini: &Path, base: Option<&str>) -> Result<bool> {
+        // `--archives` only skips extracts into the game folder. Archives the script unpacks into
+        // {tmp} (codec tools such as awc.exe) must still run, or the selected ones can't decode.
+        let into_game = out == self.app || path_inside(out, &self.app);
+        if into_game && !archive_wanted(archive, self.opts.only_archives.as_deref()) {
+            let name = archive.file_name().unwrap_or_default().to_string_lossy();
+            events::info(self.sink, format!("{name}: skipped (not in --archives)"));
+            return Ok(true);
+        }
         if let Some(ok) = self.take_prefetch(archive, out, base)? {
             return Ok(ok);
         }
@@ -3711,13 +3832,23 @@ impl ScriptRunner<'_> {
         if std::env::var_os("ARC_UNPACK_EXTRACT_ALONE").is_some() {
             return Ok(Err("ARC_UNPACK_EXTRACT_ALONE is set".into()));
         }
-        if self.prefetch.iter().any(|p| p.archive == archive) {
-            return Ok(Err("it is a repack archive (extracted early, or not at all beside steps)".into()));
-        }
         // (Tools the script unpacks to {tmp} are swapped for stand-ins before each tool step,
         // `substitute_tools`: they must be complete by then.)
         if !(out == self.app || path_inside(out, &self.app)) {
             return Ok(Err("it unpacks outside the game folder".into()));
+        }
+        // Repack archives into the game folder always go through `extract` / early prefetch, never
+        // beside other steps. Checking only `self.prefetch` is not enough: `--archives` drops the
+        // ones it skips from that list, and those must not start here either.
+        let repack = std::path::absolute(&self.opts.repack_dir).unwrap_or_else(|_| self.opts.repack_dir.clone());
+        if path_inside(archive, &repack) || archive.starts_with(&repack) {
+            return Ok(Err("it is a repack archive (extracted early, or not at all beside steps)".into()));
+        }
+        if !archive_wanted(archive, self.opts.only_archives.as_deref()) {
+            return Ok(Err("not in --archives".into()));
+        }
+        if self.prefetch.iter().any(|p| p.archive == archive) {
+            return Ok(Err("it is a repack archive (extracted early, or not at all beside steps)".into()));
         }
         if self.backup.is_some() {
             return Ok(Err("the game files it replaces are backed up first".into()));
@@ -4500,6 +4631,40 @@ mod tests {
         assert_eq!(cmd_label(r#"/C "if exist x.tmp del /Q x.tmp""#), "Deleting files");
         assert_eq!(cmd_label(r#"/C "if exist a ren a b""#), "Renaming files");
         assert_eq!(cmd_label("/C echo done"), "Finishing up files");
+    }
+
+    #[test]
+    fn only_archives_matches_by_file_name() {
+        let only = parse_archive_names("fg-03.bin, E:\\Torrents\\fg-04.BIN;fg-05.bin").unwrap();
+        assert_eq!(only, ["fg-03.bin", "fg-04.BIN", "fg-05.bin"]);
+        assert!(archive_wanted(Path::new(r"E:\r\fg-03.bin"), Some(&only)));
+        assert!(archive_wanted(Path::new("fg-04.bin"), Some(&only)));
+        assert!(!archive_wanted(Path::new("fg-01.bin"), Some(&only)));
+        assert!(archive_wanted(Path::new("fg-01.bin"), None));
+        assert!(parse_archive_names("  , ; ").is_none());
+    }
+
+    #[test]
+    fn remaining_need_credits_files_already_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("a.bin"), vec![0u8; 100]).unwrap();
+        std::fs::write(game.join("b.bin"), vec![0u8; 40]).unwrap();
+        let a = Archive {
+            path: PathBuf::from("fg-03.bin"),
+            len: 0,
+            checksum: crate::format::Checksum::Standard,
+            blocks: Vec::new(),
+            entries: vec![
+                crate::format::Entry { path: "a.bin".into(), size: 100, mtime: 0, is_dir: false, crc: 0 },
+                crate::format::Entry { path: "b.bin".into(), size: 80, mtime: 0, is_dir: false, crc: 0 },
+                crate::format::Entry { path: "c.bin".into(), size: 50, mtime: 0, is_dir: false, crc: 0 },
+            ],
+            unlisted: None,
+        };
+        // a.bin full, b.bin short by 40, c.bin missing: 0 + 40 + 50.
+        assert_eq!(remaining_for_archive(&a, dir.path()), 90);
     }
 
     /// What an installer unpacks into the codec cache's `setup` folder (FitGirl's layout).
