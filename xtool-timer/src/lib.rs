@@ -17,13 +17,17 @@
 //!    spill) and then rises (the memory part grows), the spilled streams are read back from the
 //!    wrong place: the largest repeated files are restored wrong, without any error. That
 //!    happens whenever other programs free memory while xtool runs. Here xtool's calls to
-//!    `GlobalMemoryStatusEx` get the figures from when it started. With those, the memory part
-//!    grows by the same amount C at every stream it adds. Streams are under 2 GiB, so for C = 0
-//!    (everything goes to the spill part) or C >= 2 GiB (the memory part never fills) xtool gets
-//!    it right. A C in between (a loaded or small PC: used memory just under the -dm share, or
-//!    free memory just over 1 GiB) can still fill, spill and grow; then the snapshot reports at
-//!    most 1 GiB free, which makes xtool's C exactly 0 (reverse-engineered: CalcDupSysMem, the
-//!    same in xtool 0.7.9, 0.8.8, 0.9.2 and rtool 0.8.9). Spilled or not, the same bytes come back.
+//!    `GlobalMemoryStatusEx` get the same figures from start to end, with at most 1 GiB free.
+//!    That makes the amount C the memory part grows by exactly 0 (reverse-engineered:
+//!    CalcDupSysMem, the same in xtool 0.7.9, 0.8.8, 0.9.2 and rtool 0.8.9), so every stream
+//!    goes to the spill part, a file in xtool's working folder. Windows caches it in free RAM
+//!    and drops it when something else needs the RAM; the same bytes come back.
+//!    It used to get the free memory from when it started. xtool adds C to the memory part's
+//!    limit at every write, so with C above 0 there was no limit: on GTA V the store filled the
+//!    RAM next to the other decoders and the install stood still for minutes.
+//!    When the drive of the working folder has less free space than the PC has RAM, the figures
+//!    from the start are used as before: right for C = 0 or C >= 2 GiB (streams are under 2 GiB,
+//!    so the memory part never fills); a C in between can fill, spill and grow, so it is made 0.
 //!    `ARC_UNPACK_XTOOL_LIVE_MEMORY` (set to anything) turns this off.
 
 use core::ffi::c_void;
@@ -55,6 +59,7 @@ unsafe extern "system" {
     fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
     fn GetEnvironmentVariableW(name: *const u16, buffer: *mut u16, size: u32) -> u32;
     fn GetCommandLineW() -> *const u16;
+    fn GetDiskFreeSpaceExW(folder: *const u16, available: *mut u64, total: *mut u64, free: *mut u64) -> i32;
 }
 
 const DLL_PROCESS_ATTACH: u32 = 1;
@@ -103,7 +108,7 @@ pub extern "C" fn PrecompCodec(_index: i32) -> *const u16 {
     core::ptr::null()
 }
 
-/// `GlobalMemoryStatusEx` as xtool sees it: the figures from when it started.
+/// `GlobalMemoryStatusEx` as xtool sees it: the same figures from start to end.
 unsafe extern "system" fn steady_global_memory_status_ex(status: *mut MemoryStatusEx) -> i32 {
     if status.is_null() {
         return 0;
@@ -149,9 +154,12 @@ unsafe fn steady_memory_view() {
                 n += 1;
             }
             let line = core::slice::from_raw_parts(cmd, n);
-            if let Some(pct) = dedup_percent(line) {
-                (*snapshot).avail_phys = avoid_small_budget((*snapshot).total_phys, (*snapshot).avail_phys, pct);
+            // (The current folder's drive: the store's file goes there.)
+            let mut disk = 0u64;
+            if GetDiskFreeSpaceExW(core::ptr::null(), &mut disk, core::ptr::null_mut(), core::ptr::null_mut()) == 0 {
+                disk = 0;
             }
+            (*snapshot).avail_phys = reported_free((*snapshot).total_phys, (*snapshot).avail_phys, disk, dedup_percent(line));
         }
         let Some(slot) = import_slot(base, b"kernel32.dll", b"GlobalMemoryStatusEx") else { return };
         READY.store(1, Ordering::Release);
@@ -180,7 +188,18 @@ fn dedup_percent(line: &[u16]) -> Option<u64> {
     pct
 }
 
-/// The free memory to report: unchanged, unless xtool's budget from these figures,
+/// The free memory to report: at most 1 GiB, which keeps the whole store in its file, when the
+/// file's drive has room for it (`disk` bytes free, at least the PC's RAM); otherwise, for a
+/// store sized as a share of RAM, see `avoid_small_budget`.
+fn reported_free(total: u64, avail: u64, disk: u64, pct: Option<u64>) -> u64 {
+    match pct {
+        _ if disk >= total => avail.min(1 << 30),
+        Some(pct) => avoid_small_budget(total, avail, pct),
+        None => avail,
+    }
+}
+
+/// The free memory to report without room for the store's file: unchanged, unless xtool's budget from these figures,
 /// C = min(pct% x total - used, free - 1 GiB), would land below 2 GiB; then at most 1 GiB,
 /// which makes it 0.
 fn avoid_small_budget(total: u64, avail: u64, pct: u64) -> u64 {
@@ -206,6 +225,20 @@ mod tests {
         assert_eq!(dedup_percent(&w(r"xtool.exe decode -t100p -dm50p - -")), Some(50));
         assert_eq!(dedup_percent(&w(r"xtool.exe decode -dm10% - -")), Some(10));
         assert_eq!(dedup_percent(&w(r"xtool.exe decode -dm512mb - -")), None);
+    }
+
+    #[test]
+    fn the_store_goes_to_its_file_when_the_drive_has_room() {
+        const GIB: u64 = 1 << 30;
+        for pct in [Some(75), Some(50), None] {
+            assert_eq!(reported_free(32 * GIB, 24 * GIB, 200 * GIB, pct), GIB);
+        }
+        // Less than 1 GiB free: said as it is.
+        assert_eq!(reported_free(32 * GIB, GIB / 2, 200 * GIB, Some(75)), GIB / 2);
+        // A full drive: as before.
+        assert_eq!(reported_free(32 * GIB, 30 * GIB, 10 * GIB, Some(75)), 30 * GIB);
+        assert_eq!(reported_free(32 * GIB, 9 * GIB, 10 * GIB, Some(75)), GIB);
+        assert_eq!(reported_free(32 * GIB, 9 * GIB, 10 * GIB, None), 9 * GIB);
     }
 
     #[test]
