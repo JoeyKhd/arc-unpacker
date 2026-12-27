@@ -1753,7 +1753,11 @@ impl App {
             return;
         }
         if matches!(&self.analysis, Some(Ok(_))) && self.analyzing.is_none() {
-            ui.scope_builder(UiBuilder::new().max_rect(mid), |ui| self.options(ui));
+            // They fit the window's normal size; in a smaller one, or with one more row (missing
+            // runtimes), they scroll rather than run under INSTALL.
+            ui.scope_builder(UiBuilder::new().max_rect(mid), |ui| {
+                egui::ScrollArea::vertical().id_salt("options").auto_shrink([false, false]).show(ui, |ui| self.options(ui));
+            });
         }
         // INSTALL.
         let resp = ui.allocate_rect(button, if ready.can { egui::Sense::click() } else { egui::Sense::hover() });
@@ -1878,7 +1882,7 @@ impl App {
         let runtimes = if adding { Vec::new() } else { arc_unpack::runtimes::missing(&a.runtimes) };
         let has_list = a.scan.md5_file.is_some();
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        ui.add_space(14.0);
+        ui.add_space(8.0);
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), egui::Sense::hover());
         let g = one_line(ui, cd("OPTIONS", 21.0).color(INK), head.width());
         ui.painter().galley(pos2(head.left(), head.top() + 2.0 - CAP_DROP * 21.0), g, INK);
@@ -1886,7 +1890,7 @@ impl App {
         ui.add_space(4.0);
         let row = |ui: &mut egui::Ui, value: &mut bool, label: &str, enabled: bool, tip: &str| {
             let g = one_line(ui, cd(label.to_uppercase(), 20.0).color(if enabled { INK } else { INK_DIM }), ui.available_width() - 34.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
             let p = ui.painter();
             paint_tick(p, Rect::from_center_size(pos2(rect.left() + 10.5, rect.center().y), vec2(21.0, 21.0)), *value, enabled, false, resp.hovered());
             p.galley(pos2(rect.left() + 32.0, rect.center().y - g.size().y / 2.0), g, INK);
@@ -1916,14 +1920,14 @@ impl App {
         let hint = "Tells the decoders to stay within this much RAM and runs one memory-hungry decoder at a time. Slower. A game packed with very large settings can still need more.";
         ui.horizontal(|ui| {
             let w = 150.0;
-            ui.allocate_ui(vec2(w, 32.0), |ui| {
+            ui.allocate_ui(vec2(w, 30.0), |ui| {
                 ui.set_width(w);
                 row(ui, &mut self.limit_ram, "Limit RAM to", true, hint);
             });
             // The limit itself, in the manifest's type: drag or type it. As tall as the row (a 24 pt
-            // line and 4 pt above and below), so it centres on the row as the label does.
+            // line and 3 pt above and below), so it centres on the row as the label does.
             ui.style_mut().override_font_id = Some(egui::FontId::new(20.0, cond()));
-            ui.spacing_mut().button_padding.y = 4.0;
+            ui.spacing_mut().button_padding.y = 3.0;
             let w = &mut ui.visuals_mut().widgets;
             w.inactive.weak_bg_fill = Color32::TRANSPARENT;
             w.inactive.bg_stroke = egui::Stroke::new(1.0, HAIR);
@@ -1936,15 +1940,16 @@ impl App {
             "This repack has no MD5 list for its .bin files."
         };
         row(ui, &mut self.skip_check, "Skip archive check", has_list, skip_tip);
-        ui.add_space(6.0);
+        ui.add_space(2.0);
         let option_field = |ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, tip: &str| {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::hover());
-            let key_g = one_line(ui, cd(format!("{label}:"), 18.0).color(INK), 118.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), egui::Sense::hover());
+            let key_g = one_line(ui, cd(format!("{}:", label.to_uppercase()), 20.0).color(INK), 118.0);
             ui.painter().galley(pos2(rect.left(), rect.center().y - key_g.size().y / 2.0), key_g, INK);
             let cell = Rect::from_min_max(pos2(rect.left() + 124.0, rect.top() + 2.0), pos2(rect.right(), rect.bottom() - 2.0));
             ui.scope_builder(UiBuilder::new().max_rect(cell).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
                 ui.style_mut().override_font_id = Some(egui::FontId::new(18.0, cond()));
-                let edit = ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(ui.available_width()).margin(vec2(6.0, 3.0)));
+                ui.spacing_mut().interact_size.y = cell.height(); // no taller than its row
+                let edit = ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(ui.available_width()).margin(vec2(6.0, 1.0)).align(egui::Align2::LEFT_CENTER));
                 if !tip.is_empty() {
                     edit.on_hover_text(tip);
                 }
