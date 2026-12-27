@@ -12,7 +12,7 @@
 //! Farming Simulator 17 rebuilds `{app}\inner.pack` with builder.exe and unpacks it this way.
 
 use anyhow::{Context, Result, bail};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,7 +32,11 @@ pub fn extract(archive: &Path, out: &Path, password: Option<&str>, cancel: &Atom
     if !archive.is_file() {
         bail!("{} is missing", archive.display());
     }
-    let mut reader = sevenz_rust2::ArchiveReader::open(archive, password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from))
+    // Buffered: the crate's PPMd decoder reads its input a byte at a time, one system call each on a
+    // bare file (14 MB took 18.7 s, buffered 1.2 s).
+    let file = std::fs::File::open(archive).with_context(|| format!("open {}", archive.display()))?;
+    let password = password.map_or_else(sevenz_rust2::Password::empty, sevenz_rust2::Password::from);
+    let mut reader = sevenz_rust2::ArchiveReader::new(BufReader::with_capacity(1 << 20, file), password)
         .map_err(|e| anyhow::anyhow!("{}", describe(&e)))
         .with_context(|| format!("open {}", archive.display()))?;
     let mut report = Report::default();
