@@ -1,0 +1,87 @@
+# Scans a release's exes with VirusTotal and puts the results, with links, in the run's summary.
+# release.yml runs it on the draft, so they are there to read before the draft is published. By
+# hand, for any release: gh workflow run virustotal.yml -f tag=v1.2.3
+# Detections are a warning, not a failure (new unsigned exes often get a false positive or two);
+# the run fails only when a scan couldn't be done. VirusTotal shares the files it gets.
+# Needs the repository secret VIRUSTOTAL_API_KEY (a free account's key: 4 requests a minute).
+name: VirusTotal
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      VIRUSTOTAL_API_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release's tag (v1.2.3)
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # only to see draft releases; nothing is written
+    steps:
+      - name: Download the exes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download "$TAG" --pattern '*.exe' --dir exes
+      - name: Scan
+        env:
+          VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ -z "$VT_API_KEY" ]]; then
+            echo "::error::The repository secret VIRUSTOTAL_API_KEY is not set"
+            exit 1
+          fi
+          # Every request waits 20 s first, to stay under 4 a minute.
+          vt() {
+            sleep 20
+            curl -sS --fail-with-body --retry 5 --retry-delay 60 --retry-all-errors --max-time 300 \
+              -H "x-apikey: $VT_API_KEY" "$@"
+          }
+          api=https://www.virustotal.com/api/v3
+
+          declare -A ids
+          for exe in exes/*.exe; do
+            ids[$exe]=$(vt -F "file=@$exe" "$api/files" | jq -er .data.id)
+            echo "Uploaded ${exe##*/}"
+          done
+
+          {
+            echo "## VirusTotal: $TAG"
+            echo
+            echo "| File | Detections | Detected by |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for exe in exes/*.exe; do
+            name=${exe##*/}
+            while true; do
+              result=$(vt "$api/analyses/${ids[$exe]}")
+              status=$(jq -er .data.attributes.status <<< "$result")
+              [[ "$status" == completed ]] && break
+              echo "$name: $status"
+            done
+            found=$(jq -er '.data.attributes.stats | .malicious + .suspicious' <<< "$result")
+            total=$(jq -er '.data.attributes.stats | .malicious + .suspicious + .undetected + .harmless' <<< "$result")
+            by=$(jq -r '[.data.attributes.results[] | select(.category == "malicious" or .category == "suspicious")
+              | "\(.engine_name): \(.result)" | gsub("[|\r\n]"; " ")] | join(", ")' <<< "$result")
+            url="https://www.virustotal.com/gui/file/$(sha256sum "$exe" | cut -d' ' -f1)"
+            echo "$name: $found/$total $url $by"
+            echo "| [$name]($url) | $found/$total | ${by:-none} |" >> "$GITHUB_STEP_SUMMARY"
+            if (( found > 0 )); then
+              echo "::warning title=VirusTotal::$name: $found of $total engines detect it ($by) $url"
+            fi
+          done
