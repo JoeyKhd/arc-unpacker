@@ -69,7 +69,7 @@ MIT ([LICENSE-MIT](LICENSE-MIT)) or Apache 2.0 ([LICENSE-APACHE](LICENSE-APACHE)
 <summary>Parts that aren't arc-unpack's own keep their licences</summary>
 
 - **[`third_party/lzma-sdk-25.01`](third_party/lzma-sdk-25.01/README.md):** the LZMA SDK's decoder by Igor Pavlov, in the public domain. It is compiled into the programs.
-- **Rust crates:** the crates arc-unpack is built from (see `Cargo.lock`) keep their own licences. One of them, `lz4-sys`, builds in the LZ4 1.9.4 library (BSD 2-Clause).
+- **Rust crates:** the crates arc-unpack is built from (see `Cargo.lock`) keep their own licences. One of them, `lz4-sys`, builds in the LZ4 1.10.0 library (BSD 2-Clause).
 - **Fonts:** egui's default fonts are built into `arc-unpack-gui.exe`: Ubuntu Light (Ubuntu Font Licence 1.0), Hack (MIT, and the Bitstream Vera licence for the parts that come from Bitstream Vera) and egui's icon font (MIT). Segoe UI and Bahnschrift, which the window uses when Windows has them, are read from Windows' Fonts folder, not shipped. The README header's lettering is outlined from Barlow Condensed (SIL Open Font License 1.1).
 - **No codec or tool programs from repacks, FreeArc or FitGirl are included.** The release programs carry only arc-unpack's own helpers, built from this repository (`cls-host`, `unarc-host`, `arc-unpack-tool`, the uninstaller and the xtool plugin). FreeArc's `unarc.dll`, the `cls-*.dll` codecs and the other codec and tool programs an install runs, apart from arc-unpack's own helpers, come from the repack you install: they are unpacked from it (its setup.exe, and for some repacks its archives) into `%LOCALAPPDATA%\arc-unpack`. Runtimes are taken from setup.exe or downloaded from the links its script names.
 

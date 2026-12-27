@@ -13,15 +13,16 @@ crossbeam-channel = "0.5.17"
 # 0.37 keeps copied text in a String inside the window (its clipboard.rs). egui-winit turns on
 # arboard's image support, which on Windows only adds the BMP codec to the image crate eframe
 # already uses: the new crates are arboard, clipboard-win and error-code, all Rust.
-eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "accesskit", "clipboard"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "accesskit", "clipboard"] }
 indicatif = "0.18.6"
 libloading = "0.9.1"
 # The installer's own LZMA headers (src/inno.rs). FreeArc's lzma method in archive data is decoded by
 # the LZMA SDK (third_party/lzma-sdk-25.01, built by build.rs).
 lzma-rs = { version = "0.3.0", features = ["stream"] }
 md5 = "0.8.1"
-# Exactly LZ4 1.9.4: the stand-in for FitGirl's LZ4 1.9.4 tool must compress identically.
-lz4-sys = "=1.9.4"
+# LZ4 1.10.0, pinned: the stand-in for FitGirl's LZ4 1.9.4 tool (`lz4 -12`) must compress identically.
+# 1.10.0's level 12 does (tools.rs lz4_level_12_writes_what_1_9_4_did); its level 2 doesn't.
+lz4-sys = "=1.11.1"
 rfd = "0.18.0"
 png = "0.18"
 raw-window-handle = "0.6"
@@ -29,10 +30,10 @@ serde = { version = "1.0.229", features = ["derive"] }
 sha1_smol = "1.0.1"
 sha2 = "0.11"
 # ISDone's IS7zipExtract (src/sevenz.rs): LZMA, LZMA2, PPMd, BCJ/BCJ2 and the other filters.
-sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["ppmd"] }
+sevenz-rust2 = { version = "=0.30.0", default-features = false, features = ["ppmd"] }
 toml = "1.2.2"
 xxhash-rust = { version = "0.8", features = ["xxh32"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Diagnostics_Debug", "Win32_System_SystemServices", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_Memory", "Win32_UI_Shell", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_System_Environment", "Win32_System_LibraryLoader", "Win32_System_Com"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Diagnostics_Debug", "Win32_System_SystemServices", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_Memory", "Win32_UI_Shell", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_System_Environment", "Win32_System_LibraryLoader", "Win32_System_Com"] }
 
 [features]
 # Release builds: carry cls-host/unarc-host inside the main executables (see build.ps1).
@@ -40,11 +41,11 @@ embed-helpers = []
 
 [dev-dependencies]
 tempfile = "3.27.0"
-sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["ppmd", "compress", "util"] }
+sevenz-rust2 = { version = "=0.30.0", default-features = false, features = ["ppmd", "compress", "util"] }
 # The previous decoder of FreeArc's lzma method (FS17 setup-fitgirl-03, 809 MB at lc8:lp3:pb3, in
 # 10 s), kept to check the LZMA SDK's against, and its encoder (turned on by sevenz-rust2's
 # "compress") to make test streams with any lc/lp/pb.
-lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "optimization"] }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "optimization"] }
 
 # The GUI requests admin rights via its manifest; a test harness built from it could not start.
 [[bin]]
@@ -66,4 +67,4 @@ test = false
 [build-dependencies]
 embed-resource = "3"
 # Builds the LZMA SDK's decoder (build.rs).
-cc = "1.11"
+cc = "1.16"

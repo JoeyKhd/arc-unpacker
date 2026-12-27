@@ -13,8 +13,8 @@
 //!   key, repeated, 8 KB at a time, byte by byte. Here: in big buffers.
 //! - The LZ4 1.9.4 command-line tool (a MinGW build, as fgpack3.exe/lz4.exe): `lz4 -12 <in>
 //!   <out>`. It compresses 4 MB blocks one after the other on one core; the blocks are
-//!   independent, so here they are compressed on all cores with the same library (lz4-sys
-//!   bundles LZ4 1.9.4), making the same calls per block.
+//!   independent, so here they are compressed on all cores with the library (lz4-sys
+//!   bundles LZ4 1.10.0, whose level 12 writes what 1.9.4's does), making the same calls per block.
 //! - FitGirl's x2n.exe patcher: `x2n <target> <data> <map>` writes runs of data into the target
 //!   at the map's offsets, three system calls per run of at most 256 bytes. Here: the target
 //!   mapped into memory, the data read in bulk (see `x2n_apply`).
@@ -511,13 +511,14 @@ const LZ4_BLOCK: usize = 4 << 20;
 
 fn lz4_prefs(level: i32, block_size_id: lz4_sys::BlockSize) -> lz4_sys::LZ4FPreferences {
     lz4_sys::LZ4FPreferences {
-        // (lz4-sys folds frameType, contentSize, dictID and blockChecksumFlag into `reserved`,
-        // at the same offsets: all 0 = a normal frame, no content size, no block checksums.)
         frame_info: lz4_sys::LZ4FFrameInfo {
             block_size_id,
             block_mode: lz4_sys::BlockMode::Independent,
             content_checksum_flag: lz4_sys::ContentChecksum::ChecksumEnabled,
-            reserved: [0; 5],
+            frame_type: lz4_sys::FrameType::Frame,
+            content_size: 0,
+            dict_id: 0,
+            block_checksum_flag: lz4_sys::BlockChecksum::NoBlockChecksum,
         },
         compression_level: level as u32,
         auto_flush: 1,
@@ -2091,6 +2092,17 @@ mod tests {
             assert_eq!(std::fs::read(&output).unwrap(), lz4_sequential(&data, 12).unwrap(), "size {n}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// LZ4 1.9.4's own bytes (lz4-sys 1.9.4) for `lz4 -12`: a later LZ4 may stand in for the tool
+    /// only while its level 12 writes the same.
+    #[test]
+    fn lz4_level_12_writes_what_1_9_4_did() {
+        use sha2::Digest;
+        let out = lz4_sequential(&sample(3 * LZ4_BLOCK + 12345, 8), 12).unwrap();
+        assert_eq!(out.len(), 5_262_132);
+        let sha: String = sha2::Sha256::digest(&out).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sha, "b325e7433bd8a576fdb756915750c1dd63a250dd8ea8a68820e6a59a12fefcef");
     }
 
     #[test]

@@ -991,8 +991,8 @@ impl App {
             self.shots_taken += 1;
             let c = ctx.clone();
             ctx.request_screenshot(move |img| {
-                let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-                let _ = save_png(&file, img.size[0] as u32, img.size[1] as u32, &rgba);
+                let rgba: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+                let _ = save_png(&file, img.width() as u32, img.height() as u32, &rgba);
                 if last {
                     c.send_viewport_cmd(egui::ViewportCommand::Close);
                 }

@@ -14,8 +14,8 @@ updates:
         update-types: [minor, patch]
     ignore:
       # Pinned on purpose, because installs must stay byte-identical: the LZ4 stand-in must compress
-      # exactly as FitGirl's LZ4 1.9.4 tool does (commit 3d9d276), and ISDone's 7z archives are
-      # unpacked by this exact sevenz-rust2 (commit a4cdb41). Bump them only by hand, with a
+      # exactly as FitGirl's LZ4 1.9.4 tool does (LZ4 1.10.0's level 12 does: tools.rs has a test),
+      # and ISDone's 7z archives are unpacked by this exact sevenz-rust2. Bump them only by hand, with a
       # byte-identical check of the repacks that use them.
       - dependency-name: lz4-sys
       - dependency-name: sevenz-rust2
