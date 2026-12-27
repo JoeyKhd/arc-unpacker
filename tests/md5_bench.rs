@@ -32,6 +32,8 @@ fn rate(what: &str, secs: f64) {
 #[test]
 #[ignore]
 fn md5_writer_bench() {
+    // As arc-unpack runs: without it Windows may put the bench on slowed-down E-cores (half the speed).
+    arc_unpack::perf::tune_self();
     let chunks = data();
     let t = Instant::now();
     let mut m = md5::Context::new();
