@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/JoeyKhd/arc-unpacker/releases/latest"><img alt="Release v1.0.16" src="https://img.shields.io/badge/release-v1.0.16-22c55e?style=for-the-badge&labelColor=111112"></a>
-  <a href="https://www.virustotal.com/gui/file/73e19f2639296074447dd6b8a6c0d0fe49a397be4cba9f8cea16490f7bf20f8b"><img alt="VirusTotal: 0 of 69 engines detect v1.0.15" src="https://img.shields.io/badge/virustotal-0%2F69-22c55e?style=for-the-badge&labelColor=111112&logo=virustotal"></a>
+  <a href="https://www.virustotal.com/gui/file/07684e0d7836321d7784539e92e1195cfd97b0b9cf6acc53912e38533751f872"><img alt="VirusTotal: 0 of 69 engines detect v1.0.16" src="https://img.shields.io/badge/virustotal-0%2F69-22c55e?style=for-the-badge&labelColor=111112&logo=virustotal"></a>
   <img alt="Windows 10 and 11, x64" src="https://img.shields.io/badge/windows-10%20%2F%2011%20x64-2c2c2e?style=for-the-badge&labelColor=111112">
   <img alt="Licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%2F%20Apache%202.0-2c2c2e?style=for-the-badge&labelColor=111112">
 </p>
