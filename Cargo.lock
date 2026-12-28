@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "arc-unpack"
-version = "1.0.16"
+version = "1.0.17-dev"
 dependencies = [
  "anyhow",
  "cc",
